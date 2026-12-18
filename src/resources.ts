@@ -30,7 +30,7 @@ function loadImage(src: string) {
 }
 
 export async function loadResources() {
-  const atlas = await loadImage("/atlas.png");
+  const atlas = await loadImage(`${import.meta.env.BASE_URL}atlas.png`);
 
   const definitions: Record<string, BlockDefinition> = {};
   for (const [id, json] of Object.entries(states))

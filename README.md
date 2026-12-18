@@ -3,6 +3,8 @@
 > **Note:** this repository was "vibe-coded": the code, schematic format and documentation were written by an AI
 > assistant (Claude) under human direction. Review it before relying on it.
 
+**Live site:** https://wimbarelds.github.io/redstone-schematic-viewer/
+
 Renders plain-text 2D redstone schematics with the game's block models, using [deepslate](https://github.com/misode/deepslate).
 
     vp install
