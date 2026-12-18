@@ -1,0 +1,22 @@
+# Observer chain (upwards)
+category: Signal transmission
+complexity: easy
+view: side
+
+legend:
+Ob = observer
+La = redstone_lamp
+L = lever
+S = smooth_stone
+
+grid:
+La 2
+Ob:u
+Ob:u
+Ob:u
+L:u 1
+S
+
+notes:
+1 = Input. Both switching on and switching off send a pulse
+2 = Output, blinks once per change

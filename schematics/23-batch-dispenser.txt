@@ -1,0 +1,25 @@
+# Batch dispenser (3 per press)
+category: Item handling
+complexity: hard
+view: top
+ground: smooth_stone
+
+legend:
+Bt = stone_button
+r = repeater
+R = redstone_wire
+Dr = dropper
+H = hopper
+Ch = chest
+
+grid:
+Bt:u 1  R     r:e4  r:e4  r:e4  R     r:e4  r:e4  r:e4  R
+.       r:s1  .     .     .     r:s1  .     .     .     r:s1
+.       R     R     R     R     R     R     R     R     R     R     Dr:e 2  Ch 4
+.       .     .     .     .     .     .     .     .     .     .     H:n 3
+
+notes:
+1 = Input: one press releases three items
+2 = Fires once per pulse, so the number of taps is the batch size
+3 = Keeps the dropper supplied
+4 = Each batch arrives here

@@ -1,0 +1,23 @@
+# Dust staircase (upwards)
+category: Signal transmission
+complexity: easy
+view: side
+
+legend:
+R = redstone_wire
+G = glass
+L = lever
+La = redstone_lamp
+S = smooth_stone
+
+grid:
+.  R    La 2
+R  G
+G  R
+R  G
+G  R    L:u 1
+S  S    S
+
+notes:
+1 = Input
+2 = Output. The glass lets the signal travel up but not back down. Loses 1 strength per step

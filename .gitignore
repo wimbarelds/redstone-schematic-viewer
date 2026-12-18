@@ -1,0 +1,5 @@
+node_modules
+dist
+# Game assets, fetch with: pnpm assets
+mcmeta
+public/atlas.png

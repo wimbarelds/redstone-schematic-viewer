@@ -1,0 +1,492 @@
+:root {
+  color-scheme: dark;
+  --bg: #17181a;
+  --panel: #202225;
+  --text: #e8e8e8;
+  --muted: #9a9ca1;
+  --line: #34363a;
+  --accent: #40c4ff;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(300px, 440px) 1fr;
+  gap: 16px;
+  padding: 16px;
+  align-items: start;
+}
+@media (max-width: 800px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+}
+section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  min-width: 0;
+}
+h1 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+h2 {
+  font-size: 13px;
+  margin: 14px 0 6px;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.muted {
+  color: var(--muted);
+}
+select,
+button {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 10px;
+}
+textarea {
+  width: 100%;
+  height: 520px;
+  resize: vertical;
+  font:
+    13px/1.4 Consolas,
+    monospace;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px;
+  white-space: pre;
+}
+#stage {
+  position: relative;
+  height: 62vh;
+  min-height: 320px;
+  overflow: hidden;
+  background: #2b3138;
+  border-radius: 4px;
+}
+#canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.badge {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #000;
+  font:
+    bold 12px/16px Consolas,
+    monospace;
+}
+#info {
+  min-height: 2.9em;
+  margin-top: 8px;
+}
+#messages div {
+  padding: 4px 8px;
+  border-radius: 4px;
+  margin-top: 6px;
+}
+.error {
+  background: #c6282826;
+  border-left: 3px solid #c62828;
+}
+.warn {
+  background: #f9a82526;
+  border-left: 3px solid #f9a825;
+}
+#legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 1px;
+  padding: 1px;
+}
+#legend .entry {
+  display: grid;
+  grid-template-columns: 40px 3ch 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 10px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+#legend img {
+  width: 40px;
+  height: 40px;
+}
+#legend code {
+  text-align: center;
+  font-family: Consolas, monospace;
+}
+#notes {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 10px;
+}
+#notes b {
+  color: var(--accent);
+  text-align: right;
+}
+
+.picker {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.picker input[type="search"] {
+  width: 100%;
+}
+.filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.filters label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.picker .status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+.picker button:disabled {
+  opacity: 0.4;
+}
+
+/* Customisable selects. Browsers without base-select keep their native controls. */
+.picker select,
+.picker ::picker(select) {
+  appearance: base-select;
+}
+.picker select {
+  width: 100%;
+  min-height: 32px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 10px;
+}
+.picker select > button {
+  display: flex;
+  flex: 1;
+  border: 0;
+  padding: 0;
+  background: none;
+  text-align: left;
+}
+.picker ::picker(select) {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px;
+  box-shadow: 0 8px 24px #0008;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.picker option {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 4px;
+  color: var(--text);
+  background: none;
+}
+.picker option:hover,
+.picker option:focus-visible {
+  background: #ffffff14;
+}
+.picker option:checked {
+  background: #40c4ff2b;
+}
+.picker optgroup legend {
+  padding: 8px 10px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#schematic selectedcontent {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: center;
+}
+#schematic .name {
+  flex: 1;
+}
+
+.level {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  --tone: #66bb6a;
+}
+.level.medium {
+  --tone: #ffb300;
+}
+.level.hard {
+  --tone: #ef5350;
+}
+.level > span:last-child {
+  min-width: 4.2em;
+  color: var(--tone);
+  text-transform: capitalize;
+}
+.bars {
+  display: inline-flex;
+  gap: 2px;
+  align-items: flex-end;
+}
+.bars i {
+  width: 4px;
+  height: 6px;
+  background: var(--line);
+  border-radius: 1px;
+}
+.bars i:nth-child(2) {
+  height: 9px;
+}
+.bars i:nth-child(3) {
+  height: 12px;
+}
+.bars i.on {
+  background: var(--tone);
+}
+
+.combo {
+  display: block;
+  position: relative;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--text);
+}
+@supports (appearance: base-select) {
+  .combo select {
+    color: transparent;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .combo::after {
+    content: attr(data-summary);
+    position: absolute;
+    inset: 0 28px 0 11px;
+    align-content: center;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-transform: capitalize;
+    pointer-events: none;
+  }
+}
+.picker option[hidden] {
+  display: none;
+}
+
+button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #000;
+}
+#overlay .thin {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke-width: 4;
+}
+.thin .rail {
+  stroke: #b08d57;
+}
+.thin .powered_rail {
+  stroke: #e6c53a;
+}
+.thin .detector_rail {
+  stroke: #a0a0a0;
+}
+.thin .activator_rail {
+  stroke: #b0524a;
+}
+#notes > * {
+  border-radius: 3px;
+}
+#notes .active {
+  background: #40c4ff33;
+  color: var(--text);
+  box-shadow: 0 0 0 2px #40c4ff33;
+}
+
+/* Inventory slots, coloured as in game. */
+.inventory {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), 36px);
+  width: max-content;
+  padding: 6px;
+  margin-block: 4px;
+  background: #c6c6c6;
+  border-radius: 4px;
+}
+.inventory .slot {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  background: #8b8b8b;
+  border: 2px solid;
+  border-color: #373737 #fff #fff #373737;
+  box-sizing: border-box;
+}
+/* A crafter slot that has been switched off. */
+.inventory .slot.disabled::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  background: #5a5a5a;
+  border: 2px solid;
+  border-color: #a8a8a8 #373737 #373737 #a8a8a8;
+}
+.inventory img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+.inventory i {
+  position: absolute;
+  right: 1px;
+  bottom: -2px;
+  color: #fff;
+  font: bold 14px/1 monospace;
+  text-shadow: 2px 2px #3f3f3f;
+}
+
+#tooltip {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 10px #000a);
+}
+#tooltip[hidden] {
+  display: none;
+}
+#tooltip .inventory {
+  margin-block: 0;
+}
+#tooltip > * + * {
+  margin-top: 4px;
+}
+#tooltip .text {
+  width: max-content;
+  max-width: 280px;
+  padding: 6px 8px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid #fff3;
+  border-radius: 4px;
+}
+#tooltip .text b {
+  color: var(--accent);
+}
+
+.picker .help-button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-left: 8px;
+  border-radius: 50%;
+  font-weight: 700;
+}
+.picker .status #count {
+  margin-right: auto;
+}
+
+#help {
+  width: min(640px, 100% - 32px);
+  max-height: 85vh;
+  padding: 0 20px 16px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px #000a;
+  overscroll-behavior: contain;
+}
+#help::backdrop {
+  background: #0009;
+}
+#help header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-block: 12px 8px;
+  background: var(--panel);
+}
+#help h2 {
+  margin: 0 auto 0 0;
+  font-size: 16px;
+}
+#help h3 {
+  font-size: 13px;
+  margin: 16px 0 4px;
+}
+#help p {
+  margin: 6px 0;
+}
+#help ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+#help code,
+#help pre {
+  font-family: Consolas, monospace;
+  background: var(--bg);
+  border-radius: 3px;
+}
+#help code {
+  padding: 1px 4px;
+}
+#help pre {
+  padding: 10px;
+  overflow-x: auto;
+}

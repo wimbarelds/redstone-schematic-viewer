@@ -1,0 +1,67 @@
+// Inventory icons: each item is drawn once with deepslate's item renderer and kept as an image.
+import { Identifier, ItemModel, ItemRenderer, ItemStack, NbtString } from "deepslate";
+import type { Resources } from "deepslate";
+import definitions from "../mcmeta/summary/assets/item_definition/data.min.json";
+
+export interface Stack {
+  id: string;
+  count: number;
+}
+/** One entry per slot; null is an empty slot, "disabled" one that a crafter has switched off. */
+export type Inventory = Array<Stack | "disabled" | null>;
+
+type Json = Record<string, any>;
+const items = definitions as Json;
+
+export const isItem = (id: string) => Object.hasOwn(items, id);
+
+export function itemIcons(resources: Resources) {
+  const models = new Map<string, ItemModel>();
+  const itemResources = {
+    ...resources,
+    getItemModel(id: Identifier) {
+      let model = models.get(id.path);
+      if (!model && isItem(id.path)) {
+        model = ItemModel.fromJson(items[id.path].model);
+        models.set(id.path, model);
+      }
+      return model ?? null;
+    },
+    getItemComponents: (id: Identifier) =>
+      new Map([["minecraft:item_model", new NbtString(id.toString())]]),
+  };
+
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const gl = canvas.getContext("webgl")!;
+  let renderer: ItemRenderer | undefined;
+  const cache = new Map<string, string>();
+
+  return (id: string) => {
+    let url = cache.get(id);
+    if (url === undefined) {
+      const stack = new ItemStack(Identifier.create(id), 1);
+      const context = { display_context: "gui" } as const;
+      if (renderer) renderer.setItem(stack, context);
+      else renderer = new ItemRenderer(gl, stack, itemResources, context);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      renderer.drawItem();
+      url = canvas.toDataURL();
+      cache.set(id, url);
+    }
+    return url;
+  };
+}
+
+/** The slots laid out as in game: 3×3 for nine, otherwise rows of up to nine. */
+export function inventoryHtml(inventory: Inventory, icon: (id: string) => string) {
+  const columns = inventory.length === 9 ? 3 : Math.min(inventory.length, 9);
+  const slots = inventory.map((stack) => {
+    if (!stack) return `<span class="slot"></span>`;
+    if (stack === "disabled") return `<span class="slot disabled" title="disabled slot"></span>`;
+    const count = stack.count > 1 ? `<i>${stack.count}</i>` : "";
+    const label = `${stack.id} × ${stack.count}`;
+    return `<span class="slot" title="${label}"><img alt="${label}" src="${icon(stack.id)}">${count}</span>`;
+  });
+  return `<div class="inventory" style="--columns:${columns}">${slots.join("")}</div>`;
+}

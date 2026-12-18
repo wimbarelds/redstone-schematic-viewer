@@ -1,0 +1,29 @@
+# Scaffolding signal (upwards)
+category: Signal transmission
+complexity: medium
+view: side
+
+legend:
+Sf = scaffolding
+Td = oak_trapdoor
+Ob = observer
+La = redstone_lamp
+R = redstone_wire
+L = lever
+S = smooth_stone
+
+grid:
+.   La 4
+.   Ob:u
+.   Sf
+.   Sf
+.   Sf
+Sf 3  Sf
+S   Td:u 2   R   L:u 1
+.   .      S   S
+
+notes:
+1 = Input
+2 = Top half trapdoor. Closed it supports the column, open it does not
+3 = Side support, so the column never falls
+4 = Output, pulses on every change

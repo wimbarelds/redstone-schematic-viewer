@@ -1,0 +1,28 @@
+# Component sampler (side)
+category: Demos
+complexity: easy
+view: side
+
+legend:
+S = smooth_stone
+D = dirt
+G = glass
+Ch = chest
+Ob = observer
+P = piston
+SP = sticky_piston
+Dr = dropper
+Ds = dispenser
+L = lever
+B = redstone_block
+La = redstone_lamp
+T = redstone_torch
+C = comparator
+r = repeater
+W = note_block
+
+grid:
+Ob:e   P:e    SP:u   Dr:d   Ds:s   Ch    W
+S      D      G      B      La     T:u   .
+L:u    C:w-   r:n3   T:u    r:e2   S     T:e
+S      S      S      S      S      S     .

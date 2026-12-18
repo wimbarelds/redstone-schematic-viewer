@@ -1,0 +1,27 @@
+# Unstackable filter
+category: Item handling
+complexity: hard
+view: side
+
+legend:
+H = hopper
+C = comparator
+r = repeater
+R = redstone_wire
+T = redstone_torch
+S = smooth_stone
+Ch = chest
+
+grid:
+H:d 1
+H:s 2  C:e=  R     R
+H:d 3  S     S     S     R 5
+Ch 4   T:w   S     r:w1  S
+.      .     .     S
+
+notes:
+1 = Mixed items in
+2 = Inspection hopper, kept empty. Stackable items carry on toward you
+3 = Locked until an unstackable arrives, then pulls it down before the hopper above can push it on
+4 = Unstackables. Each one is held above until the next arrives
+5 = One unstackable reads strength 3, just enough to reach here. Up to 45 stackables do not. Tight timing, so test it

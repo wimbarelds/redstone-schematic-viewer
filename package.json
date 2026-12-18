@@ -1,0 +1,25 @@
+{
+  "name": "redstone-schematic-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp check && vp build",
+    "preview": "vp preview",
+    "check": "vp check",
+    "assets": "node scripts/assets.ts"
+  },
+  "dependencies": {
+    "deepslate": "^0.26.0",
+    "gl-matrix": "^3.4.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "~6.0.2",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "packageManager": "pnpm@11.13.1"
+}

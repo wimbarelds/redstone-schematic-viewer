@@ -1,0 +1,17 @@
+# Dispenser water toggle
+category: Utility
+complexity: easy
+view: side
+
+legend:
+Bt = stone_button
+Ds = dispenser
+S = smooth_stone
+
+grid:
+Bt:w 1  Ds:e 2  .
+S       S       S
+
+notes:
+1 = Each press toggles the water
+2 = {inventory:['water_bucket','','','','','','','','']} Holds one water bucket. Water appears and is picked up in the cell to the east

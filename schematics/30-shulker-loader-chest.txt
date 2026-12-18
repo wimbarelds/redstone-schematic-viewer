@@ -1,0 +1,42 @@
+# Shulker box loader with chest output
+category: Shulker boxes
+complexity: hard
+view: side
+
+legend:
+N = note_block
+Ob = observer
+Cr = crafter
+Cb = copper_bulb
+L = redstone_lamp
+S = smooth_stone
+Cm = comparator
+Sp = sticky_piston
+G = glass
+R = redstone_wire
+Rp = repeater
+Pr = powered_rail
+H = hopper
+Sh = purple_shulker_box
+Ds = dispenser
+Dr = dropper
+Cp = composter
+Td = pale_oak_trapdoor
+Wc = white_carpet
+Ch = chest
+Sc = scaffolding
+Qs = quartz_slab
+Ts = spruce_trapdoor
+
+grid:
+.  N  Ob:e  Cb  S  Cm:e  H:w  .  Td  Wc  .  .  Wc  Wc  Wc  Wc
+Sp:d  S  R  R  Cm:w  S  H:e  Sh  Cp  Sp:w  Ch:se  Ch:sw  Dr:w  Dr:w  Ob:w  Sc
+Ob:e  G  G  G  Cb  Cm:e  Ob:e  Ds:u  H:d  Ob:u  .  Sp:w  G  Dr:u  G  Sc
+.  S  Rp:e2  Rp:e4  S  G  H:n  Dr:u  H:d  Pr:e  G  S  G  Dr:u  Ob:w  Sc
+.  Pr:e  G  G  .  .  H:e  Cr:u 1  H:d  Ob:u  G  Ob:u  G  Dr:u  Sc  Sc
+.  G  Pr:w^  Pr:e  Pr:e  Pr:e  Ob:e  S  H:d  Ob:e  S  L  G  Dr:u  Ob:w  Ts:u
+.  .  G  G  G  G  .  .  H:e  H:e  H:e  H:e  H:e  Dr:u  Cm:e  S
+.  .  .  .  .  .  .  .  .  .  .  .  .  .  Qs:u  .
+
+notes:
+1 = {inventory:[null,'shulker_shell:64',null,null,'chest:64',null,null,'shulker_shell:64',null]} Crafter facing up: shulker shell, chest, shulker shell makes a shulker box

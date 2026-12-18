@@ -1,0 +1,25 @@
+# Double-speed dropper line
+category: Item handling
+complexity: hard
+view: top
+ground: smooth_stone
+
+legend:
+H = hopper
+Dr = dropper
+Ch = chest
+R = redstone_wire
+Ob = observer
+
+grid:
+.      H:s 1
+H:e 1  Dr:e 2  Ch
+.      R 3
+.      Ob:n 4
+.      Ob:s
+
+notes:
+1 = Two feeding hoppers together supply 5 items per second
+2 = Fires every 2 redstone ticks. Add more droppers on the same clock to carry on the line
+3 = Dust only weakly powers the dropper, so the hoppers beside it stay unlocked
+4 = Observer clock, always running

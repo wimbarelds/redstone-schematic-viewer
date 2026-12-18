@@ -1,0 +1,19 @@
+# Comparator clock
+category: Clocks and timers
+complexity: easy
+view: top
+ground: smooth_stone
+
+legend:
+L = lever
+C = comparator
+r = repeater
+R = redstone_wire
+
+grid:
+.      R     r:w1  R
+L:u 1  C:e-  R     R     R 2
+
+notes:
+1 = Turn on to run the clock
+2 = Output, 2 ticks on and 2 ticks off

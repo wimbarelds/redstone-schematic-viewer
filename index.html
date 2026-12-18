@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Redstone Schematic Viewer</title>
+  </head>
+  <body>
+    <main>
+      <section>
+        <h1>Schematic</h1>
+        <div class="picker">
+          <input
+            id="search"
+            type="search"
+            placeholder="Search schematics (Enter loads the first)"
+            aria-label="Search schematics"
+          />
+          <div class="filters">
+            <label
+              >Category
+              <span class="combo"><select id="categories" multiple size="1"></select></span
+            ></label>
+            <label
+              >Complexity <span class="combo"><select id="levels" multiple size="1"></select></span
+            ></label>
+          </div>
+          <select id="schematic" aria-label="Schematic">
+            <button type="button"><selectedcontent></selectedcontent></button>
+          </select>
+          <div class="status muted">
+            <span id="count"></span><button id="clear" type="button">Clear filters</button>
+            <button
+              class="help-button"
+              type="button"
+              popovertarget="help"
+              aria-label="How to read and write a schematic"
+              title="How to read and write a schematic"
+            >
+              ?
+            </button>
+          </div>
+        </div>
+        <textarea id="source" spellcheck="false" aria-label="Schematic text"></textarea>
+      </section>
+      <section>
+        <div class="bar">
+          <button id="angle" type="button">Reset view</button>
+          <button id="flat" type="button" aria-pressed="false">2D head-on</button>
+          <label><input id="badges" type="checkbox" checked /> Note numbers</label>
+          <span id="controls" class="muted"
+            >Drag to orbit, right-drag or shift-drag to pan, scroll to zoom</span
+          >
+        </div>
+        <div id="stage">
+          <canvas id="canvas"></canvas>
+          <div id="overlay"></div>
+        </div>
+        <div id="info" class="muted">Loading block models…</div>
+        <div id="messages" role="status"></div>
+        <h2>Legend</h2>
+        <div id="legend"></div>
+        <h2 id="notes-title">Notes</h2>
+        <div id="notes"></div>
+      </section>
+    </main>
+    <dialog id="help" popover aria-labelledby="help-title">
+      <header>
+        <h2 id="help-title">How to read a text schematic</h2>
+        <button id="copy-help" type="button">Copy Markdown</button>
+        <button type="button" popovertarget="help" popovertargetaction="hide" aria-label="Close">
+          ✕
+        </button>
+      </header>
+      <p>
+        A schematic is a plain-text description of one slice of a build. It has a header, a legend,
+        a grid and optional notes.
+      </p>
+      <pre>
+# Name of the schematic
+category: Shulker boxes
+complexity: hard
+view: side
+
+legend:
+H = hopper
+S = smooth_stone
+
+grid:
+H:e 1   .   S
+S       .   S
+
+notes:
+1 = Hopper pushing items east</pre>
+
+      <h3>Header</h3>
+      <ul>
+        <li>The first <code>#</code> line is the name.</li>
+        <li>
+          <code>category:</code> and <code>complexity: easy|medium|hard</code> are for the picker.
+        </li>
+        <li>
+          <code>view: side</code> looks at the build from the front, <code>view: top</code> looks
+          down from above.
+        </li>
+        <li>A top view can set <code>ground: block_id</code> to lay one block under everything.</li>
+      </ul>
+
+      <h3>Legend</h3>
+      <p>
+        Each line is <code>symbol = block_id</code>, such as <code>Ob = observer</code>. A symbol
+        can be any short text, but not only digits, not <code>.</code>, and without <code>+</code>.
+      </p>
+
+      <h3>Grid</h3>
+      <ul>
+        <li>
+          Each row is a line, with cells separated by spaces. Extra spaces just line things up.
+        </li>
+        <li><code>.</code> is air. Any other cell is a legend symbol.</li>
+        <li>In a side view the top row is the highest layer.</li>
+        <li>The grid is one block thick, so depth is not drawn.</li>
+      </ul>
+
+      <h3>Directions</h3>
+      <p>
+        Add <code>:</code> and a direction after the symbol, as in <code>H:e</code> or
+        <code>Ob:u</code>. The letters are <code>n e s w</code> for north, east, south and west, and
+        <code>u d</code> for up and down.
+      </p>
+      <ul>
+        <li>In a side view, east is right and south is toward you.</li>
+        <li>In a top view, north is up on the page.</li>
+        <li>
+          For hoppers, droppers, dispensers, pistons, repeaters, comparators, observers and
+          crafters, the direction is where the block outputs to. Observers output through their
+          back.
+        </li>
+        <li>A torch, lever or button sticks out from its support in that direction.</li>
+      </ul>
+
+      <h3>Settings</h3>
+      <p>These go straight after the direction.</p>
+      <ul>
+        <li>Repeater delay: <code>Rp:e2</code> is east with 2 ticks.</li>
+        <li>
+          Comparator mode: <code>Cm:w-</code> subtracts. <code>Cm:w</code> or <code>Cm:w=</code>
+          compares.
+        </li>
+        <li>
+          <code>*</code> means on or powered, for a lever, powered rail or torch (a torch is drawn
+          lit either way).
+        </li>
+        <li>
+          Redstone dust is unpowered unless given a level: <code>R:*7</code> is power 7 and
+          <code>R:*</code> is 15.
+        </li>
+        <li>
+          Trapdoors and <code>quartz_slab</code> sit in the bottom half of their cell, or the top
+          half with <code>u</code>.
+        </li>
+        <li>
+          Double chest: the second letter points at the other half, so <code>Ch:se Ch:sw</code> is
+          one chest facing south. A side view can only join halves lying east and west.
+        </li>
+      </ul>
+
+      <h3>Rails and minecarts</h3>
+      <ul>
+        <li><code>rail:e</code> runs east-west and <code>rail:ne</code> is a curve.</li>
+        <li><code>Pr:w^*</code> is a powered, sloped rail that rises toward the west.</li>
+        <li>A cart on a rail is written with <code>+</code>, as in <code>Rl:e+M</code>.</li>
+      </ul>
+
+      <h3>Item frames</h3>
+      <p>
+        List <code>item_frame</code> (or <code>glow_item_frame</code>) in the legend, say as
+        <code>If</code>. The direction is the way the frame faces, away from the block it hangs on.
+      </p>
+      <ul>
+        <li>On its own: <code>If:e</code> is an empty frame facing east.</li>
+        <li><code>If:e=diamond</code> holds a diamond.</li>
+        <li>
+          A frame can share a cell with a block, written after a <code>+</code>:
+          <code>Cm:w+If:e</code> is a comparator with a frame beside it.
+        </li>
+      </ul>
+
+      <h3>Notes</h3>
+      <p>
+        A bare number after a cell attaches that note to the block, as in <code>H:e 1</code>. Below
+        the grid, <code>notes:</code> defines them as <code>1 = text</code>.
+      </p>
+      <p>A note can start with an inventory:</p>
+      <pre>1 = {inventory:['cobblestone:41', '', null]} Some text</pre>
+      <ul>
+        <li>Each entry is one slot: an item id, optionally with <code>:quantity</code>.</li>
+        <li>
+          <code>''</code> is an empty slot and an unquoted <code>null</code> is a disabled crafter
+          slot.
+        </li>
+        <li>Nine slots draw as a 3×3 grid, any other count as rows of up to nine.</li>
+      </ul>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

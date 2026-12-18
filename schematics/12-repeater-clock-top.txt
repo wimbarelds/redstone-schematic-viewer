@@ -1,0 +1,16 @@
+# Repeater clock (top)
+category: Clocks and timers
+complexity: easy
+view: top
+ground: smooth_stone
+
+legend:
+R = redstone_wire
+r = repeater
+L = lever
+S = smooth_stone
+
+grid:
+.     R     r:e4  R
+L:u*  R     .     R
+.     R     r:w2  R

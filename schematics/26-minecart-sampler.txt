@@ -1,0 +1,28 @@
+# Minecart sampler
+category: Demos
+complexity: easy
+view: side
+
+legend:
+Rl = rail
+Pr = powered_rail
+Dr = detector_rail
+M = minecart
+Mc = chest_minecart
+Mh = hopper_minecart
+Mf = furnace_minecart
+Mt = tnt_minecart
+H = hopper
+Lc = lava_cauldron
+S = smooth_stone
+
+grid:
+Rl:e+M  .  Pr:e*+Mc  .  Dr:e+Mh 1  .  Rl:e+Mf  .  Rl:n+Mt 2  .  M 3
+S       .  S         .  H:d        .  S        .  S          .  S
+.       .  .         .  Lc         .  .        .  .
+.       .  .         .  S
+
+notes:
+1 = A cart on a rail, written Dr:e+Mh
+2 = This rail runs towards you
+3 = A cart with no rail rests directly on the block
