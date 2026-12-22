@@ -173,7 +173,7 @@ export function moveBuildItem(
 export interface AddInsertRequest {
   /** Library path (e.g. "components/etho-hopper-clock"), local slice name, or block ID ("smooth_stone"). */
   target: string;
-  /** When true, bind a short `use:` alias for the library path instead of quoting the full path inline. */
+  /** When true, bind a short `imports:` alias for the library path instead of quoting the full path inline. */
   isLibraryPath?: boolean;
   /** Optional initial options text, e.g. `{ at: [0, 0, 0] }`. */
   optionsText?: string;
@@ -196,7 +196,7 @@ function suggestAlias(path: string, used: Set<string>): string {
 
 /**
  * Adds a new `insert` statement to `build:`.
- * - Reuses or creates a `use:` alias when inserting a library schematic.
+ * - Reuses or creates an `imports:` alias when inserting a library schematic.
  * - Automatically converts a single unnamed `slice:` schematic into a named `slice` + `build:`.
  */
 export function addInsertToDocument(
@@ -207,40 +207,47 @@ export function addInsertToDocument(
   let out = source;
   let targetRef = `"${req.target}"`;
 
-  // 1. Ensure `use:` alias for library paths
+  // 1. Ensure `imports:` alias for library paths
   if (req.isLibraryPath) {
-    const existing = doc.uses.find((u) => u.path === req.target);
+    const existing = doc.imports.find((u) => u.path === req.target);
     if (existing) {
       targetRef = existing.alias;
     } else {
       const usedAliases = new Set([
-        ...doc.uses.map((u) => u.alias),
+        ...doc.imports.map((u) => u.alias),
         ...doc.params.map((p) => p.name),
         ...doc.derived.map((d) => d.name),
       ]);
       const alias = suggestAlias(req.target, usedAliases);
       targetRef = alias;
 
-      if (doc.uses.length > 0) {
-        const lastUse = doc.uses[doc.uses.length - 1];
-        const insertAt = lineEndAt(out, lastUse.span.end);
+      if (doc.imports.length > 0) {
+        const lastImport = doc.imports[doc.imports.length - 1];
+        const insertAt = lineEndAt(out, lastImport.span.end);
         const nl = insertAt === out.length && !out.endsWith("\n") ? "\n" : "";
         out = splice(out, insertAt, insertAt, `${nl}  ${alias} = "${req.target}"\n`);
       } else {
-        // Insert a new `use:` block before legend, first slice, or build.
-        const anchor =
-          doc.legend[0]?.span.start ??
-          doc.slices[0]?.span.start ??
-          doc.subcomponents[0]?.span.start ??
-          doc.build?.span.start;
-        if (anchor !== undefined) {
-          // Find the header line of that section if it's legend.
-          let pos = lineStartAt(out, anchor);
-          if (doc.legend[0]?.span.start === anchor) {
-            const legendHeader = out.lastIndexOf("legend:", pos);
-            if (legendHeader !== -1) pos = lineStartAt(out, legendHeader);
+        // Insert a new `imports:` block right after the header (before params, derived, legend, slices, subcomponents, or build).
+        const sectionAnchors: Array<{ start: number; header?: string }> = [];
+        if (doc.params[0])
+          sectionAnchors.push({ start: doc.params[0].span.start, header: "params:" });
+        if (doc.derived[0]) {
+          sectionAnchors.push({ start: doc.derived[0].span.start, header: "derived:" });
+        }
+        if (doc.legend[0])
+          sectionAnchors.push({ start: doc.legend[0].span.start, header: "legend:" });
+        if (doc.slices[0]) sectionAnchors.push({ start: doc.slices[0].span.start });
+        if (doc.subcomponents[0]) sectionAnchors.push({ start: doc.subcomponents[0].span.start });
+        if (doc.build) sectionAnchors.push({ start: doc.build.span.start });
+        sectionAnchors.sort((a, b) => a.start - b.start);
+        const firstAnchor = sectionAnchors[0];
+        if (firstAnchor !== undefined) {
+          let pos = lineStartAt(out, firstAnchor.start);
+          if (firstAnchor.header) {
+            const hdr = out.lastIndexOf(firstAnchor.header, pos);
+            if (hdr !== -1) pos = lineStartAt(out, hdr);
           }
-          out = splice(out, pos, pos, `use:\n  ${alias} = "${req.target}"\n\n`);
+          out = splice(out, pos, pos, `imports:\n  ${alias} = "${req.target}"\n\n`);
         } else {
           const sep =
             out.trim().length === 0
@@ -250,7 +257,7 @@ export function addInsertToDocument(
                 : out.endsWith("\n")
                   ? "\n"
                   : "\n\n";
-          out = out + `${sep}use:\n  ${alias} = "${req.target}"\n`;
+          out = out + `${sep}imports:\n  ${alias} = "${req.target}"\n`;
         }
       }
     }
@@ -258,7 +265,7 @@ export function addInsertToDocument(
 
   const insertLine = `  insert ${targetRef}${req.optionsText ? " " + req.optionsText : ""}\n`;
 
-  // 2. Append to existing `build:` (note: if we spliced `use:` earlier, re-find `build:` safely via delta).
+  // 2. Append to existing `build:` (note: if we spliced `imports:` earlier, re-find `build:` safely via delta).
   const delta = out.length - source.length;
   if (doc.build) {
     const end = lineEndAt(out, doc.build.span.end + delta);

@@ -3,7 +3,7 @@ import { CARTS, RAILS } from "../carts";
 import { FRAMES } from "../frames";
 import { kindOf } from "../parser";
 import type { BlockstateSchema } from "../resources";
-import type { DocumentNode } from "./ast";
+import type { DocumentNode, LegendEntryNode, SubcomponentNode } from "./ast";
 import { getBlockPropertyGroups, readCellProperties, type BlockPropertyGroups } from "./cell-props";
 
 export type CompletionKind =
@@ -82,6 +82,12 @@ const TOP_LEVEL_ITEMS: CompletionItem[] = [
     kind: "keyword",
   },
   {
+    label: "imports:",
+    insertText: "imports:\n  ",
+    detail: "import library schematics",
+    kind: "keyword",
+  },
+  {
     label: "params:",
     insertText: "params:\n  ",
     detail: "interactive parameters",
@@ -93,7 +99,6 @@ const TOP_LEVEL_ITEMS: CompletionItem[] = [
     detail: "computed pipe expressions",
     kind: "keyword",
   },
-  { label: "use:", insertText: "use:\n  ", detail: "import library schematics", kind: "keyword" },
   { label: "legend:", insertText: "legend:\n  ", detail: "symbol = block_id map", kind: "keyword" },
   {
     label: "slice",
@@ -153,6 +158,8 @@ const BUILTIN_PIPE_FNS: CompletionItem[] = [
     kind: "function",
   },
   { label: "sqrt", insertText: "sqrt", detail: "square root", kind: "function" },
+  { label: "odd", insertText: "odd", detail: "true if integer is odd", kind: "function" },
+  { label: "even", insertText: "even", detail: "true if integer is even", kind: "function" },
   {
     label: "if",
     insertText: "if(, , )",
@@ -337,9 +344,9 @@ const OPTION_VALUES: Record<string, CompletionItem[]> = {
 
 type SectionKind =
   | "top"
+  | "imports"
   | "params"
   | "derived"
-  | "use"
   | "legend"
   | "slice"
   | "subcomponent"
@@ -349,10 +356,12 @@ type SectionKind =
 function detectSectionAt(
   source: string,
   offset: number,
-): { section: SectionKind; lineStart: number } {
+): { section: SectionKind; lineStart: number; inSubcomponent: boolean; subcomponentName?: string } {
   const lineStart = source.lastIndexOf("\n", Math.max(0, offset - 1)) + 1;
   let section: SectionKind = "top";
-  let nestedSliceIndent = -1;
+  let subcomponentName: string | undefined;
+  let nestedSection: SectionKind | null = null;
+  let nestedIndent = -1;
 
   let pos = 0;
   while (pos < lineStart) {
@@ -363,41 +372,184 @@ function detectSectionAt(
     const trimmed = raw.trim();
 
     if (trimmed && !trimmed.startsWith("#")) {
-      if (nestedSliceIndent >= 0 && indent <= nestedSliceIndent) {
-        nestedSliceIndent = -1;
+      if (nestedIndent >= 0 && indent <= nestedIndent) {
+        nestedSection = null;
+        nestedIndent = -1;
       }
       if (indent === 0) {
         const m = trimmed.match(/^([a-z][a-z0-9-]*)/i);
         const kw = m?.[1]?.toLowerCase() ?? "";
-        if (kw === "params" && trimmed.endsWith(":")) section = "params";
+        subcomponentName = undefined;
+        if (kw === "imports" && trimmed.endsWith(":")) section = "imports";
+        else if (kw === "params" && trimmed.endsWith(":")) section = "params";
         else if (kw === "derived" && trimmed.endsWith(":")) section = "derived";
-        else if (kw === "use" && trimmed.endsWith(":")) section = "use";
         else if (kw === "legend" && trimmed.endsWith(":")) section = "legend";
         else if (kw === "notes" && trimmed.endsWith(":")) section = "notes";
         else if (kw === "slice") section = "slice";
-        else if (kw === "subcomponent") section = "subcomponent";
-        else if (kw === "build") section = "build";
+        else if (kw === "subcomponent") {
+          section = "subcomponent";
+          const nameMatch = trimmed.match(/^subcomponent\s+"([^"]+)"/i);
+          subcomponentName = nameMatch?.[1];
+        } else if (kw === "build") section = "build";
         else if (kw === "tier" || kw === "variant" || kw === "tags" || kw === "complexity") {
           section = "top";
         }
+      } else if (section === "subcomponent") {
+        if (/^params\s*:\s*$/i.test(trimmed)) {
+          nestedSection = "params";
+          nestedIndent = indent;
+        } else if (/^derived\s*:\s*$/i.test(trimmed)) {
+          nestedSection = "derived";
+          nestedIndent = indent;
+        } else if (/^legend\s*:\s*$/i.test(trimmed)) {
+          nestedSection = "legend";
+          nestedIndent = indent;
+        } else if (/^slice(?:\s|\{|:)/i.test(trimmed) && trimmed.endsWith(":")) {
+          nestedSection = "slice";
+          nestedIndent = indent;
+        }
       } else if (
-        (section === "build" || section === "subcomponent") &&
+        section === "build" &&
         /^slice(?:\s|\{|:)/i.test(trimmed) &&
         trimmed.endsWith(":")
       ) {
-        nestedSliceIndent = indent;
+        nestedSection = "slice";
+        nestedIndent = indent;
       }
     }
     pos = nl === -1 ? source.length : nl + 1;
   }
 
-  // Check if current line itself drops out of a nested inline slice
+  // Check if current line itself drops out of a nested section
   const curRaw = source.slice(lineStart, offset);
   const curIndent = curRaw.length - curRaw.trimStart().length;
-  if (nestedSliceIndent >= 0 && curIndent > nestedSliceIndent) {
-    return { section: "slice", lineStart };
+  if (nestedSection && nestedIndent >= 0 && curIndent > nestedIndent) {
+    return {
+      section: nestedSection,
+      lineStart,
+      inSubcomponent: section === "subcomponent",
+      subcomponentName,
+    };
   }
-  return { section, lineStart };
+  return {
+    section,
+    lineStart,
+    inSubcomponent: section === "subcomponent",
+    subcomponentName,
+  };
+}
+
+function findActiveSubcomponent(
+  doc: DocumentNode | undefined,
+  name: string | undefined,
+): SubcomponentNode | undefined {
+  if (!doc || !name) return undefined;
+  return doc.subcomponents.find((s) => s.name === name);
+}
+
+/** Resolve best-effort block ID for a legend entry (static or simple param default). */
+function resolveLegendBlockId(
+  entry: LegendEntryNode,
+  sub: SubcomponentNode | undefined,
+  doc: DocumentNode | undefined,
+): string {
+  if (entry.blockId) return entry.blockId;
+  if (entry.expr?.kind === "ident") {
+    const name = entry.expr.name;
+    const param =
+      sub?.params?.find((p) => p.name === name) ?? doc?.params.find((p) => p.name === name);
+    if (param?.defaultValue.kind === "ident") return param.defaultValue.name;
+    if (param?.defaultValue.kind === "string") return param.defaultValue.value;
+  }
+  return "";
+}
+
+function getScopedLegend(
+  doc: DocumentNode | undefined,
+  sub: SubcomponentNode | undefined,
+): Array<{ symbol: string; blockId: string; detail: string }> {
+  const map = new Map<string, { symbol: string; blockId: string; detail: string }>();
+  for (const l of doc?.legend ?? []) {
+    const bid = resolveLegendBlockId(l, undefined, doc);
+    map.set(l.symbol, { symbol: l.symbol, blockId: bid, detail: bid || "computed block" });
+  }
+  for (const l of sub?.legend ?? []) {
+    const bid = resolveLegendBlockId(l, sub, doc);
+    map.set(l.symbol, { symbol: l.symbol, blockId: bid, detail: bid || "local computed block" });
+  }
+  return [...map.values()];
+}
+
+const SCOPE_QUALIFIER_ITEMS: CompletionItem[] = [
+  { label: "inner.", insertText: "inner.", detail: "current subcomponent scope", kind: "keyword" },
+  { label: "outer.", insertText: "outer.", detail: "enclosing document scope", kind: "keyword" },
+  { label: "global.", insertText: "global.", detail: "Minecraft block IDs", kind: "keyword" },
+];
+
+function completeScopedQualifier(
+  lineBefore: string,
+  offset: number,
+  ctx: CompletionContext,
+  sub: SubcomponentNode | undefined,
+): CompletionResult | null {
+  const m = lineBefore.match(/(?:^|[^a-z0-9_-])(inner|outer|global)\.([a-z0-9_-]*)$/i);
+  if (!m) return null;
+  const scope = m[1]!.toLowerCase();
+  const q = m[2]!;
+  const pool: CompletionItem[] = [];
+  if (scope === "inner") {
+    for (const p of sub?.params ?? []) {
+      pool.push({ label: p.name, insertText: p.name, detail: "inner param", kind: "variable" });
+    }
+    for (const d of sub?.derived ?? []) {
+      pool.push({ label: d.name, insertText: d.name, detail: "inner derived", kind: "variable" });
+    }
+  } else if (scope === "outer") {
+    for (const p of ctx.doc?.params ?? []) {
+      pool.push({ label: p.name, insertText: p.name, detail: "outer param", kind: "variable" });
+    }
+    for (const d of ctx.doc?.derived ?? []) {
+      pool.push({ label: d.name, insertText: d.name, detail: "outer derived", kind: "variable" });
+    }
+  } else {
+    for (const id of ctx.blockIds()) {
+      pool.push({ label: id, insertText: id, detail: "global block", kind: "block" });
+    }
+  }
+  const items = rankAndFilter(pool, q);
+  return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+}
+
+function collectScopeVarItems(
+  doc: DocumentNode | undefined,
+  sub: SubcomponentNode | undefined,
+  includeBuiltins: boolean,
+): CompletionItem[] {
+  const seen = new Set<string>();
+  const out: CompletionItem[] = [];
+  const push = (label: string, detail: string) => {
+    if (seen.has(label)) return;
+    seen.add(label);
+    out.push({ label, insertText: label, detail, kind: "variable" });
+  };
+  for (const p of sub?.params ?? []) push(p.name, "subcomponent param");
+  for (const d of sub?.derived ?? []) push(d.name, "subcomponent derived");
+  for (const p of doc?.params ?? []) push(p.name, "param");
+  for (const d of doc?.derived ?? []) push(d.name, "derived");
+  if (includeBuiltins) {
+    for (const builtin of [
+      "size-x",
+      "size-y",
+      "size-z",
+      "repeat-index",
+      "repeat-index-x",
+      "repeat-index-y",
+      "repeat-index-z",
+    ]) {
+      push(builtin, "built-in");
+    }
+  }
+  return out;
 }
 
 function rankAndFilter(items: CompletionItem[], prefix: string, limit = 30): CompletionItem[] {
@@ -514,9 +666,17 @@ function stateSuggestionsForBlock(blockId: string): CompletionItem[] {
 export function getCompletions(
   source: string,
   offset: number,
-  ctx: CompletionContext,
+  context: CompletionContext,
 ): CompletionResult | null {
-  const { section, lineStart } = detectSectionAt(source, offset);
+  const ctx: CompletionContext = {
+    ...context,
+    blockIds: () => {
+      const ids = context.blockIds();
+      return ids.includes("redstone_dust") ? ids : [...ids, "redstone_dust"];
+    },
+  };
+  const { section, lineStart, inSubcomponent, subcomponentName } = detectSectionAt(source, offset);
+  const activeSub = findActiveSubcomponent(ctx.doc, subcomponentName);
   const lineBefore = source.slice(lineStart, offset);
   const indent = lineBefore.length - lineBefore.trimStart().length;
   const trimmedBefore = lineBefore.trimStart();
@@ -575,20 +735,38 @@ export function getCompletions(
     const nestedParamsMatch = lineBefore.match(
       /insert\s+(?:"([^"]+)"|([a-z_][a-z0-9_-]*)).*params:\s*\{\s*(?:[^}]*,\s*)?([a-z0-9_-]*)$/i,
     );
-    if (nestedParamsMatch && ctx.resolveLibraryParams) {
+    if (nestedParamsMatch) {
       const rawTarget = nestedParamsMatch[1] ?? nestedParamsMatch[2] ?? "";
-      const resolvedPath = ctx.doc?.uses.find((u) => u.alias === rawTarget)?.path ?? rawTarget;
-      const paramNames = ctx.resolveLibraryParams(resolvedPath);
+      const localSub = ctx.doc?.subcomponents.find((s) => s.name === rawTarget);
+      let paramNames: string[] = [];
+      if (localSub?.params?.length) {
+        paramNames = localSub.params.map((p) => p.name);
+      } else if (ctx.resolveLibraryParams) {
+        const resolvedPath = ctx.doc?.imports.find((u) => u.alias === rawTarget)?.path ?? rawTarget;
+        paramNames = ctx.resolveLibraryParams(resolvedPath);
+      }
       const q = nestedParamsMatch[3]!;
       const items = rankAndFilter(
         paramNames.map((p) => ({
           label: p,
           insertText: `${p}: `,
-          detail: "component param",
+          detail: localSub ? "subcomponent param" : "component param",
           kind: "property" as const,
         })),
         q,
       );
+      if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
+    }
+
+    // Scoped qualifier inside option expressions (`inner.`, `outer.`, `global.`)
+    const scopedInBrace = completeScopedQualifier(lineBefore, offset, ctx, activeSub);
+    if (scopedInBrace) return scopedInBrace;
+
+    // Pipe function inside option expressions (`repeat-index >> ev...`)
+    const pipeInBrace = insideBrace.match(/>>\s+([a-z0-9_-]*)$/i);
+    if (pipeInBrace) {
+      const q = pipeInBrace[1]!;
+      const items = rankAndFilter(BUILTIN_PIPE_FNS, q);
       if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
     }
 
@@ -602,6 +780,25 @@ export function getCompletions(
         const items = rankAndFilter(enumOpts, q);
         if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
       }
+    }
+
+    // General expression value inside option bag (e.g. `params: { sticky-block: repeat-index >> even ? slime_... }`)
+    const braceExprWord = insideBrace.match(/(?::\s*|[?([,+*/%-]\s+)([a-z_][a-z0-9_-]*)$/i);
+    if (braceExprWord && (explicit || braceExprWord[1]!.length >= 1)) {
+      const q = braceExprWord[1]!;
+      const pool: CompletionItem[] = [
+        ...collectScopeVarItems(ctx.doc, activeSub, true),
+        ...SCOPE_QUALIFIER_ITEMS,
+        ...BUILTIN_PIPE_FNS,
+        ...ctx.blockIds().map((id) => ({
+          label: id,
+          insertText: id,
+          detail: "block",
+          kind: "block" as const,
+        })),
+      ];
+      const items = rankAndFilter(pool, q);
+      if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
     }
 
     // Option key position: `{ <key>` or `, <key>`
@@ -632,27 +829,43 @@ export function getCompletions(
     return null;
   }
 
-  // 4. Inside `legend:` -> Minecraft block IDs after `=`
+  // 4. Inside `legend:` -> vars, scope qualifiers, and Minecraft block IDs after `=`
   if (section === "legend") {
-    const m = lineBefore.match(/^\s*[^=\s]+\s*=\s*([a-z0-9_]*)$/i);
-    if (m && (explicit || m[1]!.length >= 1)) {
-      const q = m[1]!;
-      const items = rankAndFilter(
-        ctx.blockIds().map((id) => ({
-          label: id,
-          insertText: id,
-          detail: "block",
-          kind: "block" as const,
-        })),
-        q,
-      );
+    const scoped = completeScopedQualifier(lineBefore, offset, ctx, activeSub);
+    if (scoped) return scoped;
+
+    const pipeMatch = lineBefore.match(/>>\s+([a-z0-9_-]*)$/i);
+    if (pipeMatch) {
+      const q = pipeMatch[1]!;
+      const items = rankAndFilter(BUILTIN_PIPE_FNS, q);
       return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+
+    const eqIdx = lineBefore.indexOf("=");
+    if (eqIdx !== -1) {
+      const rhs = lineBefore.slice(eqIdx + 1);
+      const wordMatch = rhs.match(/(?:^\s*|[\s([,?:])([a-z0-9_-]*)$/i);
+      if (wordMatch && (explicit || wordMatch[1]!.length >= 1)) {
+        const q = wordMatch[1]!;
+        const pool: CompletionItem[] = [
+          ...collectScopeVarItems(ctx.doc, activeSub, false),
+          ...SCOPE_QUALIFIER_ITEMS,
+          ...ctx.blockIds().map((id) => ({
+            label: id,
+            insertText: id,
+            detail: "block",
+            kind: "block" as const,
+          })),
+        ];
+        const items = rankAndFilter(pool, q);
+        return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+      }
     }
     return null;
   }
 
-  // 5. Inside `use:` -> library schematic paths inside `"..."`
-  if (section === "use") {
+  // 5. Inside `imports:` -> library schematic paths inside `"..."`
+  if (section === "imports") {
     const m = lineBefore.match(/^\s*[a-z_][a-z0-9_-]*\s*=\s*"([^"]*)$/i);
     if (m) {
       const q = m[1]!;
@@ -675,7 +888,8 @@ export function getCompletions(
   if (section === "slice" && trimmedBefore.startsWith("|")) {
     const lastPipe = lineBefore.lastIndexOf("|");
     const cellBefore = lineBefore.slice(lastPipe + 1);
-    const legendMap = new Map((ctx.doc?.legend ?? []).map((l) => [l.symbol, l.blockId]));
+    const scopedLegend = getScopedLegend(ctx.doc, inSubcomponent ? activeSub : undefined);
+    const legendMap = new Map(scopedLegend.map((l) => [l.symbol, l.blockId]));
 
     // 6a-frame. Item IDs inside an item frame `If:e=item` or `Cm:w+If:e=item`
     const frameItemMatch = cellBefore.match(/(?:^|\s|\+)([A-Za-z0-9_]+):[neswud]?=([a-z0-9_]*)$/i);
@@ -756,10 +970,10 @@ export function getCompletions(
     const symMatch = cellBefore.match(/(?:^\s*|\+)([A-Za-z0-9_]*)$/);
     if (symMatch && (explicit || symMatch[1]!.length >= 1)) {
       const q = symMatch[1]!;
-      const items: CompletionItem[] = (ctx.doc?.legend ?? []).map((l) => ({
+      const items: CompletionItem[] = scopedLegend.map((l) => ({
         label: l.symbol,
         insertText: l.symbol,
-        detail: l.blockId,
+        detail: l.detail,
         kind: "symbol",
       }));
       if (!cellBefore.includes("+")) {
@@ -782,6 +996,16 @@ export function getCompletions(
       const hasClosingQuote = source[offset] === '"';
       const quote = hasClosingQuote ? "" : '"';
       const candidates: CompletionItem[] = [];
+      for (const s of activeSub?.slices ?? []) {
+        if (s.name) {
+          candidates.push({
+            label: s.name,
+            insertText: `${s.name}${quote}`,
+            detail: "subcomponent slice",
+            kind: "component",
+          });
+        }
+      }
       for (const s of ctx.doc?.slices ?? []) {
         if (s.name) {
           candidates.push({
@@ -825,11 +1049,11 @@ export function getCompletions(
     if (bareInsert && (explicit || bareInsert[1]!.length >= 1)) {
       const q = bareInsert[1]!;
       const candidates: CompletionItem[] = [];
-      for (const u of ctx.doc?.uses ?? []) {
+      for (const imp of ctx.doc?.imports ?? []) {
         candidates.push({
-          label: u.alias,
-          insertText: u.alias,
-          detail: `use ${u.path}`,
+          label: imp.alias,
+          insertText: imp.alias,
+          detail: `import ${imp.path}`,
           kind: "variable",
         });
       }
@@ -859,24 +1083,44 @@ export function getCompletions(
     const stmtMatch = lineBefore.match(/^\s*([a-z]*)$/i);
     if (stmtMatch && (explicit || stmtMatch[1]!.length >= 1)) {
       const q = stmtMatch[1]!;
-      const items = rankAndFilter(
-        [
+      const baseStmts: CompletionItem[] = [
+        {
+          label: "insert",
+          insertText: 'insert "" { at: [0, 0, 0] }',
+          cursorOffset: 8,
+          detail: "place slice/component/block",
+          kind: "keyword",
+        },
+        {
+          label: "slice",
+          insertText: "slice { plane: xy }:\n    | ",
+          detail: "inline anonymous slice",
+          kind: "keyword",
+        },
+      ];
+      if (section === "subcomponent") {
+        baseStmts.push(
           {
-            label: "insert",
-            insertText: 'insert "" { at: [0, 0, 0] }',
-            cursorOffset: 8,
-            detail: "place slice/component/block",
+            label: "params:",
+            insertText: "params:\n    ",
+            detail: "subcomponent parameters",
             kind: "keyword",
           },
           {
-            label: "slice",
-            insertText: "slice { plane: xy }:\n    | ",
-            detail: "inline anonymous slice",
+            label: "derived:",
+            insertText: "derived:\n    ",
+            detail: "subcomponent derived values",
             kind: "keyword",
           },
-        ],
-        q,
-      );
+          {
+            label: "legend:",
+            insertText: "legend:\n    ",
+            detail: "subcomponent local legend",
+            kind: "keyword",
+          },
+        );
+      }
+      const items = rankAndFilter(baseStmts, q);
       return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
     }
   }
@@ -900,6 +1144,10 @@ export function getCompletions(
       return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
     }
 
+    // Scoped qualifiers (`inner.`, `outer.`, `global.`)
+    const scoped = completeScopedQualifier(lineBefore, offset, ctx, activeSub);
+    if (scoped) return scoped;
+
     // Pipe functions right after `>> `
     const pipeMatch = lineBefore.match(/>>\s+([a-z0-9_-]*)$/i);
     if (pipeMatch) {
@@ -908,21 +1156,24 @@ export function getCompletions(
       return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
     }
 
-    // General expression identifiers (vars + built-in functions)
-    const exprWord = lineBefore.match(/(?:=|[\s([,+*/%-])([a-z_][a-z0-9_-]*)$/i);
+    // General expression identifiers (vars + scope qualifiers + built-in functions + global block IDs)
+    const exprWord = lineBefore.match(/(?:=|[\s([,+*/%?:|-])([a-z_][a-z0-9_-]*)$/i);
     if (exprWord && (explicit || exprWord[1]!.length >= 1)) {
       const q = exprWord[1]!;
-      const vars: CompletionItem[] = [];
-      for (const p of ctx.doc?.params ?? []) {
-        vars.push({ label: p.name, insertText: p.name, detail: "param", kind: "variable" });
-      }
-      for (const d of ctx.doc?.derived ?? []) {
-        vars.push({ label: d.name, insertText: d.name, detail: "derived", kind: "variable" });
-      }
-      for (const builtin of ["size-x", "size-y", "size-z", "repeat-index"]) {
-        vars.push({ label: builtin, insertText: builtin, detail: "built-in", kind: "variable" });
-      }
-      const items = rankAndFilter([...vars, ...BUILTIN_PIPE_FNS], q);
+      const vars = collectScopeVarItems(ctx.doc, inSubcomponent ? activeSub : undefined, true);
+      const blocks =
+        section === "params" || section === "derived"
+          ? ctx.blockIds().map((id) => ({
+              label: id,
+              insertText: id,
+              detail: "block",
+              kind: "block" as const,
+            }))
+          : [];
+      const items = rankAndFilter(
+        [...vars, ...SCOPE_QUALIFIER_ITEMS, ...BUILTIN_PIPE_FNS, ...blocks],
+        q,
+      );
       return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
     }
   }
@@ -940,8 +1191,10 @@ export function getSliceCellAutocomplete(
   ctx: CompletionContext,
 ): SliceCellCompletion | null {
   if (!ctx.blockSchema) return null;
-  const { section, lineStart } = detectSectionAt(source, offset);
+  const { section, lineStart, inSubcomponent, subcomponentName } = detectSectionAt(source, offset);
   if (section !== "slice") return null;
+  const activeSub = inSubcomponent ? findActiveSubcomponent(ctx.doc, subcomponentName) : undefined;
+  const scopedLegend = getScopedLegend(ctx.doc, activeSub);
 
   const lineEndIdx = source.indexOf("\n", lineStart);
   const lineEnd = lineEndIdx === -1 ? source.length : lineEndIdx;
@@ -983,9 +1236,9 @@ export function getSliceCellAutocomplete(
   // Empty cell: only show symbols on explicit Ctrl+Space
   if (tokRelStart === tokRelEnd) {
     if (!ctx.explicit) return null;
-    const symbols = (ctx.doc?.legend ?? []).map((l) => ({
+    const symbols = scopedLegend.map((l) => ({
       symbol: l.symbol,
-      blockId: l.blockId,
+      blockId: l.blockId || l.detail,
       isExact: false,
     }));
     if (symbols.length === 0) return null;
@@ -1006,7 +1259,7 @@ export function getSliceCellAutocomplete(
   const rawToken = source.slice(tokenStart, tokenEnd);
   if (rawToken === ".") return null;
 
-  const legendEntries = ctx.doc?.legend ?? [];
+  const legendEntries = scopedLegend;
   const legendMap = new Map(legendEntries.map((l) => [l.symbol, l.blockId]));
 
   // Handle `+rider` syntax (`Cm:w+If:e`, `Pr:e+Mc:e`): only surface rider when `+` is already present.

@@ -24,12 +24,12 @@ describe("tokenizeSchematic", () => {
   it("emits strictly sorted, non-overlapping tokens across a full v2 schematic", () => {
     const src = `# Etho hopper clock
 tier: component
+imports:
+  ext = "components/comparator-pulse-extender"
 params:
   delay-ticks = 64 { min: 8, max: 2560 }
 derived:
   items = delay-ticks / 8 >> round >> clamp(1, 320)
-use:
-  ext = "components/comparator-pulse-extender"
 legend:
   H = hopper
   Cm = comparator
@@ -74,5 +74,36 @@ build:
     expect(() => extractTokens(partial)).not.toThrow();
     const list = extractTokens(partial);
     expect(list.find((t) => t.text === "smooth_sto")?.cls).toBe("unknown");
+  });
+
+  it("treats a block alias as a block", () => {
+    const list = extractTokens("legend:\n  R = redstone_dust\n");
+    expect(list.find((t) => t.text === "redstone_dust")?.cls).toBe("block");
+  });
+
+  it("highlights scoped subcomponents, global block IDs, ternary, and scope qualifiers", () => {
+    const src = `subcomponent "panel":
+  params:
+    sticky-block = slime_block
+
+  legend:
+    Sk = inner.sticky-block
+
+  slice { plane: xy }:
+    | Sk |
+
+build:
+  insert "panel" {
+    params: { sticky-block: repeat-index >> even ? slime_block : global.honey_block }
+  }
+`;
+    const list = extractTokens(src);
+    expect(list.find((t) => t.text === "slime_block")?.cls).toBe("block");
+    expect(list.find((t) => t.text === "honey_block")?.cls).toBe("block");
+    expect(list.find((t) => t.text === "inner")?.cls).toBe("keyword");
+    expect(list.find((t) => t.text === "global")?.cls).toBe("keyword");
+    expect(list.find((t) => t.text === "even")?.cls).toBe("function");
+    expect(list.find((t) => t.text === "?")?.cls).toBe("operator");
+    expect(list.filter((t) => t.text === "Sk").every((t) => t.cls === "symbol")).toBe(true);
   });
 });

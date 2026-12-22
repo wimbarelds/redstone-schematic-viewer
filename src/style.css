@@ -615,6 +615,22 @@ button {
   background: #f9a82526;
   border-left: 3px solid #f9a825;
 }
+#messages .message-actions {
+  padding: 2px 0;
+  margin-top: 6px;
+}
+.quick-fix-btn {
+  padding: 4px 10px;
+  font-size: 0.85em;
+  border-radius: 4px;
+  border: 1px solid #569cd6;
+  background: #569cd624;
+  color: #cfe8ff;
+  cursor: pointer;
+}
+.quick-fix-btn:hover {
+  background: #569cd640;
+}
 #legend {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));

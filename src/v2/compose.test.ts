@@ -330,7 +330,7 @@ notes:
 # Farm using parameterized clock
 tier: build
 
-use:
+imports:
   clock = "components/etho-hopper-clock/flat"
 
 build:

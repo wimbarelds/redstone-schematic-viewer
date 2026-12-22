@@ -84,4 +84,36 @@ describe("v2 expression parser & evaluator", () => {
     expect(evaluate("a == 0 || 10 / a == 5", { a: 0 })).toBe(true);
     expect(evaluate("!flag", { flag: false })).toBe(true);
   });
+
+  it("supports odd/even builtins, ternary with surrounding spaces, and scope qualifiers", () => {
+    expect(evaluate("0 >> even ? 1 : 2")).toBe(1);
+    expect(evaluate("1 >> even ? 1 : 2")).toBe(2);
+    expect(evaluate("1 >> odd ? 10 : 20")).toBe(10);
+    expect(parseExpr("a? 1 : 2").error?.message).toMatch(/whitespace on both sides/);
+    expect(parseExpr("a ? 1: 2").error?.message).toMatch(/whitespace on both sides/);
+
+    const isBlock = (id: string) => id === "slime_block" || id === "honey_block" || id === "glass";
+    const parsed = parseExpr("repeat-index >> even ? slime_block : honey_block");
+    expect(parsed.error).toBeUndefined();
+    expect(evalExpr(parsed.node!, { vars: { "repeat-index": 0 }, isBlock })).toBe("slime_block");
+    expect(evalExpr(parsed.node!, { vars: { "repeat-index": 1 }, isBlock })).toBe("honey_block");
+
+    const scoped = parseExpr("global.glass");
+    expect(
+      evalExpr(scoped.node!, {
+        vars: { glass: "red_stained_glass" },
+        innerVars: { glass: "red_stained_glass" },
+        outerVars: { glass: "white_stained_glass" },
+        isBlock,
+      }),
+    ).toBe("glass");
+    expect(
+      evalExpr(parseExpr("outer.glass").node!, {
+        vars: { glass: "red_stained_glass" },
+        innerVars: { glass: "red_stained_glass" },
+        outerVars: { glass: "white_stained_glass" },
+        isBlock,
+      }),
+    ).toBe("white_stained_glass");
+  });
 });

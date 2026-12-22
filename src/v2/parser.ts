@@ -5,6 +5,8 @@ import type {
   DerivedDeclNode,
   Diagnostic,
   DocumentNode,
+  ExprNode,
+  ImportDeclNode,
   InsertNode,
   LegendEntryNode,
   NoteDeclNode,
@@ -13,13 +15,13 @@ import type {
   RawCellToken,
   RawGridRow,
   SliceNode,
+  Span,
   SubcomponentNode,
   Tier,
-  UseDeclNode,
 } from "./ast";
 import { createSourceMap, findMatchingDelimiter, parseExpr, parseOptionsBag } from "./expr";
 
-const BLOCK_ALIASES: Record<string, string> = {
+export const BLOCK_ALIASES: Record<string, string> = {
   redstone_dust: "redstone_wire",
   redstone_comparator: "comparator",
   redstone_repeater: "repeater",
@@ -82,7 +84,7 @@ function scanLines(source: string): LineInfo[] {
 }
 
 /** Strips trailing `# ...` comment outside of string literals. Returns adjusted end offset. */
-function stripInlineComment(source: string, start: number, end: number): number {
+export function stripInlineComment(source: string, start: number, end: number): number {
   let i = start;
   while (i < end) {
     const ch = source[i];
@@ -125,9 +127,9 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
   const doc: DocumentNode = {
     source,
     tags: [],
+    imports: [],
     params: [],
     derived: [],
-    uses: [],
     legend: [],
     slices: [],
     subcomponents: [],
@@ -136,8 +138,12 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     warnings,
   };
 
-  const addError = (message: string, start: number, end: number) => {
-    errors.push({ message, span: sourceMap.spanAt(start, Math.max(end, start + 1)) });
+  const addError = (message: string, start: number, end: number, fix?: Diagnostic["fix"]) => {
+    errors.push({
+      message,
+      span: sourceMap.spanAt(start, Math.max(end, start + 1)),
+      ...(fix ? { fix } : {}),
+    });
   };
 
   // Validate no tab indentation on non-blank lines.
@@ -629,8 +635,8 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     return items;
   };
 
-  /** Parses `params:` block. */
-  const parseParamsSection = (headerIdx: number): number => {
+  /** Parses `params:` block into `target` (document root or subcomponent). */
+  const parseParamsSection = (headerIdx: number, target: ParamDeclNode[] = doc.params): number => {
     const bodyStart = headerIdx + 1;
     const bodyEnd = collectBlockEnd(bodyStart, lines[headerIdx].indent);
     const seen = new Set<string>();
@@ -741,14 +747,17 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
         options,
         span: sourceMap.spanAt(l.contentStart, declEnd),
       };
-      doc.params.push(decl);
+      target.push(decl);
       i = nextIdx;
     }
     return bodyEnd;
   };
 
   /** Parses `derived:` block (supporting multiline indented continuations like `>>` chains). */
-  const parseDerivedSection = (headerIdx: number): number => {
+  const parseDerivedSection = (
+    headerIdx: number,
+    target: DerivedDeclNode[] = doc.derived,
+  ): number => {
     const bodyStart = headerIdx + 1;
     const bodyEnd = collectBlockEnd(bodyStart, lines[headerIdx].indent);
     const seen = new Set<string>();
@@ -827,15 +836,15 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
           expr: exprRes.node,
           span: sourceMap.spanAt(l.contentStart, exprEnd),
         };
-        doc.derived.push(decl);
+        target.push(decl);
       }
       i = j;
     }
     return bodyEnd;
   };
 
-  /** Parses `use:` block. */
-  const parseUseSection = (headerIdx: number): number => {
+  /** Parses `imports:` block. */
+  const parseImportsSection = (headerIdx: number): number => {
     const bodyStart = headerIdx + 1;
     const bodyEnd = collectBlockEnd(bodyStart, lines[headerIdx].indent);
     const seen = new Set<string>();
@@ -847,7 +856,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       const m = lineStr.match(/^([^\s=]+)\s*=\s*(["'])([^"']+)\2$/);
       if (!m) {
         addError(
-          `Line ${l.lineNo}: use entry looks like 'clock = "components/etho-hopper-clock/vertical"'.`,
+          `Line ${l.lineNo}: import entry looks like 'clock = "components/etho-hopper-clock/vertical"'.`,
           l.contentStart,
           effEnd,
         );
@@ -857,7 +866,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       const path = m[3];
       if (!VALID_IDENT.test(alias)) {
         addError(
-          `Line ${l.lineNo}: invalid use alias "${alias}".`,
+          `Line ${l.lineNo}: invalid import alias "${alias}".`,
           l.contentStart,
           l.contentStart + alias.length,
         );
@@ -865,7 +874,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       }
       if (seen.has(alias)) {
         addError(
-          `Line ${l.lineNo}: use alias "${alias}" is defined twice.`,
+          `Line ${l.lineNo}: import alias "${alias}" is defined twice.`,
           l.contentStart,
           l.contentStart + alias.length,
         );
@@ -873,20 +882,23 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       }
       seen.add(alias);
       const pathStart = source.indexOf(m[2], l.contentStart + alias.length);
-      const entry: UseDeclNode = {
+      const entry: ImportDeclNode = {
         alias,
         aliasSpan: sourceMap.spanAt(l.contentStart, l.contentStart + alias.length),
         path,
         pathSpan: sourceMap.spanAt(pathStart, effEnd),
         span: sourceMap.spanAt(l.contentStart, effEnd),
       };
-      doc.uses.push(entry);
+      doc.imports.push(entry);
     }
     return bodyEnd;
   };
 
-  /** Parses `legend:` block. */
-  const parseLegendSection = (headerIdx: number): number => {
+  /** Parses `legend:` block into `target` (document root or subcomponent). */
+  const parseLegendSection = (
+    headerIdx: number,
+    target: LegendEntryNode[] = doc.legend,
+  ): number => {
     const bodyStart = headerIdx + 1;
     const bodyEnd = collectBlockEnd(bodyStart, lines[headerIdx].indent);
     const seen = new Set<string>();
@@ -894,16 +906,24 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       const l = lines[i];
       if (l.blank || l.comment) continue;
       const effEnd = stripInlineComment(source, l.contentStart, l.contentEnd);
-      const lineStr = source.slice(l.contentStart, effEnd);
-      const m = lineStr.match(/^([^\s:=+]+)\s*=\s*(?:minecraft:)?([a-z0-9_]+)$/);
-      if (!m) {
+      const eq = source.indexOf("=", l.contentStart);
+      if (eq === -1 || eq >= effEnd) {
         addError(`Line ${l.lineNo}: legend entry looks like "H = hopper".`, l.contentStart, effEnd);
         continue;
       }
-      const [, symbol, rawName] = m;
-      const blockId = BLOCK_ALIASES[rawName] ?? rawName;
+      let symEnd = eq;
+      while (
+        symEnd > l.contentStart &&
+        (source[symEnd - 1] === " " || source[symEnd - 1] === "\t")
+      ) {
+        symEnd--;
+      }
+      const symbol = source.slice(l.contentStart, symEnd);
+      if (!symbol || /[\s:=+]/.test(symbol)) {
+        addError(`Line ${l.lineNo}: legend entry looks like "H = hopper".`, l.contentStart, effEnd);
+        continue;
+      }
       const symStart = l.contentStart;
-      const symEnd = symStart + symbol.length;
       if (symbol === ".") {
         addError(`Line ${l.lineNo}: "." is reserved for air.`, symStart, symEnd);
         continue;
@@ -920,20 +940,73 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
         addError(`Line ${l.lineNo}: symbol "${symbol}" is defined twice.`, symStart, symEnd);
         continue;
       }
-      if (opts.isBlock && !opts.isBlock(blockId)) {
-        addError(`Line ${l.lineNo}: "${blockId}" is not a Minecraft block id.`, symEnd, effEnd);
+
+      let rhsStart = eq + 1;
+      while (rhsStart < effEnd && (source[rhsStart] === " " || source[rhsStart] === "\t")) {
+        rhsStart++;
+      }
+      let rhsEnd = effEnd;
+      while (rhsEnd > rhsStart && (source[rhsEnd - 1] === " " || source[rhsEnd - 1] === "\t")) {
+        rhsEnd--;
+      }
+      if (rhsStart >= rhsEnd) {
+        addError(`Line ${l.lineNo}: legend entry looks like "H = hopper".`, l.contentStart, effEnd);
         continue;
       }
+      const rhsText = source.slice(rhsStart, rhsEnd);
+      const nsMatch = rhsText.match(/^minecraft:([a-z0-9_]+)$/);
+
       seen.add(symbol);
-      const idStart = lineStr.lastIndexOf(rawName) + l.contentStart;
+      let blockId = "";
+      let expr: LegendEntryNode["expr"];
+      if (nsMatch) {
+        const aliased = BLOCK_ALIASES[nsMatch[1]] ?? nsMatch[1];
+        if (opts.isBlock && !opts.isBlock(aliased)) {
+          addError(
+            `Line ${l.lineNo}: "${rhsText}" is not a known Minecraft block id.`,
+            rhsStart,
+            rhsEnd,
+          );
+          continue;
+        }
+        blockId = aliased;
+      } else {
+        const parsed = parseExpr(source, rhsStart, rhsEnd, sourceMap);
+        if (parsed.error || !parsed.node) {
+          // Direction, state, rider and blockstate notation is the likeliest mistake here.
+          const modifier = rhsText.match(/^(?:minecraft:)?[a-z0-9_]+(:[^\s]+|\[.*\]|\+[^\s]+)$/i);
+          if (modifier) {
+            addError(
+              `Line ${l.lineNo}: a legend entry names only the block. Write "${modifier[1]}" in the slice cell, as in "${symbol}${modifier[1]}".`,
+              rhsStart,
+              rhsEnd,
+            );
+          } else if (parsed.error) {
+            errors.push({
+              ...parsed.error,
+              message: `Line ${l.lineNo}: ${parsed.error.message}`,
+            });
+          }
+          continue;
+        }
+        expr = parsed.node;
+        if (expr.kind === "ident") {
+          const aliased = BLOCK_ALIASES[expr.name] ?? expr.name;
+          if (!opts.isBlock || opts.isBlock(aliased)) {
+            blockId = aliased;
+          }
+        }
+      }
+
       const entry: LegendEntryNode = {
         symbol,
         symbolSpan: sourceMap.spanAt(symStart, symEnd),
         blockId,
-        blockIdSpan: sourceMap.spanAt(idStart, effEnd),
-        span: sourceMap.spanAt(l.contentStart, effEnd),
+        ...(expr && { expr }),
+        blockIdSpan: sourceMap.spanAt(rhsStart, rhsEnd),
+        span: sourceMap.spanAt(l.contentStart, rhsEnd),
       };
-      doc.legend.push(entry);
+      target.push(entry);
     }
     return bodyEnd;
   };
@@ -1020,6 +1093,29 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
   // Top-level loop
   const seenSliceNames = new Set<string>();
   const seenSubcomponentNames = new Set<string>();
+  // Canonical top-level order: header (0) -> imports (1) -> params (2) -> derived (3)
+  // -> legend (4) -> slice/subcomponent (5) -> build (6) -> notes (7)
+  let topMaxRank = -1;
+  let topMaxSection = "";
+  const checkTopOrder = (
+    rank: number,
+    label: string,
+    start: number,
+    end: number,
+    lineNo: number,
+  ) => {
+    if (rank < topMaxRank) {
+      addError(
+        `Line ${lineNo}: "${label}" should appear before "${topMaxSection}" (expected order: header, imports, params, derived, legend, slices/subcomponents, build, notes).`,
+        start,
+        end,
+        "section-order",
+      );
+    } else if (rank > topMaxRank) {
+      topMaxRank = rank;
+      topMaxSection = label;
+    }
+  };
 
   while (idx < lines.length) {
     const l = lines[idx];
@@ -1046,6 +1142,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     let m: RegExpMatchArray | null;
 
     if ((m = effText.match(/^tier\s*:\s*(\S+)$/i))) {
+      checkTopOrder(0, "tier:", l.contentStart, effEnd, l.lineNo);
       const val = m[1].toLowerCase();
       if (val === "component" || val === "module" || val === "build") {
         doc.tier = val as Tier;
@@ -1058,9 +1155,11 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       }
       idx++;
     } else if ((m = effText.match(/^variant\s*:\s*(.+)$/i))) {
+      checkTopOrder(0, "variant:", l.contentStart, effEnd, l.lineNo);
       doc.variant = m[1].trim();
       idx++;
     } else if ((m = effText.match(/^(?:tags|category)\s*:\s*(.+)$/i))) {
+      checkTopOrder(0, "tags:", l.contentStart, effEnd, l.lineNo);
       const parts = m[1]
         .split(",")
         .map((s) => s.trim())
@@ -1068,6 +1167,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       doc.tags.push(...parts);
       idx++;
     } else if ((m = effText.match(/^complexity\s*:\s*(\S+)$/i))) {
+      checkTopOrder(0, "complexity:", l.contentStart, effEnd, l.lineNo);
       const val = m[1].toLowerCase();
       if (val === "easy" || val === "medium" || val === "hard") {
         doc.complexity = val as Complexity;
@@ -1079,17 +1179,23 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
         );
       }
       idx++;
+    } else if (/^imports\s*:$/i.test(effText)) {
+      checkTopOrder(1, "imports:", l.contentStart, effEnd, l.lineNo);
+      idx = parseImportsSection(idx);
     } else if (/^params\s*:$/i.test(effText)) {
+      checkTopOrder(2, "params:", l.contentStart, effEnd, l.lineNo);
       idx = parseParamsSection(idx);
     } else if (/^derived\s*:$/i.test(effText)) {
+      checkTopOrder(3, "derived:", l.contentStart, effEnd, l.lineNo);
       idx = parseDerivedSection(idx);
-    } else if (/^use\s*:$/i.test(effText)) {
-      idx = parseUseSection(idx);
     } else if (/^legend\s*:$/i.test(effText)) {
+      checkTopOrder(4, "legend:", l.contentStart, effEnd, l.lineNo);
       idx = parseLegendSection(idx);
     } else if (/^notes\s*:$/i.test(effText)) {
+      checkTopOrder(7, "notes:", l.contentStart, effEnd, l.lineNo);
       idx = parseNotesSection(idx);
     } else if (/^slice(?:\s|:|\{|$)/.test(effText)) {
+      checkTopOrder(5, "slice", l.contentStart, effEnd, l.lineNo);
       const res = parseSliceBlock(idx);
       if (res.node.name) {
         if (seenSliceNames.has(res.node.name) || seenSubcomponentNames.has(res.node.name)) {
@@ -1104,10 +1210,99 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       doc.slices.push(res.node);
       idx = res.nextIdx;
     } else if (/^subcomponent(?:\s|:|\{|$)/.test(effText)) {
+      checkTopOrder(5, "subcomponent", l.contentStart, effEnd, l.lineNo);
       const header = parseBlockHeader(idx, "subcomponent", true, true);
       const bodyStart = header.nextLineIdx;
       const bodyEnd = collectBlockEnd(bodyStart, l.indent);
-      const items = parseComposeBody(bodyStart, bodyEnd);
+
+      const subParams: ParamDeclNode[] = [];
+      const subDerived: DerivedDeclNode[] = [];
+      const subLegend: LegendEntryNode[] = [];
+      const subSlices: SliceNode[] = [];
+      const subItems: ComposeItemNode[] = [];
+      const seenLocalSlices = new Set<string>();
+      // Canonical subcomponent order: params (0) -> derived (1) -> legend (2)
+      // -> named slice (3) -> insert / inline slice (4)
+      let subMaxRank = -1;
+      let subMaxSection = "";
+      const checkSubOrder = (
+        rank: number,
+        label: string,
+        start: number,
+        end: number,
+        lineNo: number,
+      ) => {
+        if (rank < subMaxRank) {
+          addError(
+            `Line ${lineNo}: "${label}" inside subcomponent "${header.name ?? ""}" should appear before "${subMaxSection}" (expected order: params, derived, legend, named slices, insert / inline slices).`,
+            start,
+            end,
+            "section-order",
+          );
+        } else if (rank > subMaxRank) {
+          subMaxRank = rank;
+          subMaxSection = label;
+        }
+      };
+
+      let si = bodyStart;
+      while (si < bodyEnd) {
+        const sl = lines[si];
+        if (sl.blank || sl.comment) {
+          si++;
+          continue;
+        }
+        const seffEnd = stripInlineComment(source, sl.contentStart, sl.contentEnd);
+        const seffText = source.slice(sl.contentStart, seffEnd);
+        if (/^imports\s*:$/i.test(seffText)) {
+          addError(
+            `Line ${sl.lineNo}: "imports:" is only allowed at the top level.`,
+            sl.contentStart,
+            seffEnd,
+          );
+          si = collectBlockEnd(si + 1, sl.indent);
+        } else if (/^params\s*:$/i.test(seffText)) {
+          checkSubOrder(0, "params:", sl.contentStart, seffEnd, sl.lineNo);
+          si = parseParamsSection(si, subParams);
+        } else if (/^derived\s*:$/i.test(seffText)) {
+          checkSubOrder(1, "derived:", sl.contentStart, seffEnd, sl.lineNo);
+          si = parseDerivedSection(si, subDerived);
+        } else if (/^legend\s*:$/i.test(seffText)) {
+          checkSubOrder(2, "legend:", sl.contentStart, seffEnd, sl.lineNo);
+          si = parseLegendSection(si, subLegend);
+        } else if (/^insert(?:\s|$)/.test(seffText)) {
+          checkSubOrder(4, "insert", sl.contentStart, seffEnd, sl.lineNo);
+          const res = parseInsertStmt(si);
+          if (res.node) subItems.push(res.node);
+          si = res.nextIdx;
+        } else if (/^slice(?:\s|:|\{|$)/.test(seffText)) {
+          const res = parseSliceBlock(si);
+          if (res.node.name) {
+            checkSubOrder(3, `slice "${res.node.name}"`, sl.contentStart, seffEnd, sl.lineNo);
+            if (seenLocalSlices.has(res.node.name)) {
+              addError(
+                `Line ${sl.lineNo}: slice "${res.node.name}" is already defined in this subcomponent.`,
+                res.node.nameSpan!.start,
+                res.node.nameSpan!.end,
+              );
+            }
+            seenLocalSlices.add(res.node.name);
+            subSlices.push(res.node);
+          } else {
+            checkSubOrder(4, "slice", sl.contentStart, seffEnd, sl.lineNo);
+            subItems.push(res.node);
+          }
+          si = res.nextIdx;
+        } else {
+          addError(
+            `Line ${sl.lineNo}: expected "params:", "derived:", "legend:", "slice", or "insert" inside subcomponent.`,
+            sl.contentStart,
+            sl.contentEnd,
+          );
+          si++;
+        }
+      }
+
       if (header.ok && header.name) {
         if (seenSliceNames.has(header.name) || seenSubcomponentNames.has(header.name)) {
           addError(
@@ -1124,13 +1319,18 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
           name: header.name,
           nameSpan: header.nameSpan!,
           options: header.options,
-          items,
+          ...(subParams.length ? { params: subParams } : {}),
+          ...(subDerived.length ? { derived: subDerived } : {}),
+          ...(subLegend.length ? { legend: subLegend } : {}),
+          ...(subSlices.length ? { slices: subSlices } : {}),
+          items: subItems,
           span: sourceMap.spanAt(l.contentStart, lastEnd),
         };
         doc.subcomponents.push(sub);
       }
       idx = bodyEnd;
     } else if (/^build(?:\s|:|\{|$)/.test(effText)) {
+      checkTopOrder(6, "build:", l.contentStart, effEnd, l.lineNo);
       if (doc.build) {
         addError(
           `Line ${l.lineNo}: only one build: block is allowed per schematic.`,
@@ -1159,6 +1359,74 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       );
       idx++;
     }
+  }
+
+  // A name may shadow one from an enclosing scope, but not repeat within its own.
+  const checkNames = (decls: Array<{ name: string; span: Span }>) => {
+    const first = new Map<string, Span>();
+    for (const { name, span } of [...decls].sort((a, b) => a.span.start - b.span.start)) {
+      const earlier = first.get(name);
+      if (earlier) {
+        errors.push({
+          message: `Line ${span.line}: "${name}" is already declared in this scope (line ${earlier.line}).`,
+          span,
+        });
+      } else {
+        first.set(name, span);
+      }
+    }
+  };
+  const asNames = (
+    params: ParamDeclNode[] = [],
+    derived: DerivedDeclNode[] = [],
+  ): Array<{ name: string; span: Span }> => [
+    ...params.map((p) => ({ name: p.name, span: p.nameSpan })),
+    ...derived.map((d) => ({ name: d.name, span: d.nameSpan })),
+  ];
+  const asSymbols = (legend: LegendEntryNode[] = []) =>
+    legend.map((l) => ({ name: l.symbol, span: l.symbolSpan }));
+
+  // Shadowing a global block ID is allowed, EXCEPT after that bare block name was already read
+  // earlier in the same scope (which would make the same name mean two different things in one scope).
+  const checkTakenBlockNames = (
+    params: ParamDeclNode[] = [],
+    derived: DerivedDeclNode[] = [],
+    outer = new Set<string>(),
+  ) => {
+    const uses: Array<{ name: string; span: Span }> = [];
+    const collect = (node: unknown) => {
+      if (!node || typeof node !== "object") return;
+      const expr = node as Partial<ExprNode>;
+      if (expr.kind === "ident") uses.push({ name: expr.name!, span: expr.span! });
+      else Object.values(node).forEach(collect);
+    };
+    params.forEach((p) => collect([p.defaultValue, p.options]));
+    derived.forEach((d) => collect(d.expr));
+    uses.sort((a, b) => a.span.start - b.span.start);
+
+    for (const { name, nameSpan } of [...params, ...derived]) {
+      // A name the document declares was never read as the block inside a subcomponent.
+      if (outer.has(name) || !opts.isBlock?.(BLOCK_ALIASES[name] ?? name)) continue;
+      const use = uses.find((u) => u.name === name && u.span.start < nameSpan.start);
+      if (!use) continue;
+      errors.push({
+        message: `Line ${nameSpan.line}: "${name}" was already used as a block on line ${use.span.line}. Use "global.${name}" there or rename this variable.`,
+        span: nameSpan,
+      });
+    }
+  };
+  checkTakenBlockNames(doc.params, doc.derived);
+  const rootNames = new Set([...doc.params, ...doc.derived].map((d) => d.name));
+  for (const sub of doc.subcomponents) checkTakenBlockNames(sub.params, sub.derived, rootNames);
+
+  checkNames([
+    ...doc.imports.map((i) => ({ name: i.alias, span: i.aliasSpan })),
+    ...asNames(doc.params, doc.derived),
+  ]);
+  checkNames(asSymbols(doc.legend));
+  for (const sub of doc.subcomponents) {
+    checkNames(asNames(sub.params, sub.derived));
+    checkNames(asSymbols(sub.legend));
   }
 
   return doc;

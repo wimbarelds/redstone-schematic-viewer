@@ -84,6 +84,8 @@ type TokenKind =
   | "rbrace"
   | "comma"
   | "colon"
+  | "dot"
+  | "question"
   | "eof";
 
 interface Token {
@@ -259,6 +261,30 @@ function tokenize(
       tokens.push({
         kind: "comma",
         text: ",",
+        start,
+        end: i,
+        spaceBefore,
+        spaceAfter: i < endOffset && isWs(source[i]),
+      });
+      continue;
+    }
+    if (ch === ".") {
+      i++;
+      tokens.push({
+        kind: "dot",
+        text: ".",
+        start,
+        end: i,
+        spaceBefore,
+        spaceAfter: i < endOffset && isWs(source[i]),
+      });
+      continue;
+    }
+    if (ch === "?") {
+      i++;
+      tokens.push({
+        kind: "question",
+        text: "?",
         start,
         end: i,
         spaceBefore,
@@ -469,7 +495,7 @@ class ExprParser {
   }
 
   parseFull(): ExprNode {
-    const expr = this.parseOr();
+    const expr = this.parseTernary();
     const rest = this.peek();
     if (rest.kind !== "eof") {
       if (rest.kind === "unary-minus") {
@@ -525,7 +551,7 @@ class ExprParser {
       }
       this.next();
 
-      const value = this.parseOr();
+      const value = this.parseTernary();
       entries.push({
         key,
         keySpan: this.span(keyStart, keyEnd),
@@ -541,6 +567,27 @@ class ExprParser {
       }
     }
     return entries;
+  }
+
+  /** `condition ? then : otherwise`, which binds loosest of all (spaces required around `?` and `:`). */
+  private parseTernary(): ExprNode {
+    const condition = this.parseOr();
+    if (this.peek().kind !== "question") return condition;
+    const qTok = this.next();
+    this.expectBinarySpaces(qTok);
+    const whenTrue = this.parseTernary();
+    const cTok = this.peek();
+    if (cTok.kind !== "colon") this.fail('Expected ":" to finish "? :".', cTok);
+    this.next();
+    this.expectBinarySpaces(cTok);
+    const whenFalse = this.parseTernary();
+    return {
+      kind: "conditional",
+      condition,
+      whenTrue,
+      whenFalse,
+      span: this.span(condition.span.start, whenFalse.span.end),
+    };
   }
 
   private parseOr(): ExprNode {
@@ -724,7 +771,7 @@ class ExprParser {
         const args: ExprNode[] = [];
         if (this.peek().kind !== "rparen") {
           while (true) {
-            args.push(this.parseOr());
+            args.push(this.parseTernary());
             if (this.peek().kind === "comma") {
               this.next();
               if (this.peek().kind === "rparen") break;
@@ -746,11 +793,34 @@ class ExprParser {
           span: this.span(tok.start, close.end),
         };
       }
+      if (this.peek().kind === "dot") {
+        const dotTok = this.next();
+        if (tok.text !== "inner" && tok.text !== "outer" && tok.text !== "global") {
+          this.fail(
+            `Unknown scope qualifier "${tok.text}" (expected inner, outer, or global).`,
+            tok,
+          );
+        }
+        if (dotTok.spaceBefore || dotTok.spaceAfter) {
+          this.fail(`Scope qualifier "${tok.text}.name" cannot have spaces around ".".`, dotTok);
+        }
+        const member = this.peek();
+        if (member.kind !== "ident") {
+          this.fail(`Expected identifier after "${tok.text}.".`, member);
+        }
+        this.next();
+        return {
+          kind: "scoped-ident",
+          scope: tok.text,
+          name: member.text,
+          span: this.span(tok.start, member.end),
+        };
+      }
       return { kind: "ident", name: tok.text, span: this.span(tok.start, tok.end) };
     }
     if (tok.kind === "lparen") {
       this.next();
-      const inner = this.parseOr();
+      const inner = this.parseTernary();
       const close = this.peek();
       if (close.kind !== "rparen") {
         this.fail('Expected matching ")".', close);
@@ -763,7 +833,7 @@ class ExprParser {
       const elements: ExprNode[] = [];
       if (this.peek().kind !== "rbracket") {
         while (true) {
-          elements.push(this.parseOr());
+          elements.push(this.parseTernary());
           if (this.peek().kind === "comma") {
             this.next();
             if (this.peek().kind === "rbracket") break;
@@ -877,6 +947,14 @@ export function findMatchingDelimiter(
 
 export interface EvalEnv {
   vars: Record<string, Value>;
+  /** Local/inner scope bindings (defaults to `vars` when omitted). */
+  innerVars?: Record<string, Value>;
+  /** Enclosing/outer scope bindings (for `outer.<name>` lookups). */
+  outerVars?: Record<string, Value>;
+  /** Global Minecraft block ID validator (treats valid block IDs as global bindings). */
+  isBlock?: (id: string) => boolean;
+  /** Other names for blocks, such as redstone_dust. */
+  aliases?: Record<string, string>;
   placeholder?: Value;
 }
 
@@ -960,6 +1038,14 @@ const BUILTINS: Record<string, BuiltinFn> = {
     if (lo > hi) throw new EvalError(`clamp() min (${lo}) cannot exceed max (${hi}).`, span);
     return Math.min(hi, Math.max(lo, val));
   },
+  odd(args, span) {
+    if (args.length !== 1) throw new EvalError("odd() expects 1 argument.", span);
+    return Math.abs(asNumber(args[0], "odd()", span) % 2) === 1;
+  },
+  even(args, span) {
+    if (args.length !== 1) throw new EvalError("even() expects 1 argument.", span);
+    return asNumber(args[0], "even()", span) % 2 === 0;
+  },
   mod(args, span) {
     if (args.length !== 2) throw new EvalError("mod() expects 2 arguments.", span);
     const a = asNumber(args[0], "mod()", span);
@@ -1025,6 +1111,8 @@ function hasPlaceholder(node: ExprNode): boolean {
     case "pipe":
       // An inner pipe binds its own placeholder on its right side.
       return hasPlaceholder(node.left);
+    case "conditional":
+      return [node.condition, node.whenTrue, node.whenFalse].some(hasPlaceholder);
     case "call":
       return node.args.some(hasPlaceholder);
     case "array":
@@ -1044,6 +1132,12 @@ function unknownVarHint(name: string, vars: Record<string, Value>): string {
     }
   }
   return "";
+}
+
+/** The block that a global name stands for, if any. */
+function globalBlock(name: string, env: EvalEnv): string | undefined {
+  const id = env.aliases && Object.hasOwn(env.aliases, name) ? env.aliases[name]! : name;
+  return env.isBlock?.(id) ? id : undefined;
 }
 
 export function evalExpr(node: ExprNode, env: EvalEnv): Value {
@@ -1068,10 +1162,30 @@ export function evalExpr(node: ExprNode, env: EvalEnv): Value {
       return env.placeholder;
     case "ident":
       if (Object.hasOwn(env.vars, node.name)) return env.vars[node.name];
+      {
+        const block = globalBlock(node.name, env);
+        if (block !== undefined) return block;
+      }
       throw new EvalError(
         `Unknown variable "${node.name}"${unknownVarHint(node.name, env.vars)}.`,
         node.span,
       );
+    case "scoped-ident": {
+      if (node.scope === "inner") {
+        const inner = env.innerVars ?? env.vars;
+        if (Object.hasOwn(inner, node.name)) return inner[node.name];
+        throw new EvalError(`Unknown variable "${node.name}" in inner scope.`, node.span);
+      }
+      if (node.scope === "outer") {
+        if (env.outerVars && Object.hasOwn(env.outerVars, node.name)) {
+          return env.outerVars[node.name];
+        }
+        throw new EvalError(`Unknown variable "${node.name}" in outer scope.`, node.span);
+      }
+      const block = globalBlock(node.name, env);
+      if (block !== undefined) return block;
+      throw new EvalError(`"${node.name}" is not a global Minecraft block id.`, node.span);
+    }
     case "unary": {
       const val = evalExpr(node.operand, env);
       if (node.op === "-") return -asNumber(val, 'Unary "-"', node.span);
@@ -1117,6 +1231,10 @@ export function evalExpr(node: ExprNode, env: EvalEnv): Value {
         case ">=":
           return l >= r;
       }
+    }
+    case "conditional": {
+      const test = asBoolean(evalExpr(node.condition, env), '"? :"', node.condition.span);
+      return evalExpr(test ? node.whenTrue : node.whenFalse, env);
     }
     case "pipe": {
       const piped = evalExpr(node.left, env);

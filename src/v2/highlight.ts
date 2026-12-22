@@ -1,5 +1,6 @@
 // Semantic syntax tokenizer for v2 text schematics.
 // Emits sorted, non-overlapping [from, to, cls] typed arrays matching the canvas editor contract.
+import { BLOCK_ALIASES } from "./parser";
 import type { DocumentNode } from "./ast";
 
 export const TOKEN_CLASSES = [
@@ -67,6 +68,8 @@ const BUILTIN_FNS = new Set([
   "min",
   "max",
   "clamp",
+  "odd",
+  "even",
   "mod",
   "pow",
   "sqrt",
@@ -75,10 +78,18 @@ const BUILTIN_FNS = new Set([
   "pad",
 ]);
 
-const BUILTIN_VARS = new Set(["size-x", "size-y", "size-z", "repeat-index", "i"]);
+const BUILTIN_VARS = new Set([
+  "size-x",
+  "size-y",
+  "size-z",
+  "repeat-index",
+  "repeat-index-x",
+  "repeat-index-y",
+  "repeat-index-z",
+]);
 
 const HEADER_KEYWORDS = new Set(["tier", "variant", "tags", "complexity"]);
-const SECTION_KEYWORDS = new Set(["params", "derived", "use", "legend", "notes"]);
+const SECTION_KEYWORDS = new Set(["imports", "params", "derived", "legend", "notes"]);
 
 const isWs = (ch: string) => ch === " " || ch === "\t" || ch === "\r";
 const isDigit = (ch: string) => ch >= "0" && ch <= "9";
@@ -88,9 +99,9 @@ const isIdentChar = (ch: string) => isIdentStart(ch) || isDigit(ch) || ch === "-
 
 type SectionKind =
   | "top"
+  | "imports"
   | "params"
   | "derived"
-  | "use"
   | "legend"
   | "slice"
   | "subcomponent"
@@ -121,9 +132,16 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
     for (const l of opts.doc.legend) legendSymbols.add(l.symbol);
     for (const p of opts.doc.params) varNames.add(p.name);
     for (const d of opts.doc.derived) varNames.add(d.name);
-    for (const u of opts.doc.uses) varNames.add(u.alias);
+    for (const imp of opts.doc.imports) varNames.add(imp.alias);
+    for (const sub of opts.doc.subcomponents) {
+      for (const l of sub.legend ?? []) legendSymbols.add(l.symbol);
+      for (const p of sub.params ?? []) varNames.add(p.name);
+      for (const d of sub.derived ?? []) varNames.add(d.name);
+    }
   }
-  const isBlock = opts.isBlock;
+  const known = opts.isBlock;
+  // Aliases such as redstone_dust are blocks too.
+  const isBlock = known && ((id: string) => known(BLOCK_ALIASES[id] ?? id));
 
   /** Finds the `#` starting an inline comment outside of quoted strings. */
   const findCommentStart = (line: string): number => {
@@ -240,7 +258,8 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
         ch === "<" ||
         ch === ">" ||
         ch === "!" ||
-        ch === "="
+        ch === "=" ||
+        ch === "?"
       ) {
         push(i, i + 1, "operator");
         i++;
@@ -265,11 +284,36 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
         i = j;
         continue;
       }
-      // Identifiers, keywords, object keys, function calls, variables
+      // Identifiers, keywords, scope qualifiers, object keys, function calls, variables, global block IDs
       if (isIdentStart(ch)) {
         let j = i + 1;
         while (j < end && isIdentChar(source[j]!)) j++;
         const word = source.slice(i, j);
+        // Optional `inner.name`, `outer.name`, `global.block_id` scope qualifier
+        if (
+          (word === "inner" || word === "outer" || word === "global") &&
+          j < end &&
+          source[j] === "." &&
+          j + 1 < end &&
+          isIdentStart(source[j + 1]!)
+        ) {
+          let mEnd = j + 1;
+          while (mEnd < end && isIdentChar(source[mEnd]!)) mEnd++;
+          const member = source.slice(j + 1, mEnd);
+          push(i, j, "keyword");
+          push(j, j + 1, "punct");
+          const memberCls: TokenClass =
+            word === "global"
+              ? !isBlock || isBlock(member)
+                ? "block"
+                : "unknown"
+              : varNames.has(member)
+                ? "variable"
+                : "unknown";
+          push(j + 1, mEnd, memberCls);
+          i = mEnd;
+          continue;
+        }
         let k = j;
         while (k < end && isWs(source[k]!)) k++;
         if (braceDepth > 0 && k < end && source[k] === ":") {
@@ -282,6 +326,8 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
           push(i, j, "function");
         } else if (varNames.has(word)) {
           push(i, j, "variable");
+        } else if (isBlock?.(word)) {
+          push(i, j, "block");
         } else {
           // Bare enum values inside options (e.g. `xy`, `error`, `bounding-box`, `x`, `z`)
           push(i, j, "string");
@@ -441,7 +487,8 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
 
   // Walk line by line
   let section: SectionKind = "top";
-  let nestedSliceIndent = -1;
+  let nestedKind: "slice" | "params" | "derived" | "legend" | null = null;
+  let nestedIndent = -1;
   let seenTitle = false;
 
   let pos = 0;
@@ -474,13 +521,17 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
     const codeText = source.slice(pos + indent, codeEnd).trimEnd();
     const codeStart = pos + indent;
 
-    // Exit nested inline slice if indentation drops back
-    if (nestedSliceIndent >= 0 && indent <= nestedSliceIndent) {
-      nestedSliceIndent = -1;
+    // Exit nested section inside `subcomponent`/`build` if indentation drops back
+    if (nestedIndent >= 0 && indent <= nestedIndent) {
+      nestedKind = null;
+      nestedIndent = -1;
     }
 
+    const activeSection: SectionKind = indent === 0 ? "top" : (nestedKind ?? section);
+
     if (indent === 0) {
-      nestedSliceIndent = -1;
+      nestedKind = null;
+      nestedIndent = -1;
       const headMatch = codeText.match(/^([a-z][a-z0-9-]*)(.*)$/i);
       if (headMatch) {
         const kw = headMatch[1]!.toLowerCase();
@@ -517,7 +568,7 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
           tokenizeExpr(codeStart, codeEnd);
         }
       }
-    } else if (section === "slice" || nestedSliceIndent >= 0) {
+    } else if (activeSection === "slice") {
       // Pipe-delimited slice row
       if (codeText.startsWith("|")) {
         let p = codeStart;
@@ -534,7 +585,7 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
       } else {
         tokenizeExpr(codeStart, codeEnd);
       }
-    } else if (section === "legend") {
+    } else if (activeSection === "legend") {
       const eqRel = codeText.indexOf("=");
       if (eqRel > 0) {
         let symEnd = codeStart + eqRel;
@@ -546,14 +597,20 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
         let valEnd = codeEnd;
         while (valEnd > valStart && isWs(source[valEnd - 1]!)) valEnd--;
         if (valStart < valEnd) {
-          const bid = source.slice(valStart, valEnd);
-          const valid = !isBlock || isBlock(bid.replace(/^minecraft:/, ""));
-          push(valStart, valEnd, valid ? "block" : "unknown");
+          const rhs = source.slice(valStart, valEnd);
+          const clean = rhs.replace(/^minecraft:/, "");
+          if (/^[a-z0-9_]+$/.test(clean) && (!isBlock || isBlock(clean))) {
+            push(valStart, valEnd, "block");
+          } else if (/^[a-z_][a-z0-9_-]*$/i.test(rhs)) {
+            push(valStart, valEnd, varNames.has(rhs) ? "variable" : "unknown");
+          } else {
+            tokenizeExpr(valStart, valEnd);
+          }
         }
       } else {
         push(codeStart, codeEnd, "symbol");
       }
-    } else if (section === "use") {
+    } else if (activeSection === "imports") {
       const eqRel = codeText.indexOf("=");
       if (eqRel > 0) {
         let aliasEnd = codeStart + eqRel;
@@ -564,7 +621,7 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
       } else {
         push(codeStart, codeEnd, "variable");
       }
-    } else if (section === "params" || section === "derived") {
+    } else if (activeSection === "params" || activeSection === "derived") {
       const assignMatch = codeText.match(/^([a-z_][a-z0-9_-]*)(\s*)(=)/i);
       if (assignMatch && !codeText.startsWith(">>")) {
         const nameLen = assignMatch[1]!.length;
@@ -575,7 +632,7 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
       } else {
         tokenizeExpr(codeStart, codeEnd);
       }
-    } else if (section === "build" || section === "subcomponent") {
+    } else if (activeSection === "build" || activeSection === "subcomponent") {
       if (/^insert(?:\s|$)/i.test(codeText)) {
         const kwEnd = codeStart + 6;
         push(codeStart, kwEnd, "keyword");
@@ -587,14 +644,28 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
           const colonIdx = source.lastIndexOf(":", codeEnd - 1);
           tokenizeExpr(kwEnd, colonIdx);
           push(colonIdx, colonIdx + 1, "operator");
-          nestedSliceIndent = indent;
+          nestedKind = "slice";
+          nestedIndent = indent;
         } else {
           tokenizeExpr(kwEnd, codeEnd);
         }
+      } else if (
+        activeSection === "subcomponent" &&
+        /^(params|derived|legend)\s*:$/i.test(codeText)
+      ) {
+        const kw = codeText.slice(0, codeText.indexOf(":")).trim().toLowerCase() as
+          | "params"
+          | "derived"
+          | "legend";
+        push(codeStart, codeStart + kw.length, "keyword");
+        const colonIdx = source.lastIndexOf(":", codeEnd - 1);
+        if (colonIdx >= codeStart) push(colonIdx, colonIdx + 1, "operator");
+        nestedKind = kw;
+        nestedIndent = indent;
       } else {
         tokenizeExpr(codeStart, codeEnd);
       }
-    } else if (section === "notes") {
+    } else if (activeSection === "notes") {
       const noteMatch = codeText.match(/^(\d+)(\s*)(=)/);
       if (noteMatch) {
         const numEnd = codeStart + noteMatch[1]!.length;

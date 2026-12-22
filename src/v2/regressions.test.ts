@@ -2,6 +2,7 @@ import { resolveBlocks } from "../blocks";
 import { describe, expect, it } from "vite-plus/test";
 import { groupBuildItemsIntoSubcomponent } from "./ast-edit";
 import { composeDocument, type ComposedScene } from "./compose";
+import { formatDocument, reorderDocumentSections } from "./format";
 import { parseDocument } from "./parser";
 
 const run = (src: string) => composeDocument(parseDocument(src));
@@ -127,5 +128,527 @@ slice { plane: xy }:
       [undefined, undefined, undefined],
       [undefined, "true", undefined],
     ]);
+  });
+});
+
+describe("scoped subcomponents & params per repeated copy", () => {
+  it("lets a subcomponent declare scoped params, legend, and blank lines between sections", () => {
+    const scene = run(`subcomponent "panel":
+  params:
+    sticky-block = slime_block
+
+  legend:
+    Sk = sticky-block
+
+  slice { plane: xy }:
+    | Sk |
+
+build:
+  insert "panel" {
+    repeat: { z: 3 },
+    params: { sticky-block: repeat-index >> even ? slime_block : honey_block }
+  }
+`);
+    expect(scene.errors).toEqual([]);
+    expect(scene.cells.map((c) => c.cell.id)).toEqual([
+      "slime_block",
+      "honey_block",
+      "slime_block",
+    ]);
+    expect([...scene.legend.values()].sort()).toEqual(["honey_block", "slime_block"]);
+  });
+
+  it("supports derived values and local named slices inside a subcomponent", () => {
+    const scene = run(`subcomponent "column":
+  params:
+    height = 2
+    mat = stone
+
+  derived:
+    total = height + 1
+
+  legend:
+    M = mat
+
+  slice "cap" { plane: xy }:
+    | M |
+
+  insert "cap" { repeat: { y: total } }
+
+build:
+  insert "column" { params: { height: 2, mat: glass } }
+`);
+    expect(scene.errors).toEqual([]);
+    expect(scene.cells.map((c) => c.cell.id)).toEqual(["glass", "glass", "glass"]);
+  });
+
+  it("resolves inner -> outer -> global scopes and explicit inner./outer./global. qualifiers", () => {
+    const scene = run(`params:
+  glass = white_stained_glass
+
+subcomponent "sample":
+  params:
+    glass = red_stained_glass
+
+  legend:
+    In  = inner.glass
+    Out = outer.glass
+    Glb = global.glass
+    Def = glass
+
+  slice { plane: xy }:
+    | In | Out | Glb | Def |
+
+build:
+  insert "sample"
+`);
+    expect(scene.errors).toEqual([]);
+    expect(scene.cells.map((c) => c.cell.id)).toEqual([
+      "red_stained_glass",
+      "white_stained_glass",
+      "glass",
+      "red_stained_glass",
+    ]);
+  });
+});
+
+describe("subcomponent scopes", () => {
+  const isBlock = (id: string) =>
+    ["stone", "glass", "dirt", "redstone_wire", "slime_block"].includes(id);
+  const compose = (src: string) => composeDocument(parseDocument(src, { isBlock }), { isBlock });
+  const messages = (src: string) => compose(src).errors.map((e) => e.message);
+  const panel = (params: string) => `subcomponent "p":
+  params:
+    base = stone
+  legend:
+    S = base
+  slice:
+    | S |
+build:
+  insert "p" { repeat: { z: 3 }, params: { ${params} } }
+`;
+
+  it("keeps computed legend entries when formatting", () => {
+    for (const rhs of ['"stone"', "global.stone", "true ? stone : dirt", "pick"]) {
+      const src = `legend:\n  S = ${rhs}\n`;
+      expect(formatDocument(src)).toBe(src);
+    }
+  });
+
+  it("reports an error that only a later copy has, once", () => {
+    expect(messages(panel("base: repeat-index == 0 ? dirt : drit"))).toEqual([
+      'Unknown variable "drit".',
+    ]);
+  });
+
+  it("reports a parameter that the target does not declare", () => {
+    expect(messages(panel("bsae: dirt"))).toEqual(['Line 9: "p" has no parameter "bsae".']);
+  });
+
+  it("does not show a subcomponent the names of its caller", () => {
+    const src = `params:
+  m = stone
+subcomponent "child":
+  legend:
+    S = outer.m
+  slice:
+    | S |
+subcomponent "host":
+  params:
+    m = dirt
+  insert "child"
+build:
+  insert "host"
+`;
+    expect(compose(src).cells.map((c) => c.cell.id)).toEqual(["stone"]);
+    expect(messages(src.replace("outer.m", "inner.m"))).not.toEqual([]);
+  });
+
+  it("accepts a block alias inside an expression", () => {
+    const scene = compose(`legend:
+  S = true ? redstone_dust : stone
+slice:
+  | S |
+`);
+    expect(scene.cells.map((c) => c.cell.id)).toEqual(["redstone_wire"]);
+  });
+});
+
+describe("section ordering and declare-before-use", () => {
+  const isBlock = (id: string) => ["stone", "glass", "dirt"].includes(id);
+  const parse = (src: string) => parseDocument(src, { isBlock });
+  const runCheck = (src: string) => {
+    const doc = parse(src);
+    const scene = composeDocument(doc, { isBlock });
+    return { doc, scene };
+  };
+
+  it("rejects out-of-order top-level and subcomponent sections", () => {
+    const { doc, scene } = runCheck(`derived:
+  a = 5
+params:
+  b = 10
+legend:
+  S = stone
+subcomponent "box":
+  legend:
+    G = glass
+  params:
+    x = 1
+  slice:
+    | G |
+build:
+  insert "box"
+`);
+    expect(doc.errors).toHaveLength(2);
+    expect(doc.errors[0]?.message).toMatch(/"params:" should appear before "derived:"/);
+    expect(doc.errors[0]?.fix).toBe("section-order");
+    expect(doc.errors[1]?.message).toMatch(/"params:" inside subcomponent "box"/);
+    expect(doc.errors[1]?.fix).toBe("section-order");
+    expect(scene.errors).toHaveLength(2);
+  });
+
+  it("auto-fixes out-of-order top-level and subcomponent sections into canonical order", () => {
+    const messy = `# Demo
+tier: build
+
+derived:
+  a = 5
+
+params:
+  b = 10
+
+subcomponent "box":
+  legend:
+    G = glass
+  params:
+    x = 1
+  insert "cap"
+  slice "cap" { plane: xy }:
+    | G |
+
+legend:
+  S = stone
+
+build:
+  insert "box"
+`;
+    const fixed = reorderDocumentSections(messy);
+    const { doc, scene } = runCheck(fixed);
+    expect(doc.errors).toEqual([]);
+    expect(scene.errors).toEqual([]);
+    expect(scene.cells.map((c) => c.cell.id)).toEqual(["glass"]);
+  });
+
+  it("reorders sections whose headers carry a comment", () => {
+    const fixed = reorderDocumentSections(`legend: # blocks
+  S = stone
+params:# sizes
+  n = 1
+subcomponent "p":
+  legend: # more
+    G = glass
+  params: # inputs
+    m = 1
+  slice:
+    | G |
+build:
+  insert "p"
+notes: # none yet
+`);
+    expect(parse(fixed).errors).toEqual([]);
+  });
+
+  it("keeps a standalone comment with the section after it", () => {
+    const fixed = reorderDocumentSections(`# Title
+
+legend:
+  S = stone
+
+# about params
+
+params:
+  n = 1
+
+subcomponent "p":
+  legend:
+    G = glass
+
+  # about inputs
+
+  params:
+    m = 1
+  slice:
+    | G |
+`);
+    expect(fixed).toMatch(/^# Title\n\n# about params\n\nparams:/);
+    expect(fixed).toMatch(/subcomponent "p":\n {2}# about inputs\n\n {2}params:/);
+    expect(parse(fixed).errors).toEqual([]);
+    expect(reorderDocumentSections(fixed)).toBe(fixed);
+  });
+
+  it("allows interleaving slice and subcomponent definitions when declared before use", () => {
+    const { doc, scene } = runCheck(`legend:
+  S = stone
+  G = glass
+
+slice "base" { plane: xy }:
+  | S |
+
+subcomponent "first":
+  insert "base"
+
+slice "cap" { plane: xy }:
+  | G |
+
+subcomponent "second":
+  insert "first"
+  insert "cap" { at: [0, 1, 0] }
+
+build:
+  insert "second"
+`);
+    expect(doc.errors).toEqual([]);
+    expect(doc.warnings).toEqual([]);
+    expect(scene.errors).toEqual([]);
+    expect(scene.cells.map((c) => c.cell.id).sort()).toEqual(["glass", "stone"]);
+  });
+
+  it("rejects imports: inside a subcomponent", () => {
+    const doc = parse(`subcomponent "bad":
+  imports:
+    c = "components/clock"
+  insert "stone"
+`);
+    expect(
+      doc.errors.some((e) => /"imports:" is only allowed at the top level/.test(e.message)),
+    ).toBe(true);
+  });
+
+  it("errors on use-before-declare for variables, legend symbols, slices, and subcomponents", () => {
+    // derived before param it references
+    const dBeforeP = runCheck(`derived:
+  y = x + 1
+params:
+  x = 5
+build:
+  insert "stone"
+`);
+    expect(
+      dBeforeP.scene.errors.some((e) => /"x" is used before it is declared/.test(e.message)),
+    ).toBe(true);
+
+    // slice before legend symbol it uses
+    const sBeforeL = runCheck(`slice { plane: xy }:
+  | S |
+legend:
+  S = stone
+`);
+    expect(
+      sBeforeL.scene.errors.some((e) => /symbol "S" is used before it is declared/.test(e.message)),
+    ).toBe(true);
+
+    // subcomponent inserting another subcomponent defined below
+    const subForward = runCheck(`subcomponent "a":
+  insert "b"
+subcomponent "b":
+  insert "stone"
+build:
+  insert "a"
+`);
+    expect(
+      subForward.scene.errors.some((e) =>
+        /subcomponent "b" is used before it is declared/.test(e.message),
+      ),
+    ).toBe(true);
+
+    // subcomponent inserting local slice defined below
+    const localSliceForward = runCheck(`legend:
+  S = stone
+subcomponent "a":
+  insert "cap"
+  slice "cap" { plane: xy }:
+    | S |
+build:
+  insert "a"
+`);
+    expect(
+      localSliceForward.scene.errors.some((e) =>
+        /slice "cap" is used before it is declared/.test(e.message),
+      ),
+    ).toBe(true);
+
+    // build before subcomponent it inserts
+    const buildForward = runCheck(`build:
+  insert "panel"
+subcomponent "panel":
+  insert "stone"
+`);
+    expect(
+      buildForward.scene.errors.some((e) =>
+        /subcomponent "panel" is used before it is declared/.test(e.message),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("names, limits and repeat indexes", () => {
+  const isBlock = (id: string) => ["stone", "glass", "dirt", "redstone_wire"].includes(id);
+  const compose = (src: string) => composeDocument(parseDocument(src, { isBlock }), { isBlock });
+  const messages = (src: string) => compose(src).errors.map((e) => e.message);
+
+  it("rejects a name declared twice in one scope, but not one that shadows", () => {
+    expect(messages("params:\n  a = 1\nderived:\n  a = 2\nslice:\n  | stone |\n")[0]).toBe(
+      'Line 4: "a" is already declared in this scope (line 2).',
+    );
+    expect(
+      messages(`params:
+  a = 1
+subcomponent "p":
+  params:
+    a = 2
+  insert "stone"
+build:
+  insert "p"
+`),
+    ).toEqual([]);
+  });
+
+  it("errors when a variable takes over a block name already used bare earlier in the same scope", () => {
+    const scene = compose(`params:
+  a = glass
+  glass = dirt
+legend:
+  A = a
+  G = glass
+slice:
+  | A | G |
+`);
+    expect(scene.errors.map((e) => e.message)).toEqual([
+      'Line 3: "glass" was already used as a block on line 2. Use "global.glass" there or rename this variable.',
+    ]);
+
+    // Using `global.glass` explicitly on line 2 avoids the conflict cleanly.
+    const clean = compose(`params:
+  a = global.glass
+  glass = dirt
+legend:
+  A = a
+  G = glass
+slice:
+  | A | G |
+`);
+    expect(clean.errors).toEqual([]);
+    expect(clean.cells.map((c) => c.cell.id)).toEqual(["glass", "dirt"]);
+  });
+
+  it("warns when a subcomponent parameter is clamped", () => {
+    const scene = compose(`subcomponent "p":
+  params:
+    n = 1 { max: 2 }
+  insert "stone" { repeat: { x: n } }
+build:
+  insert "p" { repeat: { z: 3 }, params: { n: 9 } }
+`);
+    expect(scene.warnings.map((w) => w.message)).toEqual([
+      'Parameter "n" (9) exceeds max (2); clamped to 2.',
+    ]);
+  });
+
+  const grid = (value: string) => `legend:
+  S = stone
+  G = glass
+  D = dirt
+subcomponent "p":
+  params:
+    m = stone
+  legend:
+    M = m
+  slice:
+    | M |
+build:
+  insert "p" { repeat: { x: 2, z: 2 }, params: { m: ${value} } }
+`;
+
+  it("gives each axis repeat-index-x/y/z on 1-axis and multi-axis repeats (0 on non-repeating axes)", () => {
+    const scene = compose(
+      grid(
+        "repeat-index-x == 0 ? stone : repeat-index-z == 0 ? glass : repeat-index-y == 0 ? dirt : stone",
+      ),
+    );
+    expect(scene.errors).toEqual([]);
+    const at = Object.fromEntries(scene.cells.map((c) => [`${c.pos[0]},${c.pos[2]}`, c.cell.id]));
+    expect(at).toEqual({ "0,0": "stone", "0,1": "stone", "1,0": "glass", "1,1": "dirt" });
+
+    // Also works on a 1-axis repeat, with non-repeating axes defaulting to 0.
+    const singleAxis = compose(`subcomponent "p":
+  params:
+    m = stone
+  legend:
+    M = m
+  slice:
+    | M |
+build:
+  insert "p" {
+    repeat: { z: 2 },
+    params: { m: repeat-index-x == 0 && repeat-index-z == 1 ? glass : stone }
+  }
+`);
+    expect(singleAxis.errors).toEqual([]);
+    expect(singleAxis.cells.map((c) => c.cell.id)).toEqual(["stone", "glass"]);
+  });
+
+  it("has no repeat-index over more than one axis and drops undocumented i", () => {
+    expect(messages(grid("repeat-index == 0 ? stone : glass"))).toEqual([
+      'Line 13: "repeat-index" is not available when repeating on more than one axis; use repeat-index-x or repeat-index-z.',
+    ]);
+    const usingI = compose(`subcomponent "p":
+  params:
+    m = stone
+  legend:
+    M = m
+  slice:
+    | M |
+build:
+  insert "p" { repeat: { z: 2 }, params: { m: i == 0 ? stone : glass } }
+`);
+    expect(usingI.errors.some((e) => /Unknown variable "i"/.test(e.message))).toBe(true);
+  });
+
+  it("says where a block modifier belongs, at the text that has it", () => {
+    for (const rhs of [
+      "stone:e2",
+      "stone[lit=true]",
+      "stone:e2[locked=true]",
+      "stone:e=diamond",
+      "stone:w+glass:e",
+    ]) {
+      const [error] = parseDocument(`legend:\n  S = ${rhs}\n`, { isBlock }).errors;
+      expect(error?.message).toMatch(/in the slice cell/);
+      expect([error?.span?.line, error!.span!.end - error!.span!.start]).toEqual([2, rhs.length]);
+    }
+  });
+
+  it("enforces MAX_BLOCKS even when later repeated copies grow dynamically", () => {
+    const scene = compose(`subcomponent "grow":
+  params:
+    n = 1
+  insert "stone" { repeat: { x: n, y: n } }
+build:
+  insert "grow" {
+    repeat: { z: 20 },
+    repeat-overlap: replace,
+    params: { n: repeat-index == 0 ? 1 : 64 }
+  }
+`);
+    expect(scene.errors.some((e) => /exceeds the limit of 50000 blocks/.test(e.message))).toBe(
+      true,
+    );
+  });
+
+  it("supports redstone_wire canonically and redstone_dust as an alias", () => {
+    const src = 'legend:\n  R = redstone_dust\nbuild:\n  insert "redstone_dust"\n';
+    expect(formatDocument(src)).toContain("R = redstone_dust");
+    expect(messages(src)).toEqual([]);
   });
 });

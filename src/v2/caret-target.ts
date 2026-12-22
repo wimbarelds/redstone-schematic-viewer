@@ -127,9 +127,26 @@ export function findCaretTarget(
     if (hit) return hit;
   }
 
-  // 3. `subcomponent` items or header
+  // 3. `subcomponent` local slices, legend entries, items, or header
   for (const sub of doc.subcomponents) {
     if (!contains(sub.span, offset)) continue;
+    for (const localSlice of sub.slices ?? []) {
+      const sliceHit = matchSlice(localSlice, offset, blocks);
+      if (sliceHit) return sliceHit;
+    }
+    for (const entry of sub.legend ?? []) {
+      if (!contains(entry.span, offset)) continue;
+      const matched = blocks.filter((b) => b.provenance?.legendStart === entry.span.start);
+      if (matched.length > 0) {
+        return {
+          key: `caret:sublegend:${sub.name}:${entry.symbol}:${matched.length}`,
+          label: `${entry.symbol} = ${entry.blockId}`,
+          span: entry.span,
+          blocks: matched,
+        };
+      }
+      return null;
+    }
     const itemHit = matchComposeItems(sub.items, offset, blocks, instances);
     if (itemHit) return itemHit;
     const subMatched = blocks.filter((b) => b.provenance?.subcomponentNames?.includes(sub.name));
@@ -147,7 +164,7 @@ export function findCaretTarget(
   // 4. `legend:` entries -> highlight all blocks using that legend symbol (or block ID fallback)
   for (const entry of doc.legend) {
     if (!contains(entry.span, offset)) continue;
-    let matched = blocks.filter((b) => b.provenance?.legendSymbol === entry.symbol);
+    let matched = blocks.filter((b) => b.provenance?.legendStart === entry.span.start);
     if (matched.length === 0) {
       matched = blocks.filter((b) => b.id === entry.blockId);
     }
@@ -162,15 +179,15 @@ export function findCaretTarget(
     return null;
   }
 
-  // 5. `use:` declarations -> highlight all blocks imported via that alias
-  for (const u of doc.uses) {
-    if (!contains(u.span, offset)) continue;
-    const matched = blocks.filter((b) => b.provenance?.useAlias === u.alias);
+  // 5. `imports:` declarations -> highlight all blocks imported via that alias
+  for (const imp of doc.imports) {
+    if (!contains(imp.span, offset)) continue;
+    const matched = blocks.filter((b) => b.provenance?.importAlias === imp.alias);
     if (matched.length > 0) {
       return {
-        key: `caret:use:${u.alias}:${matched.length}`,
-        label: `use ${u.alias}`,
-        span: u.span,
+        key: `caret:import:${imp.alias}:${matched.length}`,
+        label: `import ${imp.alias}`,
+        span: imp.span,
         blocks: matched,
       };
     }

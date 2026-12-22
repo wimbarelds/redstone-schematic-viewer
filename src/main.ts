@@ -26,7 +26,7 @@ import { deleteBuildItems, nudgeInserts } from "./v2/ast-edit";
 import { findCaretTarget, findSpanForBlock } from "./v2/caret-target";
 import { composeDocument, type ComposedScene, type ResolvedParam } from "./v2/compose";
 import type { Value } from "./v2/expr";
-import { formatDocument } from "./v2/format";
+import { formatDocument, reorderDocumentSections } from "./v2/format";
 import { tokenizeSchematic } from "./v2/highlight";
 import { parseDocument } from "./v2/parser";
 import { Viewer } from "./viewer";
@@ -465,9 +465,19 @@ async function start() {
 
     if (rebuildParamControls) renderParamsBar(scene.params);
 
-    $("messages").innerHTML =
+    const messagesEl = $("messages");
+    const hasOrderFix = scene.errors.some((m) => m.fix === "section-order");
+    messagesEl.innerHTML =
       scene.errors.map((m) => `<div class="error">${escape(m.message)}</div>`).join("") +
+      (hasOrderFix
+        ? '<div class="message-actions"><button type="button" class="quick-fix-btn" data-fix="section-order">Fix section order</button></div>'
+        : "") +
       scene.warnings.map((m) => `<div class="warn">${escape(m.message)}</div>`).join("");
+    const fixBtn = messagesEl.querySelector<HTMLButtonElement>('[data-fix="section-order"]');
+    fixBtn?.addEventListener("click", () => {
+      source.value = reorderDocumentSections(source.value);
+      update(false);
+    });
     $("legend").innerHTML = [...scene.legend]
       .map(
         ([symbol, id]) =>

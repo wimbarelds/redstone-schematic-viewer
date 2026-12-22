@@ -79,7 +79,7 @@ describe("v2 surgical AST editor", () => {
     expect(parseDocument(next).build?.items).toHaveLength(2);
   });
 
-  it("adds library inserts with `use:` alias and upgrades a single-slice schematic into `build:`", () => {
+  it("adds library inserts with `imports:` alias and upgrades a single-slice schematic into `build:`", () => {
     const singleSlice = [
       "# Mini build",
       "legend:",
@@ -101,8 +101,9 @@ describe("v2 surgical AST editor", () => {
 
     const parsed = parseDocument(next);
     expect(parsed.errors).toEqual([]);
-    expect(parsed.uses).toHaveLength(1);
-    expect(parsed.uses[0]).toMatchObject({
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.imports).toHaveLength(1);
+    expect(parsed.imports[0]).toMatchObject({
       alias: "etho-hopper-clock",
       path: "components/etho-hopper-clock",
     });

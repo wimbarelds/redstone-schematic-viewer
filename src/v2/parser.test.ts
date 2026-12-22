@@ -46,6 +46,9 @@ describe("v2 schematic AST parser", () => {
       "tier: build",
       "variant: standard",
       "",
+      "imports:",
+      '  clock = "components/etho-hopper-clock/vertical"',
+      "",
       "params:",
       "  width = 10 { min: 1, max: 32 }",
       "  delay-ticks = 64 { min: 8, max: 2560, step: 8 }",
@@ -54,9 +57,6 @@ describe("v2 schematic AST parser", () => {
       "  items = delay-ticks / 8",
       "    >> round",
       "    >> clamp(1, 320)",
-      "",
-      "use:",
-      '  clock = "components/etho-hopper-clock/vertical"',
       "",
       "legend:",
       "  R = redstone_wire",
@@ -94,8 +94,8 @@ describe("v2 schematic AST parser", () => {
     expect(doc.params[0].options?.entries).toHaveLength(2);
     expect(doc.derived).toHaveLength(1);
     expect(doc.derived[0].expr.kind).toBe("pipe");
-    expect(doc.uses).toHaveLength(1);
-    expect(doc.uses[0]).toMatchObject({
+    expect(doc.imports).toHaveLength(1);
+    expect(doc.imports[0]).toMatchObject({
       alias: "clock",
       path: "components/etho-hopper-clock/vertical",
     });

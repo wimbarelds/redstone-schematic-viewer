@@ -25,17 +25,8 @@ legend:
   Mb  = magma_block
   Ss  = soul_sand
   Ob2 = obsidian
-  Sl  = slime_block
-  Hb  = honey_block
   Ph  = piston_head
   Sp  = sticky_piston
-
-slice "bottom-compute" { plane: xy }:
-  | Ws | Bc | Ws | Pb | Ws   | R  | .      | .     | .     | . |
-  | Ws | Bc | Ws | Pb | Ob:e | S  | Dr:d   | .     | L     | . |
-  | Ws | Bc | Ws | Pb | Ob:e | S  | Dr:u 1 | Cm:e* | S     | . |
-  | Mb | Ss | .  | .  | .    | .  | .      | Ob2   | N:*   | . |
-  | Sl | Sl | Sl | Sl | Sl   | Sl | Sl     | Ph:ws | Sp:w* | . |
 
 slice "single-floor" { plane: xy }:
   | Ws   | Bc | Ws   | Pb | Ws    | S     | Cm:w | Cb   | Qb   | .      |
@@ -44,16 +35,27 @@ slice "single-floor" { plane: xy }:
   | Ws   | Bc | Ws   | Pb | Ot:e* | Cm:w* | Cb:* | Ob:w | Ob:d | Po:eu* |
   | Ws   | Bc | Ws   | Pb | Ws    | Ws    | Ws   | Ws   | Qb   | Qb     |
 
-slice "sticky-alternate" { plane: xy }:
-  | Hb | Hb | Hb | Hb | Hb | Hb | Hb |
-
 subcomponent "panel":
-  insert "bottom-compute"
+  params:
+    sticky-block = slime_block
+
+  legend:
+    Sk = sticky-block
+
+  slice { plane: xy }:
+    | Ws | Bc | Ws | Pb | Ws   | R  | .      | .     | .     | . |
+    | Ws | Bc | Ws | Pb | Ob:e | S  | Dr:d   | .     | L     | . |
+    | Ws | Bc | Ws | Pb | Ob:e | S  | Dr:u 1 | Cm:e* | S     | . |
+    | Mb | Ss | .  | .  | .    | .  | .      | Ob2   | N:*   | . |
+    | Sk | Sk | Sk | Sk | Sk   | Sk | Sk     | Ph:ws | Sp:w* | . |
+
   insert "single-floor" { at: [0, 5, 0], repeat: { y: floors } }
 
 build:
-  insert "panel" { repeat: { z: slices } }
-  insert "sticky-alternate" { at: [0, 0, 1], repeat: { z: slices / 2 >> floor }, repeat-gap: { z: 1 }, overlap: replace }
+  insert "panel" {
+    repeat: { z: slices },
+    params: { sticky-block: repeat-index >> even ? slime_block : honey_block }
+  }
 
 notes:
   1 = { inventory: ["stick"] } One item, bottom dropper default, top dropper means selected.

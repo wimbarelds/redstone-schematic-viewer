@@ -25,7 +25,7 @@ describe("findCaretTarget", () => {
     const src = `# Caret test
 tier: build
 
-use:
+imports:
   mini = "components/mini"
 
 legend:
@@ -83,7 +83,7 @@ slice { plane: xy }:
     expect(insHit?.blocks.length).toBe(1);
     expect(insHit?.blocks[0]!.id).toBe("obsidian");
 
-    // 6. Caret on `use:` line `mini = ...` -> 1 obsidian block
+    // 6. Caret on `imports:` line `mini = ...` -> 1 obsidian block
     const useOff = src.indexOf('mini = "components/mini"') + 2;
     const useHit = findCaretTarget(doc, useOff, blocks, scene.instances);
     expect(useHit?.blocks.length).toBe(1);

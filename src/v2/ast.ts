@@ -9,6 +9,8 @@ export interface Span {
 export interface Diagnostic {
   message: string;
   span?: Span;
+  /** Optional quick-fix identifier surfaced in the UI. */
+  fix?: "section-order";
 }
 
 // ---------------------------------------------------------------------------
@@ -32,16 +34,26 @@ export type BinaryOp =
 
 export type UnaryOp = "-" | "!";
 
+export type ScopeQualifier = "inner" | "outer" | "global";
+
 export type ExprNode =
   | { kind: "number"; value: number; span: Span }
   | { kind: "string"; value: string; span: Span }
   | { kind: "boolean"; value: boolean; span: Span }
   | { kind: "null"; span: Span }
   | { kind: "ident"; name: string; span: Span }
+  | { kind: "scoped-ident"; scope: ScopeQualifier; name: string; span: Span }
   | { kind: "placeholder"; span: Span }
   | { kind: "angle"; degrees: 0 | 90 | 180 | 270; raw: string; span: Span }
   | { kind: "unary"; op: UnaryOp; operand: ExprNode; span: Span }
   | { kind: "binary"; op: BinaryOp; left: ExprNode; right: ExprNode; span: Span }
+  | {
+      kind: "conditional";
+      condition: ExprNode;
+      whenTrue: ExprNode;
+      whenFalse: ExprNode;
+      span: Span;
+    }
   | { kind: "pipe"; left: ExprNode; right: ExprNode; span: Span }
   | { kind: "call"; callee: string; calleeSpan: Span; args: ExprNode[]; span: Span }
   | { kind: "array"; elements: ExprNode[]; span: Span }
@@ -85,7 +97,7 @@ export interface DerivedDeclNode {
   span: Span;
 }
 
-export interface UseDeclNode {
+export interface ImportDeclNode {
   alias: string;
   aliasSpan: Span;
   path: string;
@@ -96,7 +108,10 @@ export interface UseDeclNode {
 export interface LegendEntryNode {
   symbol: string;
   symbolSpan: Span;
+  /** The block, or the source of `expr` when the entry is computed. */
   blockId: string;
+  /** Set for `X = {expr}`, which is read where the symbol is used. */
+  expr?: ExprNode;
   blockIdSpan: Span;
   span: Span;
 }
@@ -138,6 +153,10 @@ export interface SubcomponentNode {
   name: string;
   nameSpan: Span;
   options?: OptionsBagNode;
+  params?: ParamDeclNode[];
+  derived?: DerivedDeclNode[];
+  legend?: LegendEntryNode[];
+  slices?: SliceNode[];
   items: ComposeItemNode[];
   span: Span;
 }
@@ -163,9 +182,9 @@ export interface DocumentNode {
   tier?: Tier;
   tags: string[];
   complexity?: Complexity;
+  imports: ImportDeclNode[];
   params: ParamDeclNode[];
   derived: DerivedDeclNode[];
-  uses: UseDeclNode[];
   legend: LegendEntryNode[];
   slices: SliceNode[];
   subcomponents: SubcomponentNode[];

@@ -170,8 +170,8 @@
       <form method="dialog" id="save-form">
         <h2 id="save-title">Save to Local Library</h2>
         <p class="muted">
-          Saved in your browser's local storage so you can reuse it with <code>use:</code> or export
-          everything as a <code>.zip</code>.
+          Saved in your browser's local storage so you can reuse it with <code>imports:</code> or
+          export everything as a <code>.zip</code>.
         </p>
         <label class="save-field">
           <span
@@ -267,27 +267,53 @@ notes:
           <code>+x</code> for <code>zy</code>).
         </li>
         <li>
-          Cells support <code>{expr}</code> interpolation (<code>Rp:e{rem}</code>) and raw Minecraft
+          All Minecraft block IDs (<code>slime_block</code>, <code>honey_block</code>, …) are
+          available as built-in global values in expressions, so <code>legend:</code> entries can
+          reference variables or expressions directly (<code>Sk = sticky-block</code>). Cells
+          support <code>{expr}</code> interpolation (<code>Rp:e{rem}</code>) and raw Minecraft
           blockstate overrides in brackets (<code>Cb[lit=true]</code>, <code>Cp[level=7]</code>).
         </li>
       </ul>
 
-      <h3>Composition (<code>use:</code>, <code>subcomponent</code>, <code>build</code>)</h3>
+      <h3>Composition (<code>imports:</code>, <code>subcomponent</code>, <code>build</code>)</h3>
       <ul>
         <li>
-          <code>use:</code> imports library schematics by path:
+          <code>imports:</code> (top-level only) imports library schematics by path:
           <code>clock = "components/etho-hopper-clock"</code>.
         </li>
         <li>
-          <code>subcomponent "name" { stack: z }:</code> defines a reusable private assembly;
-          <code>build:</code> is the root scene. Both contain <code>insert</code> lines and/or
-          inline anonymous <code>slice:</code> blocks.
+          <code>subcomponent "name" { stack: z }:</code> defines a reusable private assembly with
+          its own optional indented <code>params:</code>, <code>derived:</code>,
+          <code>legend:</code>, and local named <code>slice</code>s alongside
+          <code>insert</code> lines and inline <code>slice:</code> blocks. It sees its own names and
+          the document's, not those of whatever inserts it. Its own names shadow the document's,
+          with optional <code>inner.</code>, <code>outer.</code>, and
+          <code>global.</code> qualifiers when you need to disambiguate.
         </li>
         <li>
-          <code>insert</code> accepts a quoted local slice/subcomponent name, a <code>use:</code>
-          alias, or any Minecraft block ID as an implicit 1×1×1 component (e.g.
-          <code>insert "smooth_stone" { repeat: { x: 6, z: 4 } }</code> or
+          <code>build:</code> is the root scene. <code>params:</code> on an <code>insert</code> are
+          evaluated per repeated copy, with <code>repeat-index-x</code>,
+          <code>repeat-index-y</code>, and <code>repeat-index-z</code> always available (<code
+            >0</code
+          >
+          on non-repeating axes) plus <code>repeat-index</code> on single-axis repeats. Combine them
+          with <code>odd</code>/<code>even</code> and ternary <code>a ? b : c</code> (with spaces
+          around <code>?</code> and <code>:</code>) — e.g.
+          <code
+            >params: { sticky-block: repeat-index &gt;&gt; even ? slime_block : honey_block }</code
+          >.
+        </li>
+        <li>
+          <code>insert</code> accepts a quoted local slice/subcomponent name, an
+          <code>imports:</code> alias, or any Minecraft block ID as an implicit 1×1×1 component
+          (e.g. <code>insert "smooth_stone" { repeat: { x: 6, z: 4 } }</code> or
           <code>insert "repeater:e2"</code>).
+        </li>
+        <li>
+          Top-level sections follow top-down order: header → <code>imports:</code> →
+          <code>params:</code> → <code>derived:</code> → <code>legend:</code> → <code>slice</code> /
+          <code>subcomponent</code> definitions → <code>build:</code> → <code>notes:</code>.
+          Declarations must appear before use (except <code>notes:</code> at the bottom).
         </li>
         <li>
           Options: <code>at: [x, y, z]</code>, <code>rotate: 90cw | 90ccw | 180 | 270</code>,
@@ -401,7 +427,7 @@ slice { plane: xy }:
       <ul>
         <li>
           Moving the caret onto a cell, row, slice, <code>insert</code>, <code>subcomponent</code>,
-          <code>use:</code>, <code>legend:</code>, or <code>notes:</code> entry highlights the
+          <code>imports:</code>, <code>legend:</code>, or <code>notes:</code> entry highlights the
           corresponding blocks in 3D.
         </li>
         <li>

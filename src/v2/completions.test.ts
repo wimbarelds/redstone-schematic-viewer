@@ -25,13 +25,17 @@ function completeAt(sourceWithCaret: string, explicit = false) {
 }
 
 describe("getCompletions", () => {
-  it("completes Minecraft block IDs in legend:", () => {
+  it("completes Minecraft block IDs in legend: (both redstone_wire and redstone_dust alias)", () => {
     const res = completeAt("legend:\n  Ob = obser<caret>");
     expect(res?.items.some((i) => i.label === "observer")).toBe(true);
+    const wire = completeAt("legend:\n  R = redstone_w<caret>");
+    expect(wire?.items.some((i) => i.label === "redstone_wire")).toBe(true);
+    const dust = completeAt("legend:\n  R = redstone_d<caret>");
+    expect(dust?.items.some((i) => i.label === "redstone_dust")).toBe(true);
   });
 
-  it("completes library paths inside use:", () => {
-    const res = completeAt('use:\n  clock = "components/etho<caret>"');
+  it("completes library paths inside imports:", () => {
+    const res = completeAt('imports:\n  clock = "components/etho<caret>"');
     expect(res?.items.map((i) => i.label)).toContain("components/etho-hopper-clock");
   });
 
@@ -51,7 +55,7 @@ describe("getCompletions", () => {
   });
 
   it("completes option keys, enum values, and child component params in build:", () => {
-    const base = 'use:\n  clock = "components/etho-hopper-clock"\nbuild:\n';
+    const base = 'imports:\n  clock = "components/etho-hopper-clock"\nbuild:\n';
     const keyRes = completeAt(`${base}  insert clock { rot<caret> }`);
     expect(keyRes?.items.some((i) => i.label === "rotate")).toBe(true);
 
@@ -159,5 +163,54 @@ slice { plane: xy }:
     expect(runSlice("  | Cm:w+If:e=dia<caret> |")).toBeNull();
     const itemRes = completeAt(`${base}  | Cm:w+If:e=dia<caret> |`);
     expect(itemRes?.items.some((i) => i.label === "diamond")).toBe(true);
+  });
+
+  it("completes scoped subcomponent params, legend vars/blocks, scope qualifiers, and even/odd", () => {
+    const docSrc = `params:
+  slices = 4
+
+subcomponent "panel":
+  params:
+    sticky-block = slime_block
+
+  legend:
+    Sk = sticky-block
+
+  slice { plane: xy }:
+    | Sk |
+
+build:
+  insert "panel" { repeat: { z: slices }, params: { sticky-block: repeat-index >> even ? slime_block : honey_block } }
+`;
+    expect(
+      completeAt('subcomponent "panel":\n  params:\n    sticky-block = slime_<caret>')?.items.some(
+        (i) => i.label === "slime_block",
+      ),
+    ).toBe(true);
+    expect(
+      completeAt(
+        'subcomponent "panel":\n  params:\n    sticky-block = slime_block\n  legend:\n    Sk = stic<caret>',
+      )?.items.some((i) => i.label === "sticky-block"),
+    ).toBe(true);
+    expect(
+      completeAt(
+        'subcomponent "panel":\n  params:\n    sticky-block = slime_block\n  legend:\n    Sk = inner.stic<caret>',
+      )?.items.some((i) => i.label === "sticky-block"),
+    ).toBe(true);
+    expect(
+      completeAt(
+        'subcomponent "panel":\n  params:\n    sticky-block = slime_block\nbuild:\n  insert "panel" { params: { stic<caret> } }',
+      )?.items.some((i) => i.label === "sticky-block"),
+    ).toBe(true);
+    expect(
+      completeAt(`${docSrc.replace("even ?", "ev<caret> ?")}`)?.items.some(
+        (i) => i.label === "even",
+      ),
+    ).toBe(true);
+    expect(
+      completeAt(
+        'subcomponent "panel":\n  params:\n    sticky-block = slime_block\n  legend:\n    Sk = sticky-block\n  slice { plane: xy }:\n    | S<caret> |',
+      )?.items.some((i) => i.label === "Sk"),
+    ).toBe(true);
   });
 });
