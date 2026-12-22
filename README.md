@@ -8,7 +8,7 @@
 Renders plain-text 3D composable redstone schematics with the game's block models, using [deepslate](https://github.com/misode/deepslate).
 
     vp install
-    vp run assets   # downloads game assets, needed once after cloning
+    vp run assets   # downloads game assets: once after cloning, and after changing their version
     vp dev
     vp test         # runs expression, parser, composer, and library validation tests
     vp check        # format, lint and type-check (--fix to apply)
@@ -17,6 +17,22 @@ Renders plain-text 3D composable redstone schematics with the game's block model
 The project uses [Vite+](https://viteplus.dev).
 
 Schematics live in `schematics/<tier>/` (`components/`, `modules/`, `builds/`). Single-variant schematics are `.txt` files directly inside a tier folder; multi-variant families live in a subfolder (e.g. `schematics/components/double-piston-extender/horizontal.txt` and `vertical.txt`).
+
+Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the Minecraft version set in
+`scripts/assets.ts`. They are downloaded only by `vp run assets`; the built site serves its own copy.
+
+## Using the app
+
+- **Viewer:** pick a schematic by tier, search, category or complexity. Hover a block for its state and notes,
+  or edit the source beside the view, with completion and highlighting.
+- **Composer:** place components, modules and single blocks with **Add Component**, then move, rotate, flip,
+  repeat or group them. With items selected, the arrow keys move them in the horizontal plane, Page Up and
+  Page Down move them up and down (hold Shift for 5 blocks), Delete removes them and Escape clears the selection.
+- **Local library:** **Save to Library** keeps a schematic in this browser's storage, and **Export Local**
+  downloads all of them as a zip. Unsaved edits are lost when you pick another schematic, and saving under an
+  existing name replaces it.
+- **Vanilla Tweaks:** the checkbox switches to the packed textures. To rebuild them from a downloaded pack, run
+  `scripts/vanilla-tweaks.ps1 -ZipPath <pack.zip>` from the repository root.
 
 ## Format (v2)
 

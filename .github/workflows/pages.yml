@@ -26,6 +26,8 @@ jobs:
       - run: vp install --frozen-lockfile
       # Game models and textures are not in the repository.
       - run: vp run assets
+      # After the assets: the sources under test import them.
+      - run: vp test run
       - id: pages
         uses: actions/configure-pages@v6
       # A project site is served from /<repository>/ rather than the root.

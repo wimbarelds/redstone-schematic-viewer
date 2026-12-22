@@ -3,6 +3,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 const MCMETA = "https://raw.githubusercontent.com/misode/mcmeta/";
+// Pinned, so that a new Minecraft version cannot change or break a build by itself.
+// To update, change this, run `vp run assets`, then test.
+const VERSION = "26.4.1";
 const files = {
   "summary/blocks/data.min.json": "mcmeta/summary/blocks/data.min.json",
   "summary/assets/block_definition/data.min.json":
@@ -15,7 +18,9 @@ const files = {
 };
 
 for (const [source, target] of Object.entries(files)) {
-  const res = await fetch(MCMETA + source);
+  // mcmeta tags each version of each branch, such as "26.4-atlas".
+  const [branch, ...path] = source.split("/");
+  const res = await fetch(`${MCMETA}${VERSION}-${branch}/${path.join("/")}`);
   if (!res.ok) throw new Error(`${source}: HTTP ${res.status}`);
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, Buffer.from(await res.arrayBuffer()));
