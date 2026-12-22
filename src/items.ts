@@ -15,6 +15,12 @@ const items = definitions as Json;
 
 export const isItem = (id: string) => Object.hasOwn(items, id);
 
+let cachedItemIds: string[] | null = null;
+/** All valid Minecraft item IDs, sorted alphabetically. */
+export function allItemIds(): string[] {
+  return (cachedItemIds ??= Object.keys(items).sort());
+}
+
 export function itemIcons(resources: Resources) {
   const models = new Map<string, ItemModel>();
   const itemResources = {

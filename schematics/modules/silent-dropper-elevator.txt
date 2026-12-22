@@ -1,0 +1,37 @@
+# 1WT silent auto-dropper elevator
+tier: module
+tags: Item handling
+complexity: medium
+
+params:
+  extra-height = 3 { min: 0, max: 16 }
+
+legend:
+  Dr = dropper
+  H  = hopper
+  Ch = chest
+  Cm = comparator
+  Sp = sticky_piston
+  Ob = observer
+  S  = smooth_stone
+
+slice "base" { plane: xy }:
+  | .    | Ob:u | Ob:e   | Ob:e | Ob:e | Ob:e | Dr:u 3 | .     |
+  | Ob:w | .    | Ob:e 2 | Sp:w | S    | Cm:w | Dr:u   | H:w 1 |
+
+slice "segment" { plane: xy }:
+  | . | . | . | . | Ob:u | Ob:e | Dr:u |
+
+slice "top" { plane: xy }:
+  | . | . | . | . | . | . | Ch 4 |
+
+build { stack: y }:
+  insert "base"
+  insert "segment" { repeat: extra-height }
+  insert "top"
+
+notes:
+  1 = Item input
+  2 = Pushed west to face the stationary observer when items arrive, starting a 4-tick clock that stops silent when empty
+  3 = Each pulse ripples up the observer column, firing the droppers bottom-to-top in order
+  4 = Output chest. Adjust extra-height to match your build

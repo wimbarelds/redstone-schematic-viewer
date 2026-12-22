@@ -1,0 +1,19 @@
+# Instant wire
+tier: component
+tags: Signal transmission
+complexity: hard
+
+legend:
+  N  = note_block
+  Pr = powered_rail
+  Rb = redstone_block
+  Cb = waxed_copper_bulb
+  Ob = observer
+  Lb = light_blue_wool
+
+slice { plane: xy }:
+  | N     | .     | .     | .     | .      | Pr:e*  | Rb     | .     | .     | .     | .     | Cb    |
+  | Ob:d  | .     | .     | .     | Pr:e^* | Lb     | .      | .     | .     | .     | .     | Lb    |
+  | Lb    | .     | .     | .     | Ob:u   | Pr:w^* | .      | .     | .     | .     | .     | Ob:u  |
+  | Pr:e* | Pr:e* | Pr:e* | Pr:e* | Pr:e^* | Ob:e   | Pr:w^* | Pr:e* | Pr:e* | Pr:e* | Pr:e* | Pr:e* |
+  | Lb    | Lb    | Lb    | Lb    | Lb     | Lb     | Lb     | Lb    | Lb    | Lb    | Lb    | Lb    |

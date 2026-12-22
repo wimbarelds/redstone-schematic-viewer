@@ -1,0 +1,32 @@
+# Bubble column (upwards)
+tier: component
+tags: Signal transmission
+complexity: medium
+
+legend:
+  L  = lever
+  SP = sticky_piston
+  Sl = slime_block
+  Ss = soul_sand
+  Mg = magma_block
+  G  = glass
+  Wa = water
+  Ob = observer
+  La = redstone_lamp
+  S  = smooth_stone
+
+slice { plane: xy }:
+  | .     | .    | .    | La 5 | . |
+  | .     | .    | .    | Ob:u | . |
+  | .     | .    | G    | Wa 4 | G |
+  | .     | .    | G    | Wa   | G |
+  | .     | .    | Ss 2 | Mg   | . |
+  | L:u 1 | SP:e | Sl 3 | Sl   | . |
+  | S     | .    | .    | .    | . |
+
+notes:
+  1 = Input: lever on slides soul sand under the water, off slides magma back
+  2 = The slime carries the soul sand and magma block one cell to the right and back
+  3 = Leave air under and beside the slime, or it drags the neighbouring blocks along
+  4 = Every water block must be a source block. Wall it in at the front and back too
+  5 = Output, pulses on every change

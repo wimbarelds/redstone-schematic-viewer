@@ -1,0 +1,23 @@
+# ABBA switch
+tier: component
+tags: Pulse and logic
+complexity: medium
+
+legend:
+  L = lever
+  r = repeater
+  R = redstone_wire
+
+slice "switch" { plane: xz }:
+  | .     | R 2  | r:w4 | R    | .   |
+  | .     | r:n1 | .    | r:n1 | .   |
+  | L:u 1 | R    | r:e4 | R    | R 3 |
+
+build:
+  insert "smooth_stone" { at: [0, 0, 0], repeat: { x: 5, z: 3 } }
+  insert "switch"       { at: [0, 1, 0] }
+
+notes:
+  1 = Input
+  2 = Output A: turns on first (1 tick), turns off last (9 ticks)
+  3 = Output B: turns on second (4 ticks), turns off first (4 ticks)

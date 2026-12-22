@@ -1,0 +1,25 @@
+# Item filter
+tier: module
+tags: Item handling
+complexity: medium
+
+legend:
+  H  = hopper
+  S  = smooth_stone
+  C  = comparator
+  r  = repeater
+  R  = redstone_wire
+  T  = redstone_torch
+  Ch = chest
+
+slice { plane: xy }:
+  | H:s   | .    | . | .    | . |
+  | H:w 1 | C:e= | R | R    | . |
+  | H:d   | S    | S | S    | R |
+  | H:d   | T:w  | S | r:w1 | S |
+  | H:d   | .    | . | S    | . |
+  | Ch 2  | .    | . | .    | . |
+
+notes:
+  1 = { inventory: ['cobblestone:41', 'name_tag', 'name_tag', 'name_tag', 'name_tag'] } Filter hopper: 41 of the item to sort, plus 1 each of 4 renamed blockers
+  2 = Sorted items end up here

@@ -1,0 +1,28 @@
+# 1WT double piston extender
+variant: horizontal
+tier: component
+tags: Pulse and logic
+complexity: medium
+
+legend:
+  L  = lever
+  Sp = sticky_piston
+  Rp = repeater
+  R  = redstone_wire
+  S  = smooth_stone
+  G  = glass
+  Gb = gold_block
+
+slice { plane: xy }:
+  | .     | . | R     | R     | R    | .    |
+  | .     | R | G     | G     | G    | R    |
+  | L:w 1 | S | Rp:e2 | S     | .    | S 3  |
+  | .     | R | G     | Sp:e  | Sp:e | Gb 2 |
+  | .     | S | Rp:e2 | Rp:e4 | S 4  | .    |
+  | .     | . | S     | S     | .    | .    |
+
+notes:
+  1 = Input: lever on extends the gold block 2 spaces east, lever off retracts it all the way back
+  2 = Block to extend
+  3 = Powers the front piston in its extended position (0 ticks)
+  4 = Final grab pulse (6 ticks): pulls the gold block back on the last step of retraction

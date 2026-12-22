@@ -1,0 +1,30 @@
+# 1WT shulker box unloader
+tier: module
+tags: Shulker boxes
+complexity: hard
+
+legend:
+  H  = hopper
+  Ds = dispenser
+  P  = piston
+  Sp = sticky_piston
+  Cm = comparator
+  Rp = repeater
+  Rt = redstone_torch
+  R  = redstone_wire
+  Sh = shulker_box
+  S  = smooth_stone
+  G  = glass
+
+slice { plane: xy }:
+  | . | R    | Rp:e4 | S 4  | Rp:e1 | S     | Rp:e4  | S |
+  | . | S    | G     | Sp:u | G     | P:d 2 | H:d 1  | R |
+  | . | Rt:w | S     | R    | Cm:w  | Sh    | Ds:w 3 | S |
+  | . | .    | .     | S    | S     | H:d 5 | .      | . |
+
+notes:
+  1 = { inventory: ['shulker_box', 'shulker_box', 'shulker_box', 'shulker_box', 'shulker_box'] } Full shulker boxes in
+  2 = Breaks the empty box straight down into the output hopper, then retracts before the next box is dispensed
+  3 = { inventory: ['shulker_box', 'shulker_box', 'shulker_box', 'shulker_box', 'shulker_box', 'shulker_box', 'shulker_box', 'shulker_box', 'shulker_box'] } Places the next full box 4 ticks after the old one is broken
+  4 = Rising-edge monostable: fires only when the box empties, never when a new full box is placed
+  5 = Drains unloaded items and catches the broken empty box (separate empty boxes downstream with an unstackable/shulker filter)

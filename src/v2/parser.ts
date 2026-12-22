@@ -1,0 +1,1165 @@
+import type {
+  BuildNode,
+  Complexity,
+  ComposeItemNode,
+  DerivedDeclNode,
+  Diagnostic,
+  DocumentNode,
+  InsertNode,
+  LegendEntryNode,
+  NoteDeclNode,
+  OptionsBagNode,
+  ParamDeclNode,
+  RawCellToken,
+  RawGridRow,
+  SliceNode,
+  SubcomponentNode,
+  Tier,
+  UseDeclNode,
+} from "./ast";
+import { createSourceMap, findMatchingDelimiter, parseExpr, parseOptionsBag } from "./expr";
+
+const BLOCK_ALIASES: Record<string, string> = {
+  redstone_dust: "redstone_wire",
+  redstone_comparator: "comparator",
+  redstone_repeater: "repeater",
+  wall_torch: "redstone_torch",
+};
+
+interface LineInfo {
+  index: number; // 0-based line index
+  lineNo: number; // 1-based line number
+  start: number; // UTF-16 offset of line start
+  end: number; // UTF-16 offset before \r/\n
+  indent: number;
+  hasTabIndent: boolean;
+  contentStart: number;
+  contentEnd: number;
+  text: string; // trimmed line content
+  blank: boolean;
+  comment: boolean;
+}
+
+function scanLines(source: string): LineInfo[] {
+  const lines: LineInfo[] = [];
+  let offset = 0;
+  let index = 0;
+  while (offset <= source.length) {
+    let end = source.indexOf("\n", offset);
+    const hasNewline = end !== -1;
+    if (!hasNewline) end = source.length;
+    const rawEnd = end > offset && source[end - 1] === "\r" ? end - 1 : end;
+
+    let p = offset;
+    let hasTabIndent = false;
+    while (p < rawEnd && (source[p] === " " || source[p] === "\t")) {
+      if (source[p] === "\t") hasTabIndent = true;
+      p++;
+    }
+    const indent = p - offset;
+    let q = rawEnd;
+    while (q > p && (source[q - 1] === " " || source[q - 1] === "\t")) q--;
+    const text = source.slice(p, q);
+    lines.push({
+      index,
+      lineNo: index + 1,
+      start: offset,
+      end: rawEnd,
+      indent,
+      hasTabIndent,
+      contentStart: p,
+      contentEnd: q,
+      text,
+      blank: text.length === 0,
+      comment: text.startsWith("#"),
+    });
+
+    if (!hasNewline) break;
+    offset = end + 1;
+    index++;
+  }
+  return lines;
+}
+
+/** Strips trailing `# ...` comment outside of string literals. Returns adjusted end offset. */
+function stripInlineComment(source: string, start: number, end: number): number {
+  let i = start;
+  while (i < end) {
+    const ch = source[i];
+    if (ch === '"' || ch === "'") {
+      const q = ch;
+      i++;
+      while (i < end) {
+        if (source[i] === "\\") i += 2;
+        else if (source[i] === q) {
+          i++;
+          break;
+        } else i++;
+      }
+      continue;
+    }
+    if (ch === "#") {
+      let trimmed = i;
+      while (trimmed > start && (source[trimmed - 1] === " " || source[trimmed - 1] === "\t")) {
+        trimmed--;
+      }
+      return trimmed;
+    }
+    i++;
+  }
+  return end;
+}
+
+const VALID_IDENT = /^[a-zA-Z_](?:[a-zA-Z0-9_]|-(?=[a-zA-Z0-9_]))*$/;
+
+export interface ParseOptions {
+  isBlock?: (id: string) => boolean;
+}
+
+export function parseDocument(source: string, opts: ParseOptions = {}): DocumentNode {
+  const sourceMap = createSourceMap(source);
+  const lines = scanLines(source);
+  const errors: Diagnostic[] = [];
+  const warnings: Diagnostic[] = [];
+
+  const doc: DocumentNode = {
+    source,
+    tags: [],
+    params: [],
+    derived: [],
+    uses: [],
+    legend: [],
+    slices: [],
+    subcomponents: [],
+    notes: [],
+    errors,
+    warnings,
+  };
+
+  const addError = (message: string, start: number, end: number) => {
+    errors.push({ message, span: sourceMap.spanAt(start, Math.max(end, start + 1)) });
+  };
+
+  // Validate no tab indentation on non-blank lines.
+  for (const line of lines) {
+    if (!line.blank && line.hasTabIndent) {
+      addError(
+        `Line ${line.lineNo}: use spaces instead of tabs for indentation.`,
+        line.start,
+        line.contentStart,
+      );
+    }
+  }
+
+  let idx = 0;
+
+  const lineIndexForOffset = (offset: number): number => {
+    let lo = 0;
+    let hi = lines.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (lines[mid].start <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+
+  /**
+   * Collects consecutive lines indented deeper than `parentIndent`.
+   * Blank lines inside the block are preserved if followed by another indented line.
+   */
+  const collectBlockEnd = (startIdx: number, parentIndent: number): number => {
+    let i = startIdx;
+    let lastContent = startIdx - 1;
+    while (i < lines.length) {
+      const l = lines[i];
+      if (l.blank) {
+        i++;
+        continue;
+      }
+      if (l.indent > parentIndent) {
+        lastContent = i;
+        i++;
+        continue;
+      }
+      break;
+    }
+    return lastContent + 1;
+  };
+
+  /**
+   * Parses a header of the form:
+   *   `slice ["name"] [{ ... }]:`  or  `subcomponent "name" [{ ... }]:`  or  `build [{ ... }]:`
+   * Supports multiline `{ ... }` inside the header. Returns next line index after the header.
+   */
+  const parseBlockHeader = (
+    lineIdx: number,
+    keyword: "slice" | "subcomponent" | "build",
+    requireName: boolean,
+    allowName: boolean,
+  ): {
+    name?: string;
+    nameSpan?: ReturnType<typeof sourceMap.spanAt>;
+    options?: OptionsBagNode;
+    headerEndOffset: number;
+    nextLineIdx: number;
+    ok: boolean;
+  } => {
+    const first = lines[lineIdx];
+    let pos = first.contentStart + keyword.length;
+    const skipWs = () => {
+      while (pos < source.length && (source[pos] === " " || source[pos] === "\t")) pos++;
+    };
+    skipWs();
+
+    let name: string | undefined;
+    let nameSpan: ReturnType<typeof sourceMap.spanAt> | undefined;
+
+    if (allowName && pos < first.contentEnd && (source[pos] === '"' || source[pos] === "'")) {
+      const q = source[pos];
+      const nameStart = pos;
+      pos++;
+      let val = "";
+      let closed = false;
+      while (pos < first.contentEnd) {
+        const c = source[pos++];
+        if (c === "\\") {
+          if (pos < first.contentEnd) val += source[pos++];
+        } else if (c === q) {
+          closed = true;
+          break;
+        } else {
+          val += c;
+        }
+      }
+      if (!closed) {
+        addError(
+          `Line ${first.lineNo}: unterminated ${keyword} name.`,
+          nameStart,
+          first.contentEnd,
+        );
+        return { headerEndOffset: first.contentEnd, nextLineIdx: lineIdx + 1, ok: false };
+      }
+      if (!val) {
+        addError(`Line ${first.lineNo}: ${keyword} name cannot be empty.`, nameStart, pos);
+        return { headerEndOffset: first.contentEnd, nextLineIdx: lineIdx + 1, ok: false };
+      }
+      name = val;
+      nameSpan = sourceMap.spanAt(nameStart, pos);
+      skipWs();
+    } else if (requireName) {
+      addError(
+        `Line ${first.lineNo}: ${keyword} requires a quoted name (e.g. ${keyword} "ab":).`,
+        first.contentStart,
+        first.contentEnd,
+      );
+      return { headerEndOffset: first.contentEnd, nextLineIdx: lineIdx + 1, ok: false };
+    }
+
+    let options: OptionsBagNode | undefined;
+    if (pos < source.length && source[pos] === "{") {
+      const closeBrace = findMatchingDelimiter(source, pos);
+      if (closeBrace === -1) {
+        addError(`Line ${first.lineNo}: unclosed "{" in ${keyword} options.`, pos, pos + 1);
+        return { headerEndOffset: first.contentEnd, nextLineIdx: lineIdx + 1, ok: false };
+      }
+      const bagRes = parseOptionsBag(source, pos, closeBrace + 1, sourceMap);
+      if (bagRes.error) {
+        errors.push(bagRes.error);
+      } else {
+        options = bagRes.bag;
+      }
+      pos = closeBrace + 1;
+      skipWs();
+    }
+
+    const endLineIdx = lineIndexForOffset(pos);
+    const endLine = lines[endLineIdx];
+    const lineLimit = stripInlineComment(source, pos, endLine.contentEnd);
+    while (pos < lineLimit && (source[pos] === " " || source[pos] === "\t")) pos++;
+
+    if (pos >= lineLimit || source[pos] !== ":") {
+      addError(
+        `Line ${endLine.lineNo}: expected ":" at end of ${keyword} header.`,
+        pos,
+        Math.max(lineLimit, pos + 1),
+      );
+      return { headerEndOffset: lineLimit, nextLineIdx: endLineIdx + 1, ok: false };
+    }
+    pos++;
+    while (pos < lineLimit && (source[pos] === " " || source[pos] === "\t")) pos++;
+    if (pos < lineLimit) {
+      addError(`Line ${endLine.lineNo}: unexpected text after ":".`, pos, lineLimit);
+    }
+
+    return {
+      name,
+      nameSpan,
+      options,
+      headerEndOffset: pos,
+      nextLineIdx: endLineIdx + 1,
+      ok: true,
+    };
+  };
+
+  /** Parses a `slice` block (either top-level or nested inside `subcomponent`/`build`). */
+  const parseSliceBlock = (headerLineIdx: number): { node: SliceNode; nextIdx: number } => {
+    const headerLine = lines[headerLineIdx];
+    const header = parseBlockHeader(headerLineIdx, "slice", false, true);
+    const bodyStart = header.nextLineIdx;
+    const bodyEnd = collectBlockEnd(bodyStart, headerLine.indent);
+
+    const layers: RawGridRow[][] = [];
+    let currentLayer: RawGridRow[] = [];
+
+    for (let i = bodyStart; i < bodyEnd; i++) {
+      const l = lines[i];
+      if (l.blank) {
+        if (currentLayer.length > 0) {
+          layers.push(currentLayer);
+          currentLayer = [];
+        }
+        continue;
+      }
+      if (l.comment) continue;
+      const effEnd = stripInlineComment(source, l.contentStart, l.contentEnd);
+      if (effEnd <= l.contentStart) continue;
+
+      const rowStr = source.slice(l.contentStart, effEnd);
+      if (!rowStr.startsWith("|")) {
+        addError(
+          `Line ${l.lineNo}: slice rows must be pipe-delimited (e.g. "| S | Rp:e2 | . |").`,
+          l.contentStart,
+          effEnd,
+        );
+        continue;
+      }
+
+      // Split on top-level `|` (ignoring pipes inside `{...}`, `[...]`, or quotes).
+      const pipeOffsets: number[] = [];
+      let p = l.contentStart;
+      let braceDepth = 0;
+      let bracketDepth = 0;
+      while (p < effEnd) {
+        const ch = source[p];
+        if (ch === '"' || ch === "'") {
+          const q = ch;
+          p++;
+          while (p < effEnd) {
+            if (source[p] === "\\") p += 2;
+            else if (source[p] === q) {
+              p++;
+              break;
+            } else p++;
+          }
+          continue;
+        }
+        if (ch === "{") braceDepth++;
+        else if (ch === "}" && braceDepth > 0) braceDepth--;
+        else if (ch === "[") bracketDepth++;
+        else if (ch === "]" && bracketDepth > 0) bracketDepth--;
+        else if (ch === "|" && braceDepth === 0 && bracketDepth === 0) {
+          pipeOffsets.push(p);
+        }
+        p++;
+      }
+
+      if (pipeOffsets.length < 2) {
+        addError(
+          `Line ${l.lineNo}: slice row must have a closing "|" (e.g. "| S |").`,
+          l.contentStart,
+          effEnd,
+        );
+        continue;
+      }
+      const lastPipe = pipeOffsets[pipeOffsets.length - 1];
+      let trail = lastPipe + 1;
+      while (trail < effEnd && (source[trail] === " " || source[trail] === "\t")) trail++;
+      if (trail < effEnd) {
+        addError(`Line ${l.lineNo}: unexpected text after closing "|".`, trail, effEnd);
+      }
+
+      const cells: RawCellToken[] = [];
+      for (let seg = 0; seg < pipeOffsets.length - 1; seg++) {
+        let segStart = pipeOffsets[seg] + 1;
+        let segEnd = pipeOffsets[seg + 1];
+        while (segStart < segEnd && (source[segStart] === " " || source[segStart] === "\t")) {
+          segStart++;
+        }
+        while (segEnd > segStart && (source[segEnd - 1] === " " || source[segEnd - 1] === "\t")) {
+          segEnd--;
+        }
+        if (segStart === segEnd) {
+          // Blank pipe cell `|   |` is air, equivalent to `.`.
+          cells.push({
+            raw: ".",
+            notes: [],
+            span: sourceMap.spanAt(pipeOffsets[seg] + 1, pipeOffsets[seg + 1]),
+          });
+          continue;
+        }
+
+        // Split the cell into top-level whitespace-delimited parts (preserving spaces inside `{...}` and `[...]`).
+        const parts: Array<{ text: string; start: number; end: number }> = [];
+        let cp = segStart;
+        let cBrace = 0;
+        let cBracket = 0;
+        let partStart = -1;
+        while (cp < segEnd) {
+          const ch = source[cp];
+          if ((ch === " " || ch === "\t") && cBrace === 0 && cBracket === 0) {
+            if (partStart !== -1) {
+              parts.push({ text: source.slice(partStart, cp), start: partStart, end: cp });
+              partStart = -1;
+            }
+            cp++;
+            continue;
+          }
+          if (partStart === -1) partStart = cp;
+          if (ch === "{") cBrace++;
+          else if (ch === "}" && cBrace > 0) cBrace--;
+          else if (ch === "[") cBracket++;
+          else if (ch === "]" && cBracket > 0) cBracket--;
+          cp++;
+        }
+        if (partStart !== -1) {
+          parts.push({ text: source.slice(partStart, segEnd), start: partStart, end: segEnd });
+        }
+
+        const first = parts[0];
+        const notes: number[] = [];
+        for (let k = 1; k < parts.length; k++) {
+          const part = parts[k];
+          if (/^\d+$/.test(part.text)) {
+            if (first.text === ".") {
+              addError(
+                `Line ${l.lineNo}: note ${part.text} cannot be attached to air.`,
+                part.start,
+                part.end,
+              );
+            } else {
+              notes.push(Number(part.text));
+            }
+          } else {
+            addError(
+              `Line ${l.lineNo}: unexpected "${part.text}" in cell (separate blocks with "|").`,
+              part.start,
+              part.end,
+            );
+          }
+        }
+
+        if (/^\d+$/.test(first.text)) {
+          addError(
+            `Line ${l.lineNo}: note ${first.text} must follow a block.`,
+            first.start,
+            first.end,
+          );
+          cells.push({ raw: ".", notes: [], span: sourceMap.spanAt(segStart, segEnd) });
+        } else {
+          cells.push({
+            raw: first.text,
+            notes,
+            span: sourceMap.spanAt(segStart, segEnd),
+          });
+        }
+      }
+
+      if (cells.length > 0) {
+        currentLayer.push({
+          cells,
+          line: l.lineNo,
+          span: sourceMap.spanAt(l.contentStart, effEnd),
+        });
+      }
+    }
+    if (currentLayer.length > 0) layers.push(currentLayer);
+
+    if (header.ok && layers.length === 0) {
+      addError(
+        `Line ${headerLine.lineNo}: slice has no grid rows.`,
+        headerLine.contentStart,
+        headerLine.contentEnd,
+      );
+    }
+
+    const lastSpanEnd =
+      bodyEnd > bodyStart ? lines[bodyEnd - 1].contentEnd : header.headerEndOffset;
+    const node: SliceNode = {
+      kind: "slice",
+      name: header.name,
+      nameSpan: header.nameSpan,
+      options: header.options,
+      layers,
+      span: sourceMap.spanAt(headerLine.contentStart, lastSpanEnd),
+    };
+    return { node, nextIdx: bodyEnd };
+  };
+
+  /** Parses an `insert <targetExpr> [{ options }]` statement (supporting multiline `{ ... }`). */
+  const parseInsertStmt = (lineIdx: number): { node?: InsertNode; nextIdx: number } => {
+    const line = lines[lineIdx];
+    let pos = line.contentStart + "insert".length;
+    while (pos < line.contentEnd && (source[pos] === " " || source[pos] === "\t")) pos++;
+    const effLineEnd = stripInlineComment(source, pos, line.contentEnd);
+    if (pos >= effLineEnd) {
+      addError(
+        `Line ${line.lineNo}: insert requires a component name or variable (e.g. insert "ab").`,
+        line.contentStart,
+        line.contentEnd,
+      );
+      return { nextIdx: lineIdx + 1 };
+    }
+
+    // Target expression: either quoted string or expression up to first top-level '{' on this line.
+    let targetEnd = effLineEnd;
+    let braceStart = -1;
+    let p = pos;
+    let depth = 0;
+    while (p < effLineEnd) {
+      const ch = source[p];
+      if (ch === '"' || ch === "'") {
+        const q = ch;
+        p++;
+        while (p < effLineEnd) {
+          if (source[p] === "\\") p += 2;
+          else if (source[p] === q) {
+            p++;
+            break;
+          } else p++;
+        }
+        continue;
+      }
+      if (ch === "(" || ch === "[") depth++;
+      else if (ch === ")" || ch === "]") depth--;
+      else if (ch === "{" && depth === 0) {
+        braceStart = p;
+        targetEnd = p;
+        break;
+      }
+      p++;
+    }
+    while (targetEnd > pos && (source[targetEnd - 1] === " " || source[targetEnd - 1] === "\t")) {
+      targetEnd--;
+    }
+
+    const targetRes = parseExpr(source, pos, targetEnd, sourceMap);
+    if (targetRes.error || !targetRes.node) {
+      if (targetRes.error) errors.push(targetRes.error);
+      return { nextIdx: lineIdx + 1 };
+    }
+
+    let options: OptionsBagNode | undefined;
+    let stmtEnd = targetEnd;
+    let nextIdx = lineIdx + 1;
+
+    if (braceStart !== -1) {
+      const closeBrace = findMatchingDelimiter(source, braceStart);
+      if (closeBrace === -1) {
+        addError(
+          `Line ${line.lineNo}: unclosed "{" in insert options.`,
+          braceStart,
+          braceStart + 1,
+        );
+        return { nextIdx: lineIdx + 1 };
+      }
+      const bagRes = parseOptionsBag(source, braceStart, closeBrace + 1, sourceMap);
+      if (bagRes.error) {
+        errors.push(bagRes.error);
+      } else {
+        options = bagRes.bag;
+      }
+      stmtEnd = closeBrace + 1;
+      const closeLineIdx = lineIndexForOffset(closeBrace);
+      const closeLine = lines[closeLineIdx];
+      const trailingEnd = stripInlineComment(source, closeBrace + 1, closeLine.contentEnd);
+      let t = closeBrace + 1;
+      while (t < trailingEnd && (source[t] === " " || source[t] === "\t")) t++;
+      if (t < trailingEnd) {
+        addError(`Line ${closeLine.lineNo}: unexpected text after insert options.`, t, trailingEnd);
+      }
+      nextIdx = closeLineIdx + 1;
+    }
+
+    return {
+      node: {
+        kind: "insert",
+        target: targetRes.node,
+        options,
+        span: sourceMap.spanAt(line.contentStart, stmtEnd),
+      },
+      nextIdx,
+    };
+  };
+
+  /** Parses the body of a `subcomponent` or `build` block (`insert` statements and inline `slice:` blocks). */
+  const parseComposeBody = (bodyStart: number, bodyEnd: number): ComposeItemNode[] => {
+    const items: ComposeItemNode[] = [];
+    let i = bodyStart;
+    while (i < bodyEnd) {
+      const l = lines[i];
+      if (l.blank || l.comment) {
+        i++;
+        continue;
+      }
+      if (/^insert(?:\s|$)/.test(l.text)) {
+        const res = parseInsertStmt(i);
+        if (res.node) items.push(res.node);
+        i = res.nextIdx;
+      } else if (/^slice(?:\s|:|\{|$)/.test(l.text)) {
+        const res = parseSliceBlock(i);
+        if (res.node.name) {
+          addError(
+            `Line ${l.lineNo}: inline slice inside a composition block cannot have a name; define named slices at top level.`,
+            res.node.nameSpan!.start,
+            res.node.nameSpan!.end,
+          );
+        }
+        items.push(res.node);
+        i = res.nextIdx;
+      } else {
+        addError(
+          `Line ${l.lineNo}: expected "insert" or inline "slice:" inside composition block.`,
+          l.contentStart,
+          l.contentEnd,
+        );
+        i++;
+      }
+    }
+    return items;
+  };
+
+  /** Parses `params:` block. */
+  const parseParamsSection = (headerIdx: number): number => {
+    const bodyStart = headerIdx + 1;
+    const bodyEnd = collectBlockEnd(bodyStart, lines[headerIdx].indent);
+    const seen = new Set<string>();
+    let i = bodyStart;
+    while (i < bodyEnd) {
+      const l = lines[i];
+      if (l.blank || l.comment) {
+        i++;
+        continue;
+      }
+      const effEnd = stripInlineComment(source, l.contentStart, l.contentEnd);
+      const eq = source.indexOf("=", l.contentStart);
+      if (eq === -1 || eq >= effEnd) {
+        addError(
+          `Line ${l.lineNo}: param declaration looks like "width = 10 { min: 1, max: 32 }".`,
+          l.contentStart,
+          effEnd,
+        );
+        i++;
+        continue;
+      }
+      let nameEnd = eq;
+      while (
+        nameEnd > l.contentStart &&
+        (source[nameEnd - 1] === " " || source[nameEnd - 1] === "\t")
+      ) {
+        nameEnd--;
+      }
+      const name = source.slice(l.contentStart, nameEnd);
+      if (!VALID_IDENT.test(name)) {
+        addError(`Line ${l.lineNo}: invalid parameter name "${name}".`, l.contentStart, nameEnd);
+        i++;
+        continue;
+      }
+      if (seen.has(name)) {
+        addError(
+          `Line ${l.lineNo}: parameter "${name}" is defined twice.`,
+          l.contentStart,
+          nameEnd,
+        );
+      }
+      seen.add(name);
+
+      let valStart = eq + 1;
+      while (valStart < effEnd && (source[valStart] === " " || source[valStart] === "\t"))
+        valStart++;
+
+      // Check for an optional trailing `{ ... }` options bag after the default value.
+      let valEnd = effEnd;
+      let braceStart = -1;
+      let p = valStart;
+      let depth = 0;
+      while (p < effEnd) {
+        const ch = source[p];
+        if (ch === '"' || ch === "'") {
+          const q = ch;
+          p++;
+          while (p < effEnd) {
+            if (source[p] === "\\") p += 2;
+            else if (source[p] === q) {
+              p++;
+              break;
+            } else p++;
+          }
+          continue;
+        }
+        if (ch === "(" || ch === "[") depth++;
+        else if (ch === ")" || ch === "]") depth--;
+        else if (ch === "{" && depth === 0 && p > valStart) {
+          braceStart = p;
+          valEnd = p;
+          break;
+        }
+        p++;
+      }
+      while (valEnd > valStart && (source[valEnd - 1] === " " || source[valEnd - 1] === "\t")) {
+        valEnd--;
+      }
+
+      const defRes = parseExpr(source, valStart, valEnd, sourceMap);
+      if (defRes.error || !defRes.node) {
+        if (defRes.error) errors.push(defRes.error);
+        i++;
+        continue;
+      }
+
+      let options: OptionsBagNode | undefined;
+      let declEnd = valEnd;
+      let nextIdx = i + 1;
+      if (braceStart !== -1) {
+        const closeBrace = findMatchingDelimiter(source, braceStart);
+        if (closeBrace === -1) {
+          addError(`Line ${l.lineNo}: unclosed "{" in param options.`, braceStart, braceStart + 1);
+          i++;
+          continue;
+        }
+        const bagRes = parseOptionsBag(source, braceStart, closeBrace + 1, sourceMap);
+        if (bagRes.error) errors.push(bagRes.error);
+        else options = bagRes.bag;
+        declEnd = closeBrace + 1;
+        nextIdx = lineIndexForOffset(closeBrace) + 1;
+      }
+
+      const decl: ParamDeclNode = {
+        name,
+        nameSpan: sourceMap.spanAt(l.contentStart, nameEnd),
+        defaultValue: defRes.node,
+        options,
+        span: sourceMap.spanAt(l.contentStart, declEnd),
+      };
+      doc.params.push(decl);
+      i = nextIdx;
+    }
+    return bodyEnd;
+  };
+
+  /** Parses `derived:` block (supporting multiline indented continuations like `>>` chains). */
+  const parseDerivedSection = (headerIdx: number): number => {
+    const bodyStart = headerIdx + 1;
+    const bodyEnd = collectBlockEnd(bodyStart, lines[headerIdx].indent);
+    const seen = new Set<string>();
+    let i = bodyStart;
+    while (i < bodyEnd) {
+      const l = lines[i];
+      if (l.blank || l.comment) {
+        i++;
+        continue;
+      }
+      const effEnd = stripInlineComment(source, l.contentStart, l.contentEnd);
+      const eq = source.indexOf("=", l.contentStart);
+      if (eq === -1 || eq >= effEnd) {
+        addError(
+          `Line ${l.lineNo}: derived declaration looks like "items = delay-ticks / 8 >> round".`,
+          l.contentStart,
+          effEnd,
+        );
+        i++;
+        continue;
+      }
+      let nameEnd = eq;
+      while (
+        nameEnd > l.contentStart &&
+        (source[nameEnd - 1] === " " || source[nameEnd - 1] === "\t")
+      ) {
+        nameEnd--;
+      }
+      const name = source.slice(l.contentStart, nameEnd);
+      if (!VALID_IDENT.test(name)) {
+        addError(
+          `Line ${l.lineNo}: invalid derived variable name "${name}".`,
+          l.contentStart,
+          nameEnd,
+        );
+        i++;
+        continue;
+      }
+      if (seen.has(name)) {
+        addError(
+          `Line ${l.lineNo}: derived variable "${name}" is defined twice.`,
+          l.contentStart,
+          nameEnd,
+        );
+      }
+      seen.add(name);
+
+      // Include any strictly deeper-indented continuation lines (e.g. multiline >> pipe chains).
+      let j = i + 1;
+      let exprEnd = effEnd;
+      while (j < bodyEnd) {
+        const nextLine = lines[j];
+        if (nextLine.blank || nextLine.comment) {
+          j++;
+          continue;
+        }
+        if (nextLine.indent > l.indent) {
+          exprEnd = stripInlineComment(source, nextLine.contentStart, nextLine.contentEnd);
+          j++;
+          continue;
+        }
+        break;
+      }
+      let exprStart = eq + 1;
+      while (exprStart < exprEnd && (source[exprStart] === " " || source[exprStart] === "\t")) {
+        exprStart++;
+      }
+
+      const exprRes = parseExpr(source, exprStart, exprEnd, sourceMap);
+      if (exprRes.error || !exprRes.node) {
+        if (exprRes.error) errors.push(exprRes.error);
+      } else {
+        const decl: DerivedDeclNode = {
+          name,
+          nameSpan: sourceMap.spanAt(l.contentStart, nameEnd),
+          expr: exprRes.node,
+          span: sourceMap.spanAt(l.contentStart, exprEnd),
+        };
+        doc.derived.push(decl);
+      }
+      i = j;
+    }
+    return bodyEnd;
+  };
+
+  /** Parses `use:` block. */
+  const parseUseSection = (headerIdx: number): number => {
+    const bodyStart = headerIdx + 1;
+    const bodyEnd = collectBlockEnd(bodyStart, lines[headerIdx].indent);
+    const seen = new Set<string>();
+    for (let i = bodyStart; i < bodyEnd; i++) {
+      const l = lines[i];
+      if (l.blank || l.comment) continue;
+      const effEnd = stripInlineComment(source, l.contentStart, l.contentEnd);
+      const lineStr = source.slice(l.contentStart, effEnd);
+      const m = lineStr.match(/^([^\s=]+)\s*=\s*(["'])([^"']+)\2$/);
+      if (!m) {
+        addError(
+          `Line ${l.lineNo}: use entry looks like 'clock = "components/etho-hopper-clock/vertical"'.`,
+          l.contentStart,
+          effEnd,
+        );
+        continue;
+      }
+      const alias = m[1];
+      const path = m[3];
+      if (!VALID_IDENT.test(alias)) {
+        addError(
+          `Line ${l.lineNo}: invalid use alias "${alias}".`,
+          l.contentStart,
+          l.contentStart + alias.length,
+        );
+        continue;
+      }
+      if (seen.has(alias)) {
+        addError(
+          `Line ${l.lineNo}: use alias "${alias}" is defined twice.`,
+          l.contentStart,
+          l.contentStart + alias.length,
+        );
+        continue;
+      }
+      seen.add(alias);
+      const pathStart = source.indexOf(m[2], l.contentStart + alias.length);
+      const entry: UseDeclNode = {
+        alias,
+        aliasSpan: sourceMap.spanAt(l.contentStart, l.contentStart + alias.length),
+        path,
+        pathSpan: sourceMap.spanAt(pathStart, effEnd),
+        span: sourceMap.spanAt(l.contentStart, effEnd),
+      };
+      doc.uses.push(entry);
+    }
+    return bodyEnd;
+  };
+
+  /** Parses `legend:` block. */
+  const parseLegendSection = (headerIdx: number): number => {
+    const bodyStart = headerIdx + 1;
+    const bodyEnd = collectBlockEnd(bodyStart, lines[headerIdx].indent);
+    const seen = new Set<string>();
+    for (let i = bodyStart; i < bodyEnd; i++) {
+      const l = lines[i];
+      if (l.blank || l.comment) continue;
+      const effEnd = stripInlineComment(source, l.contentStart, l.contentEnd);
+      const lineStr = source.slice(l.contentStart, effEnd);
+      const m = lineStr.match(/^([^\s:=+]+)\s*=\s*(?:minecraft:)?([a-z0-9_]+)$/);
+      if (!m) {
+        addError(`Line ${l.lineNo}: legend entry looks like "H = hopper".`, l.contentStart, effEnd);
+        continue;
+      }
+      const [, symbol, rawName] = m;
+      const blockId = BLOCK_ALIASES[rawName] ?? rawName;
+      const symStart = l.contentStart;
+      const symEnd = symStart + symbol.length;
+      if (symbol === ".") {
+        addError(`Line ${l.lineNo}: "." is reserved for air.`, symStart, symEnd);
+        continue;
+      }
+      if (/^\d+$/.test(symbol)) {
+        addError(
+          `Line ${l.lineNo}: a legend symbol cannot be only digits, those are note numbers.`,
+          symStart,
+          symEnd,
+        );
+        continue;
+      }
+      if (seen.has(symbol)) {
+        addError(`Line ${l.lineNo}: symbol "${symbol}" is defined twice.`, symStart, symEnd);
+        continue;
+      }
+      if (opts.isBlock && !opts.isBlock(blockId)) {
+        addError(`Line ${l.lineNo}: "${blockId}" is not a Minecraft block id.`, symEnd, effEnd);
+        continue;
+      }
+      seen.add(symbol);
+      const idStart = lineStr.lastIndexOf(rawName) + l.contentStart;
+      const entry: LegendEntryNode = {
+        symbol,
+        symbolSpan: sourceMap.spanAt(symStart, symEnd),
+        blockId,
+        blockIdSpan: sourceMap.spanAt(idStart, effEnd),
+        span: sourceMap.spanAt(l.contentStart, effEnd),
+      };
+      doc.legend.push(entry);
+    }
+    return bodyEnd;
+  };
+
+  /** Parses `notes:` block. */
+  const parseNotesSection = (headerIdx: number): number => {
+    const bodyStart = headerIdx + 1;
+    const bodyEnd = collectBlockEnd(bodyStart, lines[headerIdx].indent);
+    const seen = new Set<number>();
+    let i = bodyStart;
+    while (i < bodyEnd) {
+      const l = lines[i];
+      if (l.blank || l.comment) {
+        i++;
+        continue;
+      }
+      const m = l.text.match(/^(\d+)\s*[=:]\s*(.*)$/);
+      if (!m) {
+        addError(
+          `Line ${l.lineNo}: note looks like "1 = description".`,
+          l.contentStart,
+          l.contentEnd,
+        );
+        i++;
+        continue;
+      }
+      const num = Number(m[1]);
+      if (seen.has(num)) {
+        addError(`Line ${l.lineNo}: note ${num} is defined twice.`, l.contentStart, l.contentEnd);
+        i++;
+        continue;
+      }
+      seen.add(num);
+
+      const sepPos = l.contentStart + l.text.indexOf(m[1]) + m[1].length;
+      let valStart = sepPos;
+      while (
+        valStart < l.contentEnd &&
+        (source[valStart] === " " ||
+          source[valStart] === "\t" ||
+          source[valStart] === "=" ||
+          source[valStart] === ":")
+      ) {
+        valStart++;
+      }
+
+      if (valStart < l.contentEnd && source[valStart] === "{") {
+        const closeBrace = findMatchingDelimiter(source, valStart);
+        if (closeBrace === -1) {
+          addError(`Line ${l.lineNo}: unclosed "{" in note ${num}.`, valStart, valStart + 1);
+          i++;
+          continue;
+        }
+        const exprRes = parseExpr(source, valStart, closeBrace + 1, sourceMap);
+        if (exprRes.error) {
+          errors.push(exprRes.error);
+          i = lineIndexForOffset(closeBrace) + 1;
+          continue;
+        }
+        const closeLineIdx = lineIndexForOffset(closeBrace);
+        const closeLine = lines[closeLineIdx];
+        const text = source.slice(closeBrace + 1, closeLine.contentEnd).trim();
+        const note: NoteDeclNode = {
+          number: num,
+          inventoryExpr: exprRes.node,
+          text,
+          span: sourceMap.spanAt(l.contentStart, closeLine.contentEnd),
+        };
+        doc.notes.push(note);
+        i = closeLineIdx + 1;
+      } else {
+        const text = source.slice(valStart, l.contentEnd).trim();
+        doc.notes.push({
+          number: num,
+          text,
+          span: sourceMap.spanAt(l.contentStart, l.contentEnd),
+        });
+        i++;
+      }
+    }
+    return bodyEnd;
+  };
+
+  // Top-level loop
+  const seenSliceNames = new Set<string>();
+  const seenSubcomponentNames = new Set<string>();
+
+  while (idx < lines.length) {
+    const l = lines[idx];
+    if (l.blank) {
+      idx++;
+      continue;
+    }
+    if (l.comment) {
+      if (l.indent === 0 && doc.title === undefined) {
+        const title = l.text.slice(1).trim();
+        if (title) doc.title = title;
+      }
+      idx++;
+      continue;
+    }
+    if (l.indent > 0) {
+      addError(`Line ${l.lineNo}: unexpected indentation at top level.`, l.start, l.contentEnd);
+      idx++;
+      continue;
+    }
+
+    const effEnd = stripInlineComment(source, l.contentStart, l.contentEnd);
+    const effText = source.slice(l.contentStart, effEnd);
+    let m: RegExpMatchArray | null;
+
+    if ((m = effText.match(/^tier\s*:\s*(\S+)$/i))) {
+      const val = m[1].toLowerCase();
+      if (val === "component" || val === "module" || val === "build") {
+        doc.tier = val as Tier;
+      } else {
+        addError(
+          `Line ${l.lineNo}: tier must be "component", "module", or "build".`,
+          l.contentStart,
+          effEnd,
+        );
+      }
+      idx++;
+    } else if ((m = effText.match(/^variant\s*:\s*(.+)$/i))) {
+      doc.variant = m[1].trim();
+      idx++;
+    } else if ((m = effText.match(/^(?:tags|category)\s*:\s*(.+)$/i))) {
+      const parts = m[1]
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      doc.tags.push(...parts);
+      idx++;
+    } else if ((m = effText.match(/^complexity\s*:\s*(\S+)$/i))) {
+      const val = m[1].toLowerCase();
+      if (val === "easy" || val === "medium" || val === "hard") {
+        doc.complexity = val as Complexity;
+      } else {
+        addError(
+          `Line ${l.lineNo}: complexity must be "easy", "medium", or "hard".`,
+          l.contentStart,
+          effEnd,
+        );
+      }
+      idx++;
+    } else if (/^params\s*:$/i.test(effText)) {
+      idx = parseParamsSection(idx);
+    } else if (/^derived\s*:$/i.test(effText)) {
+      idx = parseDerivedSection(idx);
+    } else if (/^use\s*:$/i.test(effText)) {
+      idx = parseUseSection(idx);
+    } else if (/^legend\s*:$/i.test(effText)) {
+      idx = parseLegendSection(idx);
+    } else if (/^notes\s*:$/i.test(effText)) {
+      idx = parseNotesSection(idx);
+    } else if (/^slice(?:\s|:|\{|$)/.test(effText)) {
+      const res = parseSliceBlock(idx);
+      if (res.node.name) {
+        if (seenSliceNames.has(res.node.name) || seenSubcomponentNames.has(res.node.name)) {
+          addError(
+            `Line ${l.lineNo}: "${res.node.name}" is already defined in this schematic.`,
+            res.node.nameSpan!.start,
+            res.node.nameSpan!.end,
+          );
+        }
+        seenSliceNames.add(res.node.name);
+      }
+      doc.slices.push(res.node);
+      idx = res.nextIdx;
+    } else if (/^subcomponent(?:\s|:|\{|$)/.test(effText)) {
+      const header = parseBlockHeader(idx, "subcomponent", true, true);
+      const bodyStart = header.nextLineIdx;
+      const bodyEnd = collectBlockEnd(bodyStart, l.indent);
+      const items = parseComposeBody(bodyStart, bodyEnd);
+      if (header.ok && header.name) {
+        if (seenSliceNames.has(header.name) || seenSubcomponentNames.has(header.name)) {
+          addError(
+            `Line ${l.lineNo}: "${header.name}" is already defined in this schematic.`,
+            header.nameSpan!.start,
+            header.nameSpan!.end,
+          );
+        }
+        seenSubcomponentNames.add(header.name);
+        const lastEnd =
+          bodyEnd > bodyStart ? lines[bodyEnd - 1].contentEnd : header.headerEndOffset;
+        const sub: SubcomponentNode = {
+          kind: "subcomponent",
+          name: header.name,
+          nameSpan: header.nameSpan!,
+          options: header.options,
+          items,
+          span: sourceMap.spanAt(l.contentStart, lastEnd),
+        };
+        doc.subcomponents.push(sub);
+      }
+      idx = bodyEnd;
+    } else if (/^build(?:\s|:|\{|$)/.test(effText)) {
+      if (doc.build) {
+        addError(
+          `Line ${l.lineNo}: only one build: block is allowed per schematic.`,
+          l.contentStart,
+          effEnd,
+        );
+      }
+      const header = parseBlockHeader(idx, "build", false, false);
+      const bodyStart = header.nextLineIdx;
+      const bodyEnd = collectBlockEnd(bodyStart, l.indent);
+      const items = parseComposeBody(bodyStart, bodyEnd);
+      const lastEnd = bodyEnd > bodyStart ? lines[bodyEnd - 1].contentEnd : header.headerEndOffset;
+      const build: BuildNode = {
+        kind: "build",
+        options: header.options,
+        items,
+        span: sourceMap.spanAt(l.contentStart, lastEnd),
+      };
+      if (!doc.build) doc.build = build;
+      idx = bodyEnd;
+    } else {
+      addError(
+        `Line ${l.lineNo}: unexpected top-level directive "${effText}".`,
+        l.contentStart,
+        effEnd,
+      );
+      idx++;
+    }
+  }
+
+  return doc;
+}

@@ -1,0 +1,28 @@
+# 1WT block conveyor belt
+tier: module
+tags: Utility
+complexity: hard
+
+params:
+  slices = 5 { min: 1, max: 32 }
+
+legend:
+  Pr = powered_rail
+  Ob = observer
+  P  = piston
+  Sp = sticky_piston
+  Rp = repeater
+  S  = smooth_stone
+
+slice "unit" { plane: xy }:
+  | Pr:e | Pr:e  | Pr:e | .     | .    | .       |
+  | Ob:d | S     | S    | Pr:w^ | .    | .       |
+  | .    | P:s 2 | Sp:w | S     | Ob:w | Rp:s3 1 |
+  | .    | P:s 2 | Sp:w | .     | .    | S       |
+
+build:
+  insert "unit" { repeat: { z: slices } }
+
+notes:
+  1 = Input wave running south across the slices (3 ticks per slice)
+  2 = Pushed west into the track by the sticky pistons, fired south by the observer above to advance blocks along the belt, then retracted

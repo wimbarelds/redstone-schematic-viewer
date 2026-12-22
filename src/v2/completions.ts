@@ -1,0 +1,1099 @@
+// Context-aware autocomplete engine for v2 text schematics.
+import { CARTS, RAILS } from "../carts";
+import { FRAMES } from "../frames";
+import { kindOf } from "../parser";
+import type { BlockstateSchema } from "../resources";
+import type { DocumentNode } from "./ast";
+import { getBlockPropertyGroups, readCellProperties, type BlockPropertyGroups } from "./cell-props";
+
+export type CompletionKind =
+  | "keyword"
+  | "block"
+  | "symbol"
+  | "state"
+  | "property"
+  | "value"
+  | "component"
+  | "variable"
+  | "function"
+  | "item";
+
+export interface CompletionItem {
+  label: string;
+  insertText: string;
+  /** Optional cursor offset relative to start of `insertText` after insertion. */
+  cursorOffset?: number;
+  detail?: string;
+  kind: CompletionKind;
+}
+
+export interface CompletionResult {
+  replaceStart: number;
+  replaceEnd: number;
+  items: CompletionItem[];
+}
+
+export interface CompletionContext {
+  doc?: DocumentNode;
+  blockIds: () => string[];
+  itemIds: () => string[];
+  blockProps: (blockId: string) => Map<string, string[]>;
+  blockSchema?: (blockId: string) => BlockstateSchema;
+  libraryEntries: () => Array<{ path: string; name: string; tier: string; variant?: string }>;
+  resolveLibraryParams?: (path: string) => string[];
+  /** True when user explicitly invoked completion (Ctrl+Space). */
+  explicit?: boolean;
+}
+
+export interface SliceSegmentCompletion {
+  tokenStart: number;
+  tokenEnd: number;
+  rawToken: string;
+  /** True when this segment is the `+rider` part (e.g. `If:e` in `Cm:w+If:e`). */
+  isRider: boolean;
+  /** Matching legend symbols shown when typing a symbol prefix (empty if unambiguous). */
+  symbols: Array<{ symbol: string; blockId: string; isExact: boolean }>;
+  /** Exact-matched block info and grouped properties (when the typed symbol resolves to a block). */
+  block?: {
+    symbol: string;
+    blockId: string;
+    schema: BlockstateSchema;
+    groups: BlockPropertyGroups;
+    activeValues: Record<string, string>;
+    autoExpandMore: boolean;
+  };
+}
+
+export interface SliceCellCompletion {
+  /** Active segment matching the caret's side of `+`. */
+  active: SliceSegmentCompletion;
+  /** Companion segment (base or `+rider`) when a `+` rider is already present in the cell. */
+  companion?: SliceSegmentCompletion;
+}
+
+const TOP_LEVEL_ITEMS: CompletionItem[] = [
+  { label: "tier:", insertText: "tier: ", detail: "component | module | build", kind: "keyword" },
+  { label: "variant:", insertText: "variant: ", detail: "variant label", kind: "keyword" },
+  { label: "tags:", insertText: "tags: ", detail: "comma-separated tags", kind: "keyword" },
+  {
+    label: "complexity:",
+    insertText: "complexity: ",
+    detail: "easy | medium | hard",
+    kind: "keyword",
+  },
+  {
+    label: "params:",
+    insertText: "params:\n  ",
+    detail: "interactive parameters",
+    kind: "keyword",
+  },
+  {
+    label: "derived:",
+    insertText: "derived:\n  ",
+    detail: "computed pipe expressions",
+    kind: "keyword",
+  },
+  { label: "use:", insertText: "use:\n  ", detail: "import library schematics", kind: "keyword" },
+  { label: "legend:", insertText: "legend:\n  ", detail: "symbol = block_id map", kind: "keyword" },
+  {
+    label: "slice",
+    insertText: 'slice "" { plane: xy }:\n  | ',
+    cursorOffset: 7,
+    detail: "define 2D/stacked slice",
+    kind: "keyword",
+  },
+  {
+    label: "subcomponent",
+    insertText: 'subcomponent "" { stack: z }:\n  ',
+    cursorOffset: 14,
+    detail: "reusable local assembly",
+    kind: "keyword",
+  },
+  { label: "build:", insertText: "build:\n  ", detail: "root 3D composition", kind: "keyword" },
+  {
+    label: "notes:",
+    insertText: "notes:\n  1 = ",
+    detail: "block annotations & inventories",
+    kind: "keyword",
+  },
+];
+
+const BUILTIN_PIPE_FNS: CompletionItem[] = [
+  { label: "round", insertText: "round", detail: "round to nearest integer", kind: "function" },
+  { label: "floor", insertText: "floor", detail: "round down", kind: "function" },
+  { label: "ceil", insertText: "ceil", detail: "round up", kind: "function" },
+  { label: "abs", insertText: "abs", detail: "absolute value", kind: "function" },
+  {
+    label: "min",
+    insertText: "min()",
+    cursorOffset: 4,
+    detail: "minimum of args",
+    kind: "function",
+  },
+  {
+    label: "max",
+    insertText: "max()",
+    cursorOffset: 4,
+    detail: "maximum of args",
+    kind: "function",
+  },
+  {
+    label: "clamp",
+    insertText: "clamp(1, 320)",
+    cursorOffset: 6,
+    detail: "clamp(val, min, max)",
+    kind: "function",
+  },
+  { label: "mod", insertText: "mod()", cursorOffset: 4, detail: "modulo", kind: "function" },
+  {
+    label: "pow",
+    insertText: "pow()",
+    cursorOffset: 4,
+    detail: "exponentiation",
+    kind: "function",
+  },
+  { label: "sqrt", insertText: "sqrt", detail: "square root", kind: "function" },
+  {
+    label: "if",
+    insertText: "if(, , )",
+    cursorOffset: 3,
+    detail: "if(cond, then, else)",
+    kind: "function",
+  },
+  {
+    label: "stack",
+    insertText: 'stack("", 1)',
+    cursorOffset: 7,
+    detail: "inventory item stack",
+    kind: "function",
+  },
+  {
+    label: "pad",
+    insertText: "pad(5)",
+    cursorOffset: 4,
+    detail: "pad inventory to N slots",
+    kind: "function",
+  },
+];
+
+const INSERT_OPTION_KEYS: CompletionItem[] = [
+  {
+    label: "at",
+    insertText: "at: [0, 0, 0]",
+    cursorOffset: 5,
+    detail: "[x, y, z] position",
+    kind: "property",
+  },
+  {
+    label: "offset",
+    insertText: "offset: [0, 0, 0]",
+    cursorOffset: 9,
+    detail: "[dx, dy, dz] stack offset",
+    kind: "property",
+  },
+  { label: "rotate", insertText: "rotate: ", detail: "90cw | 90ccw | 180 | 270", kind: "property" },
+  { label: "flip", insertText: "flip: ", detail: "x | z | [x, z]", kind: "property" },
+  {
+    label: "repeat",
+    insertText: "repeat: ",
+    detail: "N | { x: N } | [{ count, step }]",
+    kind: "property",
+  },
+  {
+    label: "repeat-step",
+    insertText: "repeat-step: ",
+    detail: "custom repeat stride",
+    kind: "property",
+  },
+  {
+    label: "repeat-gap",
+    insertText: "repeat-gap: ",
+    detail: "empty blocks between repeats",
+    kind: "property",
+  },
+  {
+    label: "repeat-overlap",
+    insertText: "repeat-overlap: ",
+    detail: "error | replace | keep",
+    kind: "property",
+  },
+  { label: "overlap", insertText: "overlap: ", detail: "error | replace | keep", kind: "property" },
+  {
+    label: "overlap-mode",
+    insertText: "overlap-mode: ",
+    detail: "bounding-box | non-air",
+    kind: "property",
+  },
+  {
+    label: "params",
+    insertText: "params: {  }",
+    cursorOffset: 10,
+    detail: "override child params",
+    kind: "property",
+  },
+];
+
+const SLICE_OPTION_KEYS: CompletionItem[] = [
+  { label: "plane", insertText: "plane: ", detail: "xy | xz | zy", kind: "property" },
+  {
+    label: "at",
+    insertText: "at: [0, 0, 0]",
+    cursorOffset: 5,
+    detail: "[x, y, z] position",
+    kind: "property",
+  },
+  { label: "overlap", insertText: "overlap: ", detail: "error | replace | keep", kind: "property" },
+  {
+    label: "overlap-mode",
+    insertText: "overlap-mode: ",
+    detail: "bounding-box | non-air",
+    kind: "property",
+  },
+];
+
+const CONTAINER_OPTION_KEYS: CompletionItem[] = [
+  { label: "stack", insertText: "stack: ", detail: "x | -x | y | -y | z | -z", kind: "property" },
+  { label: "overlap", insertText: "overlap: ", detail: "error | replace | keep", kind: "property" },
+  {
+    label: "overlap-mode",
+    insertText: "overlap-mode: ",
+    detail: "bounding-box | non-air",
+    kind: "property",
+  },
+];
+
+const PARAM_OPTION_KEYS: CompletionItem[] = [
+  { label: "min", insertText: "min: ", detail: "minimum value", kind: "property" },
+  { label: "max", insertText: "max: ", detail: "maximum value", kind: "property" },
+  { label: "step", insertText: "step: ", detail: "UI increment step", kind: "property" },
+  {
+    label: "options",
+    insertText: "options: []",
+    cursorOffset: 10,
+    detail: "allowed enum values",
+    kind: "property",
+  },
+];
+
+const OPTION_VALUES: Record<string, CompletionItem[]> = {
+  plane: [
+    { label: "xy", insertText: "xy", detail: "side view (stacks +z)", kind: "value" },
+    { label: "xz", insertText: "xz", detail: "top view (stacks +y)", kind: "value" },
+    { label: "zy", insertText: "zy", detail: "depth side view (stacks +x)", kind: "value" },
+  ],
+  stack: [
+    { label: "x", insertText: "x", detail: "+X (east)", kind: "value" },
+    { label: "-x", insertText: "-x", detail: "-X (west)", kind: "value" },
+    { label: "y", insertText: "y", detail: "+Y (up)", kind: "value" },
+    { label: "-y", insertText: "-y", detail: "-Y (down)", kind: "value" },
+    { label: "z", insertText: "z", detail: "+Z (south)", kind: "value" },
+    { label: "-z", insertText: "-z", detail: "-Z (north)", kind: "value" },
+  ],
+  axis: [
+    { label: "x", insertText: "x", kind: "value" },
+    { label: "-x", insertText: "-x", kind: "value" },
+    { label: "y", insertText: "y", kind: "value" },
+    { label: "-y", insertText: "-y", kind: "value" },
+    { label: "z", insertText: "z", kind: "value" },
+    { label: "-z", insertText: "-z", kind: "value" },
+  ],
+  rotate: [
+    { label: "90cw", insertText: "90cw", detail: "90° clockwise", kind: "value" },
+    { label: "90ccw", insertText: "90ccw", detail: "90° counter-clockwise", kind: "value" },
+    { label: "180", insertText: "180", detail: "180° turn", kind: "value" },
+    { label: "270", insertText: "270", detail: "270° clockwise", kind: "value" },
+    { label: "0", insertText: "0", detail: "no rotation", kind: "value" },
+  ],
+  flip: [
+    { label: "x", insertText: "x", detail: "mirror east/west", kind: "value" },
+    { label: "z", insertText: "z", detail: "mirror north/south", kind: "value" },
+    { label: "[x, z]", insertText: "[x, z]", detail: "mirror both axes", kind: "value" },
+  ],
+  overlap: [
+    { label: "error", insertText: "error", detail: "fail on collision (default)", kind: "value" },
+    { label: "replace", insertText: "replace", detail: "overwrite existing blocks", kind: "value" },
+    { label: "keep", insertText: "keep", detail: "keep existing blocks", kind: "value" },
+  ],
+  "repeat-overlap": [
+    { label: "error", insertText: "error", detail: "fail on self-overlap", kind: "value" },
+    { label: "replace", insertText: "replace", detail: "later copy overwrites", kind: "value" },
+    { label: "keep", insertText: "keep", detail: "earlier copy wins", kind: "value" },
+  ],
+  "overlap-mode": [
+    {
+      label: "bounding-box",
+      insertText: "bounding-box",
+      detail: "check full AABB (default)",
+      kind: "value",
+    },
+    {
+      label: "non-air",
+      insertText: "non-air",
+      detail: "only check solid/placed blocks",
+      kind: "value",
+    },
+  ],
+};
+
+type SectionKind =
+  | "top"
+  | "params"
+  | "derived"
+  | "use"
+  | "legend"
+  | "slice"
+  | "subcomponent"
+  | "build"
+  | "notes";
+
+function detectSectionAt(
+  source: string,
+  offset: number,
+): { section: SectionKind; lineStart: number } {
+  const lineStart = source.lastIndexOf("\n", Math.max(0, offset - 1)) + 1;
+  let section: SectionKind = "top";
+  let nestedSliceIndent = -1;
+
+  let pos = 0;
+  while (pos < lineStart) {
+    const nl = source.indexOf("\n", pos);
+    const end = nl === -1 ? source.length : nl;
+    const raw = source.slice(pos, end).replace(/\r$/, "");
+    const indent = raw.length - raw.trimStart().length;
+    const trimmed = raw.trim();
+
+    if (trimmed && !trimmed.startsWith("#")) {
+      if (nestedSliceIndent >= 0 && indent <= nestedSliceIndent) {
+        nestedSliceIndent = -1;
+      }
+      if (indent === 0) {
+        const m = trimmed.match(/^([a-z][a-z0-9-]*)/i);
+        const kw = m?.[1]?.toLowerCase() ?? "";
+        if (kw === "params" && trimmed.endsWith(":")) section = "params";
+        else if (kw === "derived" && trimmed.endsWith(":")) section = "derived";
+        else if (kw === "use" && trimmed.endsWith(":")) section = "use";
+        else if (kw === "legend" && trimmed.endsWith(":")) section = "legend";
+        else if (kw === "notes" && trimmed.endsWith(":")) section = "notes";
+        else if (kw === "slice") section = "slice";
+        else if (kw === "subcomponent") section = "subcomponent";
+        else if (kw === "build") section = "build";
+        else if (kw === "tier" || kw === "variant" || kw === "tags" || kw === "complexity") {
+          section = "top";
+        }
+      } else if (
+        (section === "build" || section === "subcomponent") &&
+        /^slice(?:\s|\{|:)/i.test(trimmed) &&
+        trimmed.endsWith(":")
+      ) {
+        nestedSliceIndent = indent;
+      }
+    }
+    pos = nl === -1 ? source.length : nl + 1;
+  }
+
+  // Check if current line itself drops out of a nested inline slice
+  const curRaw = source.slice(lineStart, offset);
+  const curIndent = curRaw.length - curRaw.trimStart().length;
+  if (nestedSliceIndent >= 0 && curIndent > nestedSliceIndent) {
+    return { section: "slice", lineStart };
+  }
+  return { section, lineStart };
+}
+
+function rankAndFilter(items: CompletionItem[], prefix: string, limit = 30): CompletionItem[] {
+  const q = prefix.toLowerCase();
+  if (!q) return items.slice(0, limit);
+  const starts: CompletionItem[] = [];
+  const contains: CompletionItem[] = [];
+  for (const item of items) {
+    const hay = item.label.toLowerCase();
+    const detail = (item.detail ?? "").toLowerCase();
+    if (hay.startsWith(q)) starts.push(item);
+    else if (hay.includes(q) || detail.includes(q)) contains.push(item);
+  }
+  return [...starts, ...contains].slice(0, limit);
+}
+
+function stateSuggestionsForBlock(blockId: string): CompletionItem[] {
+  const kind = kindOf(blockId);
+  const out: CompletionItem[] = [];
+  const dirNames: Record<string, string> = {
+    n: "north",
+    e: "east",
+    s: "south",
+    w: "west",
+    u: "up",
+    d: "down",
+  };
+  if (kind?.dirs) {
+    for (const d of kind.dirs) {
+      out.push({ label: d, insertText: d, detail: `facing ${dirNames[d]}`, kind: "state" });
+    }
+  }
+  if (blockId === "repeater") {
+    for (const d of ["e", "w", "n", "s"]) {
+      for (const t of ["1", "2", "3", "4"]) {
+        out.push({
+          label: `${d}${t}`,
+          insertText: `${d}${t}`,
+          detail: `${dirNames[d]}, ${t} tick`,
+          kind: "state",
+        });
+      }
+    }
+  } else if (blockId === "comparator") {
+    for (const d of ["e", "w", "n", "s"]) {
+      out.push({
+        label: `${d}-`,
+        insertText: `${d}-`,
+        detail: `${dirNames[d]}, subtract`,
+        kind: "state",
+      });
+      out.push({
+        label: `${d}=`,
+        insertText: `${d}=`,
+        detail: `${dirNames[d]}, compare`,
+        kind: "state",
+      });
+    }
+  } else if (blockId === "redstone_torch") {
+    out.push({ label: "u-", insertText: "u-", detail: "standing, unlit", kind: "state" });
+    for (const d of ["e", "w", "n", "s"]) {
+      out.push({
+        label: `${d}-`,
+        insertText: `${d}-`,
+        detail: `wall ${dirNames[d]}, unlit`,
+        kind: "state",
+      });
+    }
+  } else if (blockId === "redstone_wire") {
+    out.push({ label: "*", insertText: "*", detail: "powered (15)", kind: "state" });
+    out.push({ label: "*1", insertText: "*1", detail: "power level 1", kind: "state" });
+  } else if (
+    blockId === "piston" ||
+    blockId === "sticky_piston" ||
+    blockId === "dropper" ||
+    blockId === "dispenser" ||
+    blockId === "crafter" ||
+    blockId === "lever" ||
+    blockId.endsWith("_button")
+  ) {
+    out.push({ label: "*", insertText: "*", detail: "powered / triggered", kind: "state" });
+  } else if (blockId.endsWith("_trapdoor")) {
+    out.push({ label: "e*", insertText: "e*", detail: "east, open", kind: "state" });
+    out.push({ label: "eu*", insertText: "eu*", detail: "east, top half, open", kind: "state" });
+    out.push({ label: "*", insertText: "*", detail: "open", kind: "state" });
+  } else if (blockId.endsWith("_slab")) {
+    out.push({ label: "u", insertText: "u", detail: "top slab", kind: "state" });
+    out.push({ label: "d", insertText: "d", detail: "bottom slab", kind: "state" });
+    out.push({ label: "ud", insertText: "ud", detail: "double slab", kind: "state" });
+  }
+  return out;
+}
+
+/**
+ * Computes context-aware completions at `offset` in `source`.
+ * Returns `null` when no popup should be shown automatically.
+ */
+export function getCompletions(
+  source: string,
+  offset: number,
+  ctx: CompletionContext,
+): CompletionResult | null {
+  const { section, lineStart } = detectSectionAt(source, offset);
+  const lineBefore = source.slice(lineStart, offset);
+  const indent = lineBefore.length - lineBefore.trimStart().length;
+  const trimmedBefore = lineBefore.trimStart();
+  const explicit = Boolean(ctx.explicit);
+
+  // Never auto-pop inside comments
+  if (trimmedBefore.startsWith("#")) return null;
+
+  // 1. Header value completion (`tier: ...`, `complexity: ...`)
+  if (indent === 0) {
+    const tierMatch = lineBefore.match(/^tier:\s*([a-z-]*)$/i);
+    if (tierMatch) {
+      const q = tierMatch[1]!;
+      const items = rankAndFilter(
+        [
+          {
+            label: "component",
+            insertText: "component",
+            detail: "small building block",
+            kind: "value",
+          },
+          {
+            label: "module",
+            insertText: "module",
+            detail: "functional sub-assembly",
+            kind: "value",
+          },
+          { label: "build", insertText: "build", detail: "complete contraption", kind: "value" },
+        ],
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+    const compMatch = lineBefore.match(/^complexity:\s*([a-z-]*)$/i);
+    if (compMatch) {
+      const q = compMatch[1]!;
+      const items = rankAndFilter(
+        [
+          { label: "easy", insertText: "easy", kind: "value" },
+          { label: "medium", insertText: "medium", kind: "value" },
+          { label: "hard", insertText: "hard", kind: "value" },
+        ],
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+  }
+
+  // 2. Inside `{ ... }` option bag (works on top-level slice/subcomponent/build, params, and inserts)
+  const lastOpenBrace = lineBefore.lastIndexOf("{");
+  const lastCloseBrace = lineBefore.lastIndexOf("}");
+  if (lastOpenBrace > lastCloseBrace && !(section === "slice" && trimmedBefore.startsWith("|"))) {
+    const insideBrace = lineBefore.slice(lastOpenBrace + 1);
+
+    // Check if inside `params: { ... }` on an insert line
+    const nestedParamsMatch = lineBefore.match(
+      /insert\s+(?:"([^"]+)"|([a-z_][a-z0-9_-]*)).*params:\s*\{\s*(?:[^}]*,\s*)?([a-z0-9_-]*)$/i,
+    );
+    if (nestedParamsMatch && ctx.resolveLibraryParams) {
+      const rawTarget = nestedParamsMatch[1] ?? nestedParamsMatch[2] ?? "";
+      const resolvedPath = ctx.doc?.uses.find((u) => u.alias === rawTarget)?.path ?? rawTarget;
+      const paramNames = ctx.resolveLibraryParams(resolvedPath);
+      const q = nestedParamsMatch[3]!;
+      const items = rankAndFilter(
+        paramNames.map((p) => ({
+          label: p,
+          insertText: `${p}: `,
+          detail: "component param",
+          kind: "property" as const,
+        })),
+        q,
+      );
+      if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
+    }
+
+    // Option value position: `key: <val>`
+    const valMatch = insideBrace.match(/(?:^|[,{])\s*([a-z-]+)\s*:\s*([a-z0-9_-]*)$/i);
+    if (valMatch) {
+      const key = valMatch[1]!.toLowerCase();
+      const q = valMatch[2]!;
+      const enumOpts = OPTION_VALUES[key];
+      if (enumOpts) {
+        const items = rankAndFilter(enumOpts, q);
+        if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
+      }
+    }
+
+    // Option key position: `{ <key>` or `, <key>`
+    const keyMatch = insideBrace.match(/(?:^|,)\s*([a-z-]*)$/i);
+    if (keyMatch && (explicit || keyMatch[1]!.length >= 1)) {
+      const q = keyMatch[1]!;
+      const pool =
+        section === "params"
+          ? PARAM_OPTION_KEYS
+          : /^\s*slice\b/i.test(lineBefore)
+            ? SLICE_OPTION_KEYS
+            : /^\s*(?:subcomponent|build)\b/i.test(lineBefore)
+              ? CONTAINER_OPTION_KEYS
+              : INSERT_OPTION_KEYS;
+      const items = rankAndFilter(pool, q);
+      if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
+    }
+  }
+
+  // 3. Top-level section keywords (indent === 0)
+  if (indent === 0) {
+    const wordMatch = lineBefore.match(/^([a-z][a-z0-9-]*)$/i);
+    if (wordMatch || (explicit && lineBefore === "")) {
+      const q = wordMatch?.[1] ?? "";
+      const items = rankAndFilter(TOP_LEVEL_ITEMS, q);
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+    return null;
+  }
+
+  // 4. Inside `legend:` -> Minecraft block IDs after `=`
+  if (section === "legend") {
+    const m = lineBefore.match(/^\s*[^=\s]+\s*=\s*([a-z0-9_]*)$/i);
+    if (m && (explicit || m[1]!.length >= 1)) {
+      const q = m[1]!;
+      const items = rankAndFilter(
+        ctx.blockIds().map((id) => ({
+          label: id,
+          insertText: id,
+          detail: "block",
+          kind: "block" as const,
+        })),
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+    return null;
+  }
+
+  // 5. Inside `use:` -> library schematic paths inside `"..."`
+  if (section === "use") {
+    const m = lineBefore.match(/^\s*[a-z_][a-z0-9_-]*\s*=\s*"([^"]*)$/i);
+    if (m) {
+      const q = m[1]!;
+      const hasClosingQuote = source[offset] === '"';
+      const items = rankAndFilter(
+        ctx.libraryEntries().map((e) => ({
+          label: e.path,
+          insertText: hasClosingQuote ? e.path : `${e.path}"`,
+          detail: e.variant ? `${e.name} (${e.variant})` : e.name,
+          kind: "component" as const,
+        })),
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+    return null;
+  }
+
+  // 6. Inside `slice` pipe rows: legend symbols, `:dir`/settings, and `[blockstate=val]`
+  if (section === "slice" && trimmedBefore.startsWith("|")) {
+    const lastPipe = lineBefore.lastIndexOf("|");
+    const cellBefore = lineBefore.slice(lastPipe + 1);
+    const legendMap = new Map((ctx.doc?.legend ?? []).map((l) => [l.symbol, l.blockId]));
+
+    // 6a-frame. Item IDs inside an item frame `If:e=item` or `Cm:w+If:e=item`
+    const frameItemMatch = cellBefore.match(/(?:^|\s|\+)([A-Za-z0-9_]+):[neswud]?=([a-z0-9_]*)$/i);
+    if (frameItemMatch) {
+      const sym = frameItemMatch[1]!;
+      const q = frameItemMatch[2]!;
+      const blockId = legendMap.get(sym) ?? sym;
+      if (FRAMES.has(blockId)) {
+        const items = rankAndFilter(
+          ctx.itemIds().map((id) => ({
+            label: id,
+            insertText: id,
+            detail: "frame item",
+            kind: "item" as const,
+          })),
+          q,
+        );
+        return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+      }
+    }
+
+    // 6a. Raw blockstate `[prop=val]` inside a cell
+    const propValMatch = cellBefore.match(
+      /([A-Za-z0-9_]+)(?::[^[\s]*)?\[(?:[^\]=]*,\s*)?([a-z0-9_]+)=([a-z0-9_]*)$/i,
+    );
+    if (propValMatch) {
+      const sym = propValMatch[1]!;
+      const propName = propValMatch[2]!.toLowerCase();
+      const q = propValMatch[3]!;
+      const blockId = legendMap.get(sym) ?? sym;
+      const vals = ctx.blockProps(blockId).get(propName) ?? [];
+      const items = rankAndFilter(
+        vals.map((v) => ({
+          label: v,
+          insertText: v,
+          detail: `${propName} value`,
+          kind: "value" as const,
+        })),
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+
+    const propKeyMatch = cellBefore.match(
+      /([A-Za-z0-9_]+)(?::[^[\s]*)?\[(?:[^\]]*,\s*)?([a-z0-9_]*)$/i,
+    );
+    if (propKeyMatch) {
+      const sym = propKeyMatch[1]!;
+      const q = propKeyMatch[2]!;
+      const blockId = legendMap.get(sym) ?? sym;
+      const props = ctx.blockProps(blockId);
+      const items = rankAndFilter(
+        [...props.entries()].map(([k, vals]) => ({
+          label: k,
+          insertText: `${k}=`,
+          detail: vals.slice(0, 4).join(" | "),
+          kind: "property" as const,
+        })),
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+
+    // 6b. Direction/setting after `Sym:`
+    const stateMatch = cellBefore.match(/(?:^|\s|\+)([A-Za-z0-9_]+):([a-z0-9*^-]*)$/i);
+    if (stateMatch) {
+      const sym = stateMatch[1]!;
+      const q = stateMatch[2]!;
+      const blockId = legendMap.get(sym);
+      if (blockId) {
+        const items = rankAndFilter(stateSuggestionsForBlock(blockId), q);
+        if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
+      }
+      return null;
+    }
+
+    // 6c. Legend symbol at start of cell (or after `+` rider)
+    const symMatch = cellBefore.match(/(?:^\s*|\+)([A-Za-z0-9_]*)$/);
+    if (symMatch && (explicit || symMatch[1]!.length >= 1)) {
+      const q = symMatch[1]!;
+      const items: CompletionItem[] = (ctx.doc?.legend ?? []).map((l) => ({
+        label: l.symbol,
+        insertText: l.symbol,
+        detail: l.blockId,
+        kind: "symbol",
+      }));
+      if (!cellBefore.includes("+")) {
+        items.push({ label: ".", insertText: ".", detail: "air", kind: "value" });
+      }
+      const ranked = rankAndFilter(items, q);
+      return ranked.length
+        ? { replaceStart: offset - q.length, replaceEnd: offset, items: ranked }
+        : null;
+    }
+    return null;
+  }
+
+  // 7. Inside `build:` / `subcomponent:`
+  if (section === "build" || section === "subcomponent") {
+    // 7a. Inside quoted insert target: `insert "<caret>"`
+    const quotedInsert = lineBefore.match(/^\s*insert\s+"([^"]*)$/i);
+    if (quotedInsert) {
+      const q = quotedInsert[1]!;
+      const hasClosingQuote = source[offset] === '"';
+      const quote = hasClosingQuote ? "" : '"';
+      const candidates: CompletionItem[] = [];
+      for (const s of ctx.doc?.slices ?? []) {
+        if (s.name) {
+          candidates.push({
+            label: s.name,
+            insertText: `${s.name}${quote}`,
+            detail: "local slice",
+            kind: "component",
+          });
+        }
+      }
+      for (const sub of ctx.doc?.subcomponents ?? []) {
+        candidates.push({
+          label: sub.name,
+          insertText: `${sub.name}${quote}`,
+          detail: "local subcomponent",
+          kind: "component",
+        });
+      }
+      for (const entry of ctx.libraryEntries()) {
+        candidates.push({
+          label: entry.path,
+          insertText: `${entry.path}${quote}`,
+          detail: entry.variant ? `${entry.name} (${entry.variant})` : entry.name,
+          kind: "component",
+        });
+      }
+      for (const bid of ctx.blockIds()) {
+        candidates.push({
+          label: bid,
+          insertText: `${bid}${quote}`,
+          detail: "1×1×1 block",
+          kind: "block",
+        });
+      }
+      const items = rankAndFilter(candidates, q);
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+
+    // 7b. Right after `insert ` (unquoted alias or quick quoted target)
+    const bareInsert = lineBefore.match(/^\s*insert\s+([a-z0-9_-]*)$/i);
+    if (bareInsert && (explicit || bareInsert[1]!.length >= 1)) {
+      const q = bareInsert[1]!;
+      const candidates: CompletionItem[] = [];
+      for (const u of ctx.doc?.uses ?? []) {
+        candidates.push({
+          label: u.alias,
+          insertText: u.alias,
+          detail: `use ${u.path}`,
+          kind: "variable",
+        });
+      }
+      for (const s of ctx.doc?.slices ?? []) {
+        if (s.name) {
+          candidates.push({
+            label: `"${s.name}"`,
+            insertText: `"${s.name}"`,
+            detail: "local slice",
+            kind: "component",
+          });
+        }
+      }
+      for (const sub of ctx.doc?.subcomponents ?? []) {
+        candidates.push({
+          label: `"${sub.name}"`,
+          insertText: `"${sub.name}"`,
+          detail: "local subcomponent",
+          kind: "component",
+        });
+      }
+      const items = rankAndFilter(candidates, q);
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+
+    // 7c. Start of statement inside `build:` / `subcomponent:`
+    const stmtMatch = lineBefore.match(/^\s*([a-z]*)$/i);
+    if (stmtMatch && (explicit || stmtMatch[1]!.length >= 1)) {
+      const q = stmtMatch[1]!;
+      const items = rankAndFilter(
+        [
+          {
+            label: "insert",
+            insertText: 'insert "" { at: [0, 0, 0] }',
+            cursorOffset: 8,
+            detail: "place slice/component/block",
+            kind: "keyword",
+          },
+          {
+            label: "slice",
+            insertText: "slice { plane: xy }:\n    | ",
+            detail: "inline anonymous slice",
+            kind: "keyword",
+          },
+        ],
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+  }
+
+  // 8. Expressions in `derived:`, `params:`, and `notes:` inventory blocks
+  if (section === "derived" || section === "params" || section === "notes") {
+    // Item IDs inside `stack("...")` or `inventory: ["..."]`
+    const itemStrMatch = lineBefore.match(/(?:stack\(|inventory:\s*\[[^\]]*)"([a-z0-9_]*)$/i);
+    if (itemStrMatch) {
+      const q = itemStrMatch[1]!;
+      const hasClosingQuote = source[offset] === '"';
+      const items = rankAndFilter(
+        ctx.itemIds().map((id) => ({
+          label: id,
+          insertText: hasClosingQuote ? id : `${id}"`,
+          detail: "item",
+          kind: "item" as const,
+        })),
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+
+    // Pipe functions right after `>> `
+    const pipeMatch = lineBefore.match(/>>\s+([a-z0-9_-]*)$/i);
+    if (pipeMatch) {
+      const q = pipeMatch[1]!;
+      const items = rankAndFilter(BUILTIN_PIPE_FNS, q);
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+
+    // General expression identifiers (vars + built-in functions)
+    const exprWord = lineBefore.match(/(?:=|[\s([,+*/%-])([a-z_][a-z0-9_-]*)$/i);
+    if (exprWord && (explicit || exprWord[1]!.length >= 1)) {
+      const q = exprWord[1]!;
+      const vars: CompletionItem[] = [];
+      for (const p of ctx.doc?.params ?? []) {
+        vars.push({ label: p.name, insertText: p.name, detail: "param", kind: "variable" });
+      }
+      for (const d of ctx.doc?.derived ?? []) {
+        vars.push({ label: d.name, insertText: d.name, detail: "derived", kind: "variable" });
+      }
+      for (const builtin of ["size-x", "size-y", "size-z", "repeat-index"]) {
+        vars.push({ label: builtin, insertText: builtin, detail: "built-in", kind: "variable" });
+      }
+      const items = rankAndFilter([...vars, ...BUILTIN_PIPE_FNS], q);
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Computes grouped blockstate + symbol completions when the caret is inside a `slice` pipe cell.
+ * Returns `null` when outside a slice cell or when no symbols/properties apply.
+ */
+export function getSliceCellAutocomplete(
+  source: string,
+  offset: number,
+  ctx: CompletionContext,
+): SliceCellCompletion | null {
+  if (!ctx.blockSchema) return null;
+  const { section, lineStart } = detectSectionAt(source, offset);
+  if (section !== "slice") return null;
+
+  const lineEndIdx = source.indexOf("\n", lineStart);
+  const lineEnd = lineEndIdx === -1 ? source.length : lineEndIdx;
+  const line = source.slice(lineStart, lineEnd).replace(/\r$/, "");
+  if (!line.trimStart().startsWith("|")) return null;
+
+  const relOff = offset - lineStart;
+  const prevPipe = line.lastIndexOf("|", Math.max(0, relOff - 1));
+  if (prevPipe === -1) return null;
+  const nextPipeRel = line.indexOf("|", relOff);
+  const cellStart = lineStart + prevPipe + 1;
+  const cellEnd = nextPipeRel === -1 ? lineStart + line.length : lineStart + nextPipeRel;
+  const cellText = source.slice(cellStart, cellEnd);
+
+  // Locate the first token inside the pipe cell (the block spec, before any trailing note numbers).
+  let tokRelStart = 0;
+  while (
+    tokRelStart < cellText.length &&
+    (cellText[tokRelStart] === " " || cellText[tokRelStart] === "\t")
+  ) {
+    tokRelStart++;
+  }
+  let tokRelEnd = tokRelStart;
+  let brace = 0;
+  let bracket = 0;
+  while (tokRelEnd < cellText.length) {
+    const ch = cellText[tokRelEnd]!;
+    if (ch === "{") brace++;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (ch === "[") bracket++;
+    else if (ch === "]") bracket = Math.max(0, bracket - 1);
+    else if ((ch === " " || ch === "\t") && brace === 0 && bracket === 0) break;
+    tokRelEnd++;
+  }
+
+  const tokenStart = cellStart + tokRelStart;
+  const tokenEnd = cellStart + tokRelEnd;
+
+  // Empty cell: only show symbols on explicit Ctrl+Space
+  if (tokRelStart === tokRelEnd) {
+    if (!ctx.explicit) return null;
+    const symbols = (ctx.doc?.legend ?? []).map((l) => ({
+      symbol: l.symbol,
+      blockId: l.blockId,
+      isExact: false,
+    }));
+    if (symbols.length === 0) return null;
+    return {
+      active: {
+        tokenStart: offset,
+        tokenEnd: offset,
+        rawToken: "",
+        isRider: false,
+        symbols,
+      },
+    };
+  }
+
+  // Caret is past the block token (e.g. after a space for a note number): don't interfere
+  if (offset < tokenStart || offset > tokenEnd) return null;
+
+  const rawToken = source.slice(tokenStart, tokenEnd);
+  if (rawToken === ".") return null;
+
+  const legendEntries = ctx.doc?.legend ?? [];
+  const legendMap = new Map(legendEntries.map((l) => [l.symbol, l.blockId]));
+
+  // Handle `+rider` syntax (`Cm:w+If:e`, `Pr:e+Mc:e`): only surface rider when `+` is already present.
+  const plusIdx = rawToken.indexOf("+");
+  const baseSym = (plusIdx === -1 ? rawToken : rawToken.slice(0, plusIdx))
+    .split("[")[0]!
+    .split(":")[0]!;
+  const baseBlockId = legendMap.get(baseSym);
+
+  const isValidRider = (blockId: string) =>
+    FRAMES.has(blockId) || (Boolean(baseBlockId && RAILS.has(baseBlockId)) && CARTS.has(blockId));
+
+  const buildSegment = (
+    segStart: number,
+    segEnd: number,
+    isRider: boolean,
+  ): SliceSegmentCompletion | null => {
+    const segToken = source.slice(segStart, segEnd);
+    const hasMeta = segToken.includes(":") || segToken.includes("[");
+    const sym = segToken.split("[")[0]!.split(":")[0]!;
+    const exactBlockId = legendMap.get(sym);
+
+    const candidateEntries = isRider
+      ? legendEntries.filter((l) => isValidRider(l.blockId))
+      : legendEntries;
+
+    let symbols: Array<{ symbol: string; blockId: string; isExact: boolean }> = [];
+    if (!hasMeta) {
+      const q = sym.toLowerCase();
+      const starts = candidateEntries.filter((l) => l.symbol.toLowerCase().startsWith(q));
+      const contains = candidateEntries.filter(
+        (l) => !l.symbol.toLowerCase().startsWith(q) && l.symbol.toLowerCase().includes(q),
+      );
+      const matched = [...starts, ...contains].slice(0, 12);
+      if (!(exactBlockId && matched.length === 1 && matched[0]!.symbol === sym)) {
+        symbols = matched.map((l) => ({
+          symbol: l.symbol,
+          blockId: l.blockId,
+          isExact: l.symbol === sym,
+        }));
+      }
+    }
+
+    let block: SliceSegmentCompletion["block"];
+    if (exactBlockId && (!isRider || isValidRider(exactBlockId))) {
+      const schema = ctx.blockSchema!(exactBlockId);
+      const groups = getBlockPropertyGroups(exactBlockId, schema);
+      if (groups.primary.length > 0 || groups.more.length > 0) {
+        block = {
+          symbol: sym,
+          blockId: exactBlockId,
+          schema,
+          groups,
+          activeValues: readCellProperties(exactBlockId, segToken, schema),
+          autoExpandMore: segToken.includes("["),
+        };
+      }
+    }
+
+    if (symbols.length === 0 && !block) return null;
+    return { tokenStart: segStart, tokenEnd: segEnd, rawToken: segToken, isRider, symbols, block };
+  };
+
+  const inRider = plusIdx !== -1 && offset > tokenStart + plusIdx;
+  const activeStart = inRider ? tokenStart + plusIdx + 1 : tokenStart;
+  const activeEnd = !inRider && plusIdx !== -1 ? tokenStart + plusIdx : tokenEnd;
+  const activeToken = source.slice(activeStart, activeEnd);
+  const activeSym = activeToken.split("[")[0]!.split(":")[0]!;
+  const activeBlockId = legendMap.get(activeSym);
+
+  // When typing an item ID after `=` on an item frame (e.g. `If:e=dia` or `Cm:w+If:e=dia`),
+  // let the flat item-ID completer handle it.
+  if (activeBlockId && FRAMES.has(activeBlockId)) {
+    const eqRel = activeToken.indexOf("=");
+    if (eqRel !== -1 && offset > activeStart + eqRel) {
+      return null;
+    }
+  }
+
+  const active = buildSegment(activeStart, activeEnd, inRider);
+  const companion =
+    plusIdx !== -1
+      ? inRider
+        ? buildSegment(tokenStart, tokenStart + plusIdx, false)
+        : buildSegment(tokenStart + plusIdx + 1, tokenEnd, true)
+      : null;
+
+  if (!active) {
+    // Even if base block has no properties (e.g. `S+If:e`), still allow accessing the rider via Tab.
+    if (companion) {
+      return {
+        active: {
+          tokenStart: activeStart,
+          tokenEnd: activeEnd,
+          rawToken: activeToken,
+          isRider: inRider,
+          symbols: [],
+        },
+        companion,
+      };
+    }
+    return null;
+  }
+
+  return companion ? { active, companion } : { active };
+}

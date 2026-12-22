@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vite-plus/test";
+import { EvalError, evalExpr, parseExpr, type Value } from "./expr";
+
+function evaluate(input: string, vars: Record<string, Value> = {}): Value {
+  const parsed = parseExpr(input);
+  if (parsed.error || !parsed.node) {
+    throw new Error(parsed.error?.message ?? "Failed to parse");
+  }
+  return evalExpr(parsed.node, { vars });
+}
+
+describe("v2 expression parser & evaluator", () => {
+  it("evaluates arithmetic with operator precedence and parentheses", () => {
+    expect(evaluate("5 + (3 * 4) % 5")).toBe(7);
+    expect(evaluate("(2 + 3) * 4")).toBe(20);
+    expect(evaluate("10 - 3 - 2")).toBe(5);
+    expect(evaluate("size-x + 5", { "size-x": 4 })).toBe(9);
+    expect(evaluate("size-x - 1", { "size-x": 4 })).toBe(3);
+  });
+
+  it("supports unary negation without colliding with kebab-case identifiers", () => {
+    expect(evaluate("-3")).toBe(-3);
+    expect(evaluate("-width", { width: 10 })).toBe(-10);
+    expect(evaluate("-size-x", { "size-x": 4 })).toBe(-4);
+    expect(evaluate("-(size-x + 1)", { "size-x": 4 })).toBe(-5);
+    expect(evaluate("[-width, 0, -3]", { width: 5 })).toEqual([-5, 0, -3]);
+  });
+
+  it("rejects missing whitespace around binary operators and '5 -3'", () => {
+    expect(parseExpr("5 -3").error?.message).toMatch(/spaces around "-"/);
+    expect(parseExpr("5+3").error?.message).toMatch(/whitespace on both sides/);
+    expect(parseExpr("5 *3").error?.message).toMatch(/whitespace on both sides/);
+    expect(parseExpr("(a + b)-1").error?.message).toMatch(/spaces around "-"/);
+    expect(parseExpr("a>>b").error?.message).toMatch(/whitespace on both sides/);
+  });
+
+  it("gives a helpful hint when subtraction spaces are omitted on a variable", () => {
+    expect(() => evaluate("width-1", { width: 10 })).toThrow(EvalError);
+    expect(() => evaluate("width-1", { width: 10 })).toThrow(/did you mean "width - 1"/);
+  });
+
+  it("evaluates >> pipe chains with implicit first-arg and _ placeholder", () => {
+    expect(evaluate("delay-ticks / 8 >> round >> clamp(1, 320)", { "delay-ticks": 64 })).toBe(8);
+    expect(evaluate("delay-ticks / 8 >> round >> clamp(1, 320)", { "delay-ticks": 3000 })).toBe(
+      320,
+    );
+    expect(evaluate("delay-ticks / 8 >> round >> clamp(1, 320)", { "delay-ticks": 0 })).toBe(1);
+    expect(evaluate("10 >> _ + 1 >> _ * 2")).toBe(22);
+    expect(evaluate("delay / 4 >> floor > 2", { delay: 12 })).toBe(true);
+    expect(evaluate("delay / 4 >> floor > 2", { delay: 8 })).toBe(false);
+  });
+
+  it("supports stack() and pad() inventory helpers via pipes", () => {
+    const slots = evaluate('delay-ticks / 8 >> round >> clamp(1, 320) >> stack("cobblestone", _)', {
+      "delay-ticks": 1040, // 130 items -> 64, 64, 2
+    });
+    expect(slots).toEqual([
+      { __slot: true, id: "cobblestone", count: 64 },
+      { __slot: true, id: "cobblestone", count: 64 },
+      { __slot: true, id: "cobblestone", count: 2 },
+    ]);
+
+    const padded = evaluate('stack("cobblestone", 70) >> pad(5)', {});
+    expect(padded).toEqual([
+      { __slot: true, id: "cobblestone", count: 64 },
+      { __slot: true, id: "cobblestone", count: 6 },
+      "",
+      "",
+      "",
+    ]);
+  });
+
+  it("parses angle literals (cw/ccw) and objects with signed axis keys", () => {
+    expect(evaluate("90cw")).toBe(90);
+    expect(evaluate("90ccw")).toBe(270);
+    expect(evaluate("270ccw")).toBe(90);
+    expect(evaluate("180ccw")).toBe(180);
+    expect(evaluate("{ x: 3, -z: width }", { width: 5 })).toEqual({ x: 3, "-z": 5 });
+  });
+
+  it("supports boolean logic and short-circuiting", () => {
+    expect(evaluate("a > 0 && 10 / a == 5", { a: 2 })).toBe(true);
+    expect(evaluate("a > 0 && 10 / a == 5", { a: 0 })).toBe(false);
+    expect(evaluate("a == 0 || 10 / a == 5", { a: 0 })).toBe(true);
+    expect(evaluate("!flag", { flag: false })).toBe(true);
+  });
+});

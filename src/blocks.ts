@@ -1,8 +1,9 @@
-// Turns the 2D grid into 3D blocks with Minecraft block states.
+// Turns 3D composed cells into Minecraft block states ready for deepslate rendering.
 import { doubleChestId } from "./chests";
 import { CARTS, RAILS } from "./carts";
 import type { Frame } from "./frames";
-import type { Cell, Dir, Schematic } from "./parser";
+import type { Cell, Dir } from "./parser";
+import type { CellProvenance, PlacedCell } from "./v2/compose";
 
 export type Vec = [number, number, number];
 
@@ -11,6 +12,12 @@ export interface PlacedBlock {
   id: string;
   properties: Record<string, string>;
   cell: Cell;
+  /** True on the representative copy of a slice/repeat group (controls note badge placement). */
+  primarySlice: boolean;
+  /** Originating top-level composition instance ID (for 3D selection & sync). */
+  instanceId?: string;
+  /** Source AST provenance in the root document (for editor caret -> 3D highlighting). */
+  provenance?: CellProvenance;
 }
 
 const NAMES: Record<Dir, string> = {
@@ -27,6 +34,11 @@ const STEP: Record<"n" | "e" | "s" | "w", Vec> = {
   e: [1, 0, 0],
   s: [0, 0, 1],
   w: [-1, 0, 0],
+};
+const STEP3D: Record<Dir, Vec> = {
+  ...STEP,
+  u: [0, 1, 0],
+  d: [0, -1, 0],
 };
 const NOT_SOLID = new Set([
   "hopper",
@@ -45,44 +57,41 @@ const NOT_SOLID = new Set([
   "oak_leaves",
   "cauldron",
   "lava_cauldron",
+  "piston_head",
   ...RAILS,
   ...CARTS,
 ]);
 
-export function layout(model: Schematic): { size: Vec; blocks: PlacedBlock[] } {
-  const height = Math.max(1, model.rows.length);
-  const width = Math.max(1, ...model.rows.map((row) => row.length));
-  // A ground block adds a layer under a top view, which lifts the schematic by one.
-  const ground = model.view === "top" ? model.ground : "";
-  const size: Vec = model.view === "side" ? [width, height, 1] : [width, ground ? 2 : 1, height];
-
+export function resolveBlocks(
+  placed: PlacedCell[],
+  size: Vec,
+  flatDust = false,
+): { size: Vec; blocks: PlacedBlock[] } {
   const cells = new Map<string, Cell>();
-  const placed: Array<{ pos: Vec; cell: Cell }> = [];
-  model.rows.forEach((row, r) =>
-    row.forEach((cell, c) => {
-      if (!cell) return;
-      const pos: Vec = model.view === "side" ? [c, height - 1 - r, 0] : [c, 0, r];
-      cells.set(pos.join(), cell);
-      placed.push({ pos, cell });
-    }),
-  );
-
-  const at = ([x, y, z]: Vec, [dx, dy, dz]: Vec) => cells.get([x + dx, y + dy, z + dz].join());
-  const blocks = placed.flatMap(({ pos, cell }) => {
-    const [id, properties] = withCart(cell, blockState(cell, pos, at, model));
-    const placed = [{ pos, id, properties, cell }];
-    // A frame beside a block fills the same cell as it.
-    if (cell.frame)
-      placed.push({ pos, id: cell.frame.id, properties: frameState(cell.frame), cell });
-    return placed;
-  });
-  if (ground) {
-    for (const block of blocks) block.pos = [block.pos[0], 1, block.pos[2]];
-    const cell: Cell = { id: ground, dir: "", setting: "", notes: [], token: "ground" };
-    for (let x = 0; x < width; x++)
-      for (let z = 0; z < height; z++)
-        blocks.push({ pos: [x, 0, z], id: ground, properties: {}, cell });
+  for (const item of placed) {
+    cells.set(item.pos.join(), item.cell);
   }
+  const at = ([x, y, z]: Vec, [dx, dy, dz]: Vec) => cells.get([x + dx, y + dy, z + dz].join());
+  const blocks = placed.flatMap(({ pos, cell, primarySlice, instanceId, provenance }) => {
+    const [rawId, baseProps] = withCart(cell, blockState(cell, pos, at, flatDust));
+    const properties = cell.rawProps ? { ...baseProps, ...cell.rawProps } : baseProps;
+    const entries: PlacedBlock[] = [
+      { pos, id: rawId, properties, cell, primarySlice, instanceId, provenance },
+    ];
+    // A frame beside a block fills the same cell as it.
+    if (cell.frame) {
+      entries.push({
+        pos,
+        id: cell.frame.id,
+        properties: frameState(cell.frame),
+        cell,
+        primarySlice,
+        instanceId,
+        provenance,
+      });
+    }
+    return entries;
+  });
   return { size, blocks };
 }
 
@@ -117,18 +126,33 @@ function blockState(
   cell: Cell,
   pos: Vec,
   at: Lookup,
-  model: Schematic,
+  flatDust: boolean,
 ): [string, Record<string, string>] {
   const { id, setting } = cell;
   const dir = cell.dir || "s";
   const facing = NAMES[dir];
   const back = NAMES[OPPOSITE[dir]];
-  // A trapdoor lies in the bottom half of its cell, or with u in the top half.
+  // A trapdoor takes optional facing (n/e/s/w), half (u = top, default bottom), and * for open.
   if (id.endsWith("_trapdoor")) {
     const turned = cell.dir && !"ud".includes(cell.dir) ? facing : "east";
-    const half = cell.dir === "u" ? "top" : "bottom";
-    return [id, { facing: turned, half, open: "false", waterlogged: "false" }];
+    const half = cell.dir === "u" || setting.includes("u") ? "top" : "bottom";
+    const open = String(setting.includes("*"));
+    return [id, { facing: turned, half, open, waterlogged: "false" }];
   }
+  if (id.endsWith("_slab")) {
+    const type = cell.dir === "u" ? (setting === "d" ? "double" : "top") : "bottom";
+    return [id, { type, waterlogged: "false" }];
+  }
+  if (id.endsWith("_button")) {
+    const face = dir === "u" ? "floor" : dir === "d" ? "ceiling" : "wall";
+    return [
+      id,
+      { face, facing: face === "wall" ? facing : "east", powered: String(setting === "*") },
+    ];
+  }
+  if (id.endsWith("_wall")) return wallState(id, pos, at);
+  if (id.endsWith("_fence")) return fenceState(id, pos, at);
+  if (id.endsWith("_pane") || id === "iron_bars") return paneState(id, pos, at);
   if (cell.id === "item_frame" || cell.id === "glow_item_frame")
     return [id, frameState({ id, dir: cell.dir || "s", item: setting.slice(1) })];
   switch (id) {
@@ -145,10 +169,11 @@ function blockState(
     // In game, "facing" of an observer is the side it watches.
     case "observer":
       return [id, { facing: back, powered: "false" }];
-    case "redstone_torch":
-      return dir === "u" ? [id, { lit: "true" }] : ["redstone_wall_torch", { facing, lit: "true" }];
-    case "lever":
-    case "stone_button": {
+    case "redstone_torch": {
+      const lit = String(setting !== "-");
+      return dir === "u" ? [id, { lit }] : ["redstone_wall_torch", { facing, lit }];
+    }
+    case "lever": {
       const face = dir === "u" ? "floor" : dir === "d" ? "ceiling" : "wall";
       return [
         id,
@@ -156,26 +181,30 @@ function blockState(
       ];
     }
     case "piston":
-    case "sticky_piston":
-      return [id, { facing, extended: "false" }];
+    case "sticky_piston": {
+      const front = at(pos, STEP3D[dir]);
+      const extended =
+        setting === "*" || (front?.id === "piston_head" && (!front.dir || front.dir === dir));
+      return [id, { facing, extended: String(extended) }];
+    }
+    case "piston_head":
+      return pistonHeadState(cell, pos, at);
     case "dropper":
     case "dispenser":
-      return [id, { facing, triggered: "false" }];
+      return [id, { facing, triggered: String(setting === "*") }];
     case "chest": {
-      const half = chestHalf(cell, pos, at, model.view === "top");
+      const half = chestHalf(cell, pos, at);
       return half
         ? [doubleChestId(half), { facing }]
         : [id, { facing, type: "single", waterlogged: "false" }];
     }
-    case "quartz_slab":
-      return [id, { type: dir === "u" ? "top" : "bottom", waterlogged: "false" }];
     case "barrel":
       return [id, { facing: cell.dir ? facing : "up", open: "false" }];
     case "redstone_wire":
       return [
         id,
         {
-          ...dustSides(pos, at, model.view === "top"),
+          ...dustSides(pos, at, flatDust),
           power: setting ? setting.slice(1) || "15" : "0",
         },
       ];
@@ -198,7 +227,7 @@ function blockState(
     // A crafter's direction is the side it crafts towards.
     case "crafter": {
       const orientation = dir === "u" ? "up_north" : dir === "d" ? "down_north" : `${facing}_up`;
-      return [id, { orientation, crafting: "false", triggered: "false" }];
+      return [id, { orientation, crafting: "false", triggered: String(setting === "*") }];
     }
     case "amethyst_cluster":
       return [id, { facing: NAMES[dir || "u"], waterlogged: "false" }];
@@ -210,12 +239,10 @@ function blockState(
 }
 
 /** Which half of a double chest this is, if its other half is beside it and joins back. */
-function chestHalf(cell: Cell, pos: Vec, at: Lookup, top: boolean): "left" | "right" | undefined {
+function chestHalf(cell: Cell, pos: Vec, at: Lookup): "left" | "right" | undefined {
   const join = cell.setting as keyof typeof STEP;
   if (!join) return;
   const [dx, dz] = [STEP[join][0], STEP[join][2]];
-  // A side view lies along east-west, so a partner to the north or south is not drawn.
-  if (!top && dz) return;
   const other = at(pos, [dx, 0, dz]);
   const facing = cell.dir || "s";
   if (other?.id !== "chest" || (other.dir || "s") !== facing) return;
@@ -224,21 +251,115 @@ function chestHalf(cell: Cell, pos: Vec, at: Lookup, top: boolean): "left" | "ri
   return join === clockwise ? "left" : "right";
 }
 
+/** Infers facing and sticky/normal type from the piston behind a head when not given explicitly. */
+function pistonHeadState(cell: Cell, pos: Vec, at: Lookup): [string, Record<string, string>] {
+  let dir: Dir | undefined = cell.dir || undefined;
+  let behind: Cell | undefined;
+  if (dir) {
+    const candidate = at(pos, STEP3D[OPPOSITE[dir]]);
+    if (
+      (candidate?.id === "piston" || candidate?.id === "sticky_piston") &&
+      (candidate.dir || "s") === dir
+    )
+      behind = candidate;
+  } else {
+    for (const d of ["e", "w", "u", "d", "n", "s"] as const) {
+      const candidate = at(pos, STEP3D[OPPOSITE[d]]);
+      if (
+        (candidate?.id === "piston" || candidate?.id === "sticky_piston") &&
+        (candidate.dir || "s") === d
+      ) {
+        dir = d;
+        behind = candidate;
+        break;
+      }
+    }
+  }
+  const type = cell.setting === "s" || behind?.id === "sticky_piston" ? "sticky" : "normal";
+  return ["piston_head", { facing: NAMES[dir ?? "s"], type, short: "false" }];
+}
+
+/** Multipart connection state for walls (post + low/tall sides). */
+function wallState(id: string, pos: Vec, at: Lookup): [string, Record<string, string>] {
+  const connectsWall = (cell?: Cell) =>
+    !!cell &&
+    (isSolid(cell) ||
+      cell.id.endsWith("_wall") ||
+      cell.id.endsWith("_fence_gate") ||
+      cell.id.endsWith("_pane") ||
+      cell.id === "iron_bars");
+  const above = at(pos, [0, 1, 0]);
+  const sides: Record<string, string> = { waterlogged: "false" };
+  const connected = { n: false, e: false, s: false, w: false };
+  for (const d of ["n", "e", "s", "w"] as const) {
+    const [dx, , dz] = STEP[d];
+    const conn = connectsWall(at(pos, [dx, 0, dz]));
+    connected[d] = conn;
+    const tall =
+      conn &&
+      !!above &&
+      (isSolid(above) || (above.id.endsWith("_wall") && connectsWall(at(pos, [dx, 1, dz]))));
+    sides[NAMES[d]] = conn ? (tall ? "tall" : "low") : "none";
+  }
+  const straight =
+    (connected.n && connected.s && !connected.e && !connected.w) ||
+    (connected.e && connected.w && !connected.n && !connected.s);
+  sides.up = String(!straight || above?.id === "redstone_torch");
+  return [id, sides];
+}
+
+function fenceState(id: string, pos: Vec, at: Lookup): [string, Record<string, string>] {
+  const sides: Record<string, string> = { waterlogged: "false" };
+  for (const d of ["n", "e", "s", "w"] as const) {
+    const neighbor = at(pos, STEP[d]);
+    const conn =
+      !!neighbor &&
+      (isSolid(neighbor) || neighbor.id.endsWith("_fence") || neighbor.id.endsWith("_fence_gate"));
+    sides[NAMES[d]] = String(conn);
+  }
+  return [id, sides];
+}
+
+function paneState(id: string, pos: Vec, at: Lookup): [string, Record<string, string>] {
+  const sides: Record<string, string> = { waterlogged: "false" };
+  for (const d of ["n", "e", "s", "w"] as const) {
+    const neighbor = at(pos, STEP[d]);
+    const conn =
+      !!neighbor &&
+      (isSolid(neighbor) ||
+        neighbor.id.endsWith("_pane") ||
+        neighbor.id === "iron_bars" ||
+        neighbor.id.endsWith("_wall"));
+    sides[NAMES[d]] = String(conn);
+  }
+  return [id, sides];
+}
+
 const isDust = (cell?: Cell) => cell?.id === "redstone_wire";
-const isSolid = (cell?: Cell) => !!cell && !NOT_SOLID.has(cell.id);
+const isTopSlab = (cell?: Cell) =>
+  !!cell && cell.id.endsWith("_slab") && cell.dir === "u" && cell.setting !== "d";
+const isDoubleSlab = (cell?: Cell) =>
+  !!cell && cell.id.endsWith("_slab") && cell.dir === "u" && cell.setting === "d";
+const isSolid = (cell?: Cell) =>
+  !!cell &&
+  !NOT_SOLID.has(cell.id) &&
+  !(cell.id.endsWith("_slab") && !isDoubleSlab(cell)) &&
+  !cell.id.endsWith("_trapdoor") &&
+  !cell.id.endsWith("_stairs") &&
+  !cell.id.endsWith("_glass") &&
+  !cell.id.endsWith("_fence") &&
+  !cell.id.endsWith("_wall") &&
+  !cell.id.endsWith("_button") &&
+  !cell.id.endsWith("_pressure_plate");
 
 /** Does dust lying on the `from` side of this neighbour point into it? */
 function connects(cell: Cell | undefined, from: Dir) {
   if (!cell) return false;
   if (
-    [
-      "redstone_wire",
-      "redstone_torch",
-      "redstone_block",
-      "lever",
-      "stone_button",
-      "comparator",
-    ].includes(cell.id)
+    ["redstone_wire", "redstone_torch", "redstone_block", "lever", "comparator"].includes(
+      cell.id,
+    ) ||
+    cell.id.endsWith("_button")
   )
     return true;
   if (cell.id === "detector_rail") return true;
@@ -259,7 +380,10 @@ function dustSides(pos: Vec, at: Lookup, flat: boolean) {
     const beside = at(pos, [dx, 0, dz]);
     const climbs =
       isDust(at(pos, [dx, 1, dz])) &&
-      (isSolid(beside) || beside?.id === "glass") &&
+      (isSolid(beside) ||
+        beside?.id === "glass" ||
+        beside?.id.endsWith("_glass") ||
+        isTopSlab(beside)) &&
       !isSolid(at(pos, [0, 1, 0]));
     const drops = isDust(at(pos, [dx, -1, dz])) && !isSolid(beside);
     if (climbs) sides[NAMES[d]] = "up";

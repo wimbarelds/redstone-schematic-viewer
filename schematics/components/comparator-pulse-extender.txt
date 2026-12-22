@@ -1,0 +1,23 @@
+# Comparator pulse extender
+tier: component
+tags: Clocks and timers
+complexity: easy
+
+legend:
+  Bt = stone_button
+  C  = comparator
+  R  = redstone_wire
+  S  = smooth_stone
+
+slice "extender" { plane: xz }:
+  | Bt:u 1 | R | C:e= | S 2 | .   |
+  | .      | R | C:w= | R   | R 3 |
+
+build:
+  insert "smooth_stone" { at: [0, 0, 0], repeat: { x: 5, z: 2 } }
+  insert "extender"     { at: [0, 1, 0] }
+
+notes:
+  1 = Input pulse
+  2 = Solid block lets signal strength decay by only 1 per loop instead of 2 (about 3 seconds per pair of comparators)
+  3 = Extended output. Add more comparator pairs side by side for longer holds

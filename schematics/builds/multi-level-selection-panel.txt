@@ -1,0 +1,54 @@
+# Multi-level synchronized selection panel
+tier: build
+tags: Pulse and logic
+complexity: hard
+
+params:
+  slices = 5 { min: 1, max: 32 }
+
+legend:
+  Ws  = white_stained_glass
+  Bc  = bubble_column
+  Pb  = polished_blackstone_wall
+  S   = smooth_stone
+  Cm  = comparator
+  Cb  = waxed_copper_bulb
+  Qb  = quartz_block
+  Ob  = observer
+  Dr  = dropper
+  N   = note_block
+  Ot  = oak_trapdoor
+  Po  = pale_oak_trapdoor
+  R   = redstone_wire
+  L   = redstone_lamp
+  Mb  = magma_block
+  Ss  = soul_sand
+  Ob2 = obsidian
+  Sl  = slime_block
+  Ph  = piston_head
+  Sp  = sticky_piston
+
+slice "panel" { plane: xy }:
+  | Ws   | Bc | Ws   | Pb | Ws    | S    | Cm:w | Cb    | Qb    | .      |
+  | Ws   | Bc | Ob:e | Pb | Dr:u* | Ob:e | Ob:e | S     | Cb    | .      |
+  | Ob:w | Bc | Ws   | Pb | Ws    | .    | S    | Ob:w  | N     | .      |
+  | Ws   | Bc | Ws   | Pb | Ot:e* | Cm:w | Cb   | Ob:w  | Ob:d  | .      |
+  | Ws   | Bc | Ws   | Pb | Ws    | Ws   | Ws   | Ws    | Qb    | Qb     |
+  | Ws   | Bc | Ws   | Pb | Ws    | S    | Cm:w | Cb    | Qb    | .      |
+  | Ws   | Bc | Ob:e | Pb | Dr:u* | Ob:e | Ob:e | S     | Cb    | .      |
+  | Ob:w | Bc | Ws   | Pb | Ws    | .    | S    | Ob:w  | N     | .      |
+  | Ws   | Bc | Ws   | Pb | Ot:e* | Cm:w | Cb   | Ob:w  | Ob:d  | Po:eu* |
+  | Ws   | Bc | Ws   | Pb | Ws    | Ws   | Ws   | .     | Qb    | Qb     |
+  | Ws   | Bc | Ws   | Pb | Ws    | S    | Cm:w | Cb    | Qb    | .      |
+  | Ws   | Bc | Ob:e | Pb | Dr:u* | Ob:e | Ob:e | S     | Cb    | .      |
+  | Ob:w | Bc | Ws   | Pb | Ws    | .    | S    | Ob:w  | N     | .      |
+  | Ws   | Bc | Ws   | Pb | Ot:e* | Cm:w | Cb   | Ob:w  | Ob:d  | Po:eu* |
+  | Ws   | Bc | Ws   | Pb | Ws    | Ws   | Ws   | Ws    | .     | Qb     |
+  | Ws   | Bc | Ws   | Pb | Ws    | R    | .    | .     | .     | .      |
+  | Ws   | Bc | Ws   | Pb | Ob:e  | S    | Dr:d | .     | L     | .      |
+  | Ws   | Bc | Ws   | Pb | Ob:e  | S    | Dr:u | Cm:e  | S     | .      |
+  | Mb   | Ss | .    | .  | .     | .    | .    | Ob2   | N     | .      |
+  | Sl   | Sl | Sl   | Sl | Sl    | Sl   | Sl   | Ph:ws | Sp:w* | .      |
+
+build:
+  insert "panel" { repeat: { z: slices } }

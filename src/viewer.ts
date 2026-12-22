@@ -1,16 +1,97 @@
 // A deepslate structure on a canvas, with an orbit camera or a flat (orthographic) 2D one.
-import { Structure, StructureRenderer } from "deepslate";
-import type { Resources } from "deepslate";
+import { Mesh, Structure, StructureRenderer } from "deepslate";
+import type { Quad, Resources } from "deepslate";
 import { mat4, vec3 } from "gl-matrix";
 import type { PlacedBlock, Vec } from "./blocks";
 import type { View } from "./parser";
 import { fallbackProperties } from "./resources";
+import { buildVoxelShellTriangles } from "./voxel-outline";
 
 const FOV = (70 * Math.PI) / 180; // matches deepslate's projection
+const MAX_U16_QUADS = 16383;
+
+interface TransparentBatch {
+  mesh: Mesh;
+  /** World-space quad centroids [x0, y0, z0, ...], used to sort back-to-front per frame. */
+  centers: Float32Array;
+  depths: Float32Array;
+  order: Int32Array;
+  indices: Uint16Array | Uint32Array;
+  indexBuffer: WebGLBuffer;
+  indexType: number;
+}
+
+interface InternalRenderer {
+  shaderProgram: WebGLProgram;
+  atlasTexture: WebGLTexture;
+  resources: Resources;
+  chunkBuilder: {
+    chunks: Array<Array<Array<{ mesh: Mesh; transparentMesh: Mesh } | undefined>>>;
+  };
+  setShader(shader: WebGLProgram): void;
+  setTexture(texture: WebGLTexture, pixelSize?: number): void;
+  setVertexAttr(name: string, size: number, buffer?: WebGLBuffer): void;
+  prepareDraw(viewMatrix: mat4): void;
+  drawMesh(
+    mesh: Mesh,
+    options: { pos?: boolean; color?: boolean; texture?: boolean; normal?: boolean },
+  ): void;
+}
+
+export type OutlineBlock = Pick<PlacedBlock, "pos" | "id" | "properties">;
+
+interface SilhouetteBatch {
+  renderer: StructureRenderer;
+  glassBuffer: WebGLBuffer | null;
+  glassVertexCount: number;
+  color: [number, number, number, number];
+  /** Outline thickness in CSS pixels. */
+  thickness: number;
+}
+
+interface MaskProgram {
+  program: WebGLProgram;
+  aPos: number;
+  uProj: WebGLUniformLocation;
+  uView: WebGLUniformLocation;
+}
+
+interface SilhouetteProgram {
+  program: WebGLProgram;
+  aQuad: number;
+  uMask: WebGLUniformLocation;
+  uTexel: WebGLUniformLocation;
+  uRadius: WebGLUniformLocation;
+  uColor: WebGLUniformLocation;
+  quadBuffer: WebGLBuffer;
+}
+
+interface MaskTarget {
+  fbo: WebGLFramebuffer;
+  texture: WebGLTexture;
+  width: number;
+  height: number;
+}
 
 export class Viewer {
   private renderer: StructureRenderer;
+  private resources: Resources;
+  private structure = new Structure([1, 1, 1]);
   private gl: WebGLRenderingContext;
+  private uint32Indices: boolean;
+  private transparent: TransparentBatch | null = null;
+  private maskProg: MaskProgram;
+  private silhouetteProg: SilhouetteProgram;
+  private maskTarget: MaskTarget | null = null;
+  private hoverRenderer: StructureRenderer | null = null;
+  private selectRenderer: StructureRenderer | null = null;
+  private caretRenderer: StructureRenderer | null = null;
+  private hoverOutline: SilhouetteBatch | null = null;
+  private hoverKey = "";
+  private selectOutline: SilhouetteBatch | null = null;
+  private selectKey = "";
+  private caretOutline: SilhouetteBatch | null = null;
+  private caretKey = "";
   private size: Vec = [1, 1, 1];
   private view: View = "side";
   private yaw = 0;
@@ -28,12 +109,146 @@ export class Viewer {
 
   constructor(canvas: HTMLCanvasElement, resources: Resources, onDraw: () => void = () => {}) {
     this.canvas = canvas;
+    this.resources = resources;
     this.onDraw = onDraw;
     this.gl = canvas.getContext("webgl", { preserveDrawingBuffer: true })!;
     if (!this.gl) throw new Error("WebGL is not available in this browser.");
-    this.renderer = new StructureRenderer(this.gl, new Structure([1, 1, 1]), resources, {
+    this.uint32Indices = Boolean(this.gl.getExtension("OES_element_index_uint"));
+    this.renderer = new StructureRenderer(this.gl, this.structure, resources, {
       useInvisibleBlockBuffer: false,
     });
+    this.maskProg = this.createMaskProgram();
+    this.silhouetteProg = this.createSilhouetteProgram();
+    this.rebuildTransparent();
+  }
+
+  private compileProgram(vsSrc: string, fsSrc: string): WebGLProgram {
+    const { gl } = this;
+    const compile = (type: number, src: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    const vs = compile(gl.VERTEX_SHADER, vsSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    const program = gl.createProgram()!;
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    return program;
+  }
+
+  private createMaskProgram(): MaskProgram {
+    const { gl } = this;
+    const program = this.compileProgram(
+      `attribute vec3 aPos;
+       uniform mat4 uProj;
+       uniform mat4 uView;
+       void main() { gl_Position = uProj * uView * vec4(aPos, 1.0); }`,
+      `precision mediump float;
+       void main() { gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0); }`,
+    );
+    return {
+      program,
+      aPos: gl.getAttribLocation(program, "aPos"),
+      uProj: gl.getUniformLocation(program, "uProj")!,
+      uView: gl.getUniformLocation(program, "uView")!,
+    };
+  }
+
+  private createSilhouetteProgram(): SilhouetteProgram {
+    const { gl } = this;
+    const program = this.compileProgram(
+      `attribute vec2 aQuad;
+       varying vec2 vUv;
+       void main() {
+         vUv = aQuad * 0.5 + 0.5;
+         gl_Position = vec4(aQuad, 0.0, 1.0);
+       }`,
+      `precision mediump float;
+       varying vec2 vUv;
+       uniform sampler2D uMask;
+       uniform vec2 uTexel;
+       uniform float uRadius;
+       uniform vec4 uColor;
+       void main() {
+         float center = texture2D(uMask, vUv).a;
+         if (center > 0.08) discard;
+         float edge = 0.0;
+         for (int ring = 1; ring <= 3; ring++) {
+           float r = uRadius * (float(ring) / 3.0);
+           for (int i = 0; i < 16; i++) {
+             float a = float(i) * 0.3926990817; // 2*PI / 16
+             vec2 off = vec2(cos(a), sin(a)) * r * uTexel;
+             edge = max(edge, texture2D(uMask, vUv + off).a);
+           }
+         }
+         if (edge < 0.04) discard;
+         float alpha = smoothstep(0.04, 0.25, edge) * uColor.a;
+         gl_FragColor = vec4(uColor.rgb, alpha);
+       }`,
+    );
+    const quadBuffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+      gl.STATIC_DRAW,
+    );
+    return {
+      program,
+      aQuad: gl.getAttribLocation(program, "aQuad"),
+      uMask: gl.getUniformLocation(program, "uMask")!,
+      uTexel: gl.getUniformLocation(program, "uTexel")!,
+      uRadius: gl.getUniformLocation(program, "uRadius")!,
+      uColor: gl.getUniformLocation(program, "uColor")!,
+      quadBuffer,
+    };
+  }
+
+  private ensureMaskTarget(width: number, height: number): MaskTarget {
+    const { gl } = this;
+    if (this.maskTarget && this.maskTarget.width === width && this.maskTarget.height === height) {
+      return this.maskTarget;
+    }
+    if (this.maskTarget) {
+      gl.deleteFramebuffer(this.maskTarget.fbo);
+      gl.deleteTexture(this.maskTarget.texture);
+    }
+    const texture = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    // WebGL1 requires CLAMP_TO_EDGE + LINEAR/NEAREST for non-power-of-two textures.
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    this.maskTarget = { fbo, texture, width, height };
+    return this.maskTarget;
+  }
+
+  setResources(resources: Resources) {
+    this.resources = resources;
+    this.renderer = new StructureRenderer(this.gl, this.structure, resources, {
+      useInvisibleBlockBuffer: false,
+    });
+    this.hoverRenderer = null;
+    this.selectRenderer = null;
+    this.caretRenderer = null;
+    this.clearOutlineBatch("hover");
+    this.clearOutlineBatch("select");
+    this.clearOutlineBatch("caret");
+    this.rebuildTransparent();
+    this.draw();
   }
 
   setBlocks(size: Vec, view: View, blocks: Array<Pick<PlacedBlock, "pos" | "id" | "properties">>) {
@@ -44,14 +259,23 @@ export class Viewer {
     const reframe = view !== this.view || size.join() !== this.size.join();
     this.size = size;
     this.view = view;
+    this.structure = structure;
     this.renderer.setStructure(structure);
+    this.rebuildTransparent();
     this.hovered = null;
+    this.clearOutlineBatch("hover");
+    this.clearOutlineBatch("select");
+    this.clearOutlineBatch("caret");
     if (reframe) this.reset();
     else this.draw();
   }
 
   get flat() {
     return this.orthographic;
+  }
+
+  get cameraYaw() {
+    return this.yaw;
   }
 
   /** Switches between the 3D camera and the head-on 2D one. */
@@ -84,6 +308,55 @@ export class Viewer {
     this.distance = half / Math.tan(FOV / 2) + depth;
   }
 
+  /** Computes camera yaw, pitch, and distance to frame all 8 corners of this.size. */
+  private computeFramedCamera(
+    width: number,
+    height: number,
+  ): {
+    yaw: number;
+    pitch: number;
+    distance: number;
+  } {
+    const [w, h, d] = this.size;
+    const isSingle = w === 1 && h === 1 && d === 1;
+    const yaw = isSingle ? 0.7 : 0.55;
+    const pitch = isSingle ? 0.55 : this.view === "top" ? 0.92 : 0.42;
+
+    const rot = mat4.create();
+    mat4.rotateX(rot, rot, pitch);
+    mat4.rotateY(rot, rot, yaw);
+    let maxAbsX = 0;
+    let maxAbsY = 0;
+    let maxZ = 0;
+    for (let mask = 0; mask < 8; mask++) {
+      const corner = vec3.fromValues(
+        mask & 1 ? w / 2 : -w / 2,
+        mask & 2 ? h / 2 : -h / 2,
+        mask & 4 ? d / 2 : -d / 2,
+      );
+      vec3.transformMat4(corner, corner, rot);
+      maxAbsX = Math.max(maxAbsX, Math.abs(corner[0]));
+      maxAbsY = Math.max(maxAbsY, Math.abs(corner[1]));
+      maxZ = Math.max(maxZ, corner[2]);
+    }
+    const aspect = width / Math.max(1, height);
+    const tanHalf = Math.tan(FOV / 2);
+    const distance = Math.max(maxAbsY / tanHalf, maxAbsX / (tanHalf * aspect)) * 1.15 + maxZ;
+    return { yaw, pitch, distance };
+  }
+
+  /** Frames the schematic tightly in 3D (matching thumbnail framing), resetting pan and angle. */
+  resetFramed() {
+    const width = Math.max(1, this.canvas.clientWidth);
+    const height = Math.max(1, this.canvas.clientHeight);
+    const cam = this.computeFramedCamera(width, height);
+    this.yaw = cam.yaw;
+    this.pitch = cam.pitch;
+    this.distance = cam.distance;
+    this.pan = [0, 0];
+    this.draw();
+  }
+
   draw() {
     if (this.queued) return;
     this.queued = true;
@@ -93,6 +366,7 @@ export class Viewer {
       const ratio = window.devicePixelRatio || 1;
       const width = Math.round(canvas.clientWidth * ratio);
       const height = Math.round(canvas.clientHeight * ratio);
+      if (width === 0 || height === 0) return;
       if (canvas.width !== width || canvas.height !== height)
         Object.assign(canvas, { width, height });
       this.renderer.setViewport(0, 0, width, height);
@@ -118,10 +392,330 @@ export class Viewer {
 
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      this.renderer.drawStructure(this.matrix);
-      if (this.hovered) this.drawHover(this.hovered);
+      this.drawStructure(this.matrix);
+      if (this.caretOutline) this.drawSilhouetteBatch(this.caretOutline, width, height, ratio);
+      if (this.hoverOutline) this.drawSilhouetteBatch(this.hoverOutline, width, height, ratio);
+      if (this.selectOutline) this.drawSilhouetteBatch(this.selectOutline, width, height, ratio);
+      if (!this.hoverOutline && this.hovered) this.drawHover(this.hovered);
       this.onDraw();
     });
+  }
+
+  private clearOutlineBatch(kind: "hover" | "select" | "caret") {
+    const batch =
+      kind === "hover"
+        ? this.hoverOutline
+        : kind === "select"
+          ? this.selectOutline
+          : this.caretOutline;
+    if (batch?.glassBuffer) this.gl.deleteBuffer(batch.glassBuffer);
+    if (kind === "hover") {
+      this.hoverOutline = null;
+      this.hoverKey = "";
+    } else if (kind === "select") {
+      this.selectOutline = null;
+      this.selectKey = "";
+    } else {
+      this.caretOutline = null;
+      this.caretKey = "";
+    }
+  }
+
+  private setOutlineBatch(
+    kind: "hover" | "select" | "caret",
+    key: string,
+    blocks: OutlineBlock[],
+    color: [number, number, number, number],
+    thickness: number,
+  ) {
+    const prevKey =
+      kind === "hover" ? this.hoverKey : kind === "select" ? this.selectKey : this.caretKey;
+    if (key === prevKey) return;
+    this.clearOutlineBatch(kind);
+    if (blocks.length === 0) {
+      this.draw();
+      return;
+    }
+
+    const sub = new Structure(this.size);
+    const clearGlassPositions: Vec[] = [];
+    for (const { pos, id, properties } of blocks) {
+      sub.addBlock(pos, "minecraft:" + id, { ...fallbackProperties(id), ...properties });
+      if (id === "glass") clearGlassPositions.push(pos);
+    }
+
+    let subRenderer =
+      kind === "hover"
+        ? this.hoverRenderer
+        : kind === "select"
+          ? this.selectRenderer
+          : this.caretRenderer;
+    if (!subRenderer) {
+      subRenderer = new StructureRenderer(this.gl, sub, this.resources, {
+        useInvisibleBlockBuffer: false,
+      });
+      if (kind === "hover") this.hoverRenderer = subRenderer;
+      else if (kind === "select") this.selectRenderer = subRenderer;
+      else this.caretRenderer = subRenderer;
+    } else {
+      subRenderer.setStructure(sub);
+    }
+
+    let glassBuffer: WebGLBuffer | null = null;
+    let glassVertexCount = 0;
+    if (clearGlassPositions.length > 0) {
+      const verts = buildVoxelShellTriangles(clearGlassPositions);
+      glassBuffer = this.gl.createBuffer()!;
+      this.gl.bindBuffer(this.gl.ARRAY_BUFFER, glassBuffer);
+      this.gl.bufferData(this.gl.ARRAY_BUFFER, verts, this.gl.STATIC_DRAW);
+      glassVertexCount = verts.length / 3;
+    }
+
+    const batch: SilhouetteBatch = {
+      renderer: subRenderer,
+      glassBuffer,
+      glassVertexCount,
+      color,
+      thickness,
+    };
+    if (kind === "hover") {
+      this.hoverOutline = batch;
+      this.hoverKey = key;
+    } else if (kind === "select") {
+      this.selectOutline = batch;
+      this.selectKey = key;
+    } else {
+      this.caretOutline = batch;
+      this.caretKey = key;
+    }
+    this.draw();
+  }
+
+  /** Renders a crisp 2D screen-space silhouette contour around the actual 3D block models of a component. */
+  private drawSilhouetteBatch(batch: SilhouetteBatch, width: number, height: number, dpr: number) {
+    if (width <= 0 || height <= 0) return;
+    const { gl, maskProg, silhouetteProg } = this;
+    const mainProj = (this.renderer as unknown as { projMatrix: mat4 }).projMatrix;
+    const target = this.ensureMaskTarget(width, height);
+
+    // Sync viewport & projection matrix (including orthographic 2D mode) on the sub-renderer.
+    batch.renderer.setViewport(0, 0, width, height);
+    const subProj = (batch.renderer as unknown as { projMatrix: mat4 }).projMatrix;
+    mat4.copy(subProj, mainProj);
+
+    // Pass 1: Render the component's actual 3D block models into the offscreen mask texture,
+    // accumulating alpha across all opaque and semi-transparent parts.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    const subInternal = batch.renderer as unknown as InternalRenderer;
+    const chunks = subInternal.chunkBuilder.chunks.flatMap((x) =>
+      (x ?? []).flatMap((y) => (y ?? []).flatMap((chunk) => (chunk ? [chunk] : []))),
+    );
+    const attrs = { pos: true, color: true, texture: true, normal: true };
+    subInternal.setShader(subInternal.shaderProgram);
+    subInternal.setTexture(subInternal.atlasTexture, subInternal.resources.getPixelSize?.());
+    subInternal.prepareDraw(this.matrix);
+    for (const chunk of chunks) {
+      if (!chunk.mesh.isEmpty()) subInternal.drawMesh(chunk.mesh, attrs);
+      if (!chunk.transparentMesh.isEmpty()) subInternal.drawMesh(chunk.transparentMesh, attrs);
+    }
+
+    // Fill clear glass interiors so clear glass cubes get an outer contour rather than hollow frames.
+    if (batch.glassBuffer && batch.glassVertexCount > 0) {
+      gl.useProgram(maskProg.program);
+      gl.uniformMatrix4fv(maskProg.uProj, false, mainProj);
+      gl.uniformMatrix4fv(maskProg.uView, false, this.matrix);
+      gl.bindBuffer(gl.ARRAY_BUFFER, batch.glassBuffer);
+      gl.enableVertexAttribArray(maskProg.aPos);
+      gl.vertexAttribPointer(maskProg.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, batch.glassVertexCount);
+      gl.disableVertexAttribArray(maskProg.aPos);
+    }
+
+    // Pass 2: Draw the 2D screen-space outer contour onto the main framebuffer.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, width, height);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    gl.useProgram(silhouetteProg.program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, target.texture);
+    gl.uniform1i(silhouetteProg.uMask, 0);
+    gl.uniform2f(silhouetteProg.uTexel, 1 / width, 1 / height);
+    gl.uniform1f(silhouetteProg.uRadius, batch.thickness * dpr);
+    const [r, g, b, a] = batch.color;
+    gl.uniform4f(silhouetteProg.uColor, r, g, b, a);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, silhouetteProg.quadBuffer);
+    gl.enableVertexAttribArray(silhouetteProg.aQuad);
+    gl.vertexAttribPointer(silhouetteProg.aQuad, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.disableVertexAttribArray(silhouetteProg.aQuad);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+  }
+
+  private disposeTransparent() {
+    const batch = this.transparent;
+    if (!batch) return;
+    const { gl } = this;
+    const m = batch.mesh;
+    if (m.posBuffer) gl.deleteBuffer(m.posBuffer);
+    if (m.colorBuffer) gl.deleteBuffer(m.colorBuffer);
+    if (m.textureBuffer) gl.deleteBuffer(m.textureBuffer);
+    if (m.textureLimitBuffer) gl.deleteBuffer(m.textureLimitBuffer);
+    if (m.normalBuffer) gl.deleteBuffer(m.normalBuffer);
+    if (m.indexBuffer) gl.deleteBuffer(m.indexBuffer);
+    gl.deleteBuffer(batch.indexBuffer);
+    this.transparent = null;
+  }
+
+  /** Merges all chunks' semi-transparent quads into one sortable batch across chunk boundaries. */
+  private rebuildTransparent() {
+    this.disposeTransparent();
+    const { gl } = this;
+    const renderer = this.renderer as unknown as InternalRenderer;
+    const quads: Quad[] = [];
+    for (const x of renderer.chunkBuilder.chunks) {
+      if (!x) continue;
+      for (const y of x) {
+        if (!y) continue;
+        for (const chunk of y) {
+          if (chunk && !chunk.transparentMesh.isEmpty()) {
+            for (const q of chunk.transparentMesh.quads) quads.push(q);
+          }
+        }
+      }
+    }
+    if (quads.length === 0) return;
+
+    const useU32 = this.uint32Indices && quads.length > MAX_U16_QUADS;
+    const capped =
+      !this.uint32Indices && quads.length > MAX_U16_QUADS ? quads.slice(0, MAX_U16_QUADS) : quads;
+    const count = capped.length;
+    const mesh = new Mesh(capped);
+    mesh.rebuild(gl, { pos: true, color: true, texture: true, normal: true });
+    if (mesh.indexBuffer) {
+      gl.deleteBuffer(mesh.indexBuffer);
+      mesh.indexBuffer = undefined;
+    }
+
+    const centers = new Float32Array(count * 3);
+    const order = new Int32Array(count);
+    for (let i = 0; i < count; i++) {
+      const { v1, v2, v3, v4 } = capped[i];
+      centers[i * 3] = (v1.pos.x + v2.pos.x + v3.pos.x + v4.pos.x) * 0.25;
+      centers[i * 3 + 1] = (v1.pos.y + v2.pos.y + v3.pos.y + v4.pos.y) * 0.25;
+      centers[i * 3 + 2] = (v1.pos.z + v2.pos.z + v3.pos.z + v4.pos.z) * 0.25;
+      order[i] = i;
+    }
+
+    const indices = useU32 ? new Uint32Array(count * 6) : new Uint16Array(count * 6);
+    const indexBuffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices.byteLength, gl.DYNAMIC_DRAW);
+
+    this.transparent = {
+      mesh,
+      centers,
+      depths: new Float32Array(count),
+      order,
+      indices,
+      indexBuffer,
+      indexType: useU32 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
+    };
+  }
+
+  /** Sorts all semi-transparent quads back-to-front for the current camera and draws them. */
+  private drawTransparent(renderer: InternalRenderer, matrix: mat4) {
+    const batch = this.transparent;
+    if (!batch) return;
+    const { gl } = this;
+    const { mesh, centers, depths, order, indices, indexBuffer, indexType } = batch;
+    const count = order.length;
+
+    const m0 = matrix[0],
+      m1 = matrix[1],
+      m2 = matrix[2];
+    const m4 = matrix[4],
+      m5 = matrix[5],
+      m6 = matrix[6];
+    const m8 = matrix[8],
+      m9 = matrix[9],
+      m10 = matrix[10];
+    const m12 = matrix[12],
+      m13 = matrix[13],
+      m14 = matrix[14];
+
+    if (this.orthographic) {
+      for (let i = 0; i < count; i++) {
+        const c = i * 3;
+        depths[i] = -(m2 * centers[c] + m6 * centers[c + 1] + m10 * centers[c + 2] + m14);
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const c = i * 3;
+        const cx = centers[c],
+          cy = centers[c + 1],
+          cz = centers[c + 2];
+        const ex = m0 * cx + m4 * cy + m8 * cz + m12;
+        const ey = m1 * cx + m5 * cy + m9 * cz + m13;
+        const ez = m2 * cx + m6 * cy + m10 * cz + m14;
+        depths[i] = ex * ex + ey * ey + ez * ez;
+      }
+    }
+    order.sort((a, b) => depths[b] - depths[a]);
+
+    for (let k = 0; k < count; k++) {
+      const base = order[k] * 4;
+      const o = k * 6;
+      indices[o] = base;
+      indices[o + 1] = base + 1;
+      indices[o + 2] = base + 2;
+      indices[o + 3] = base;
+      indices[o + 4] = base + 2;
+      indices[o + 5] = base + 3;
+    }
+
+    renderer.setVertexAttr("vertPos", 3, mesh.posBuffer);
+    renderer.setVertexAttr("vertColor", 3, mesh.colorBuffer);
+    renderer.setVertexAttr("texCoord", 2, mesh.textureBuffer);
+    renderer.setVertexAttr("texLimit", 4, mesh.textureLimitBuffer);
+    renderer.setVertexAttr("normal", 3, mesh.normalBuffer);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indices);
+    gl.drawElements(gl.TRIANGLES, count * 6, indexType, 0);
+  }
+
+  /** Draws opaque chunks first (depth writes on), then sorted semi-transparent quads (depth writes off). */
+  private drawStructure(matrix: mat4) {
+    const { gl } = this;
+    const renderer = this.renderer as unknown as InternalRenderer;
+    const chunks = renderer.chunkBuilder.chunks.flatMap((x) =>
+      (x ?? []).flatMap((y) => (y ?? []).flatMap((chunk) => (chunk ? [chunk] : []))),
+    );
+    const attrs = { pos: true, color: true, texture: true, normal: true };
+    // Preserve premultiplied Porter-Duff alpha in the transparent WebGL framebuffer.
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    renderer.setShader(renderer.shaderProgram);
+    renderer.setTexture(renderer.atlasTexture, renderer.resources.getPixelSize?.());
+    renderer.prepareDraw(matrix);
+    gl.depthMask(true);
+    for (const chunk of chunks) {
+      if (!chunk.mesh.isEmpty()) renderer.drawMesh(chunk.mesh, attrs);
+    }
+    gl.depthMask(false);
+    this.drawTransparent(renderer, matrix);
+    gl.depthMask(true);
   }
 
   /** The wireframe of a block, faint where something is in front of it. */
@@ -138,7 +732,7 @@ export class Viewer {
     gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
     this.renderer.drawOutline(matrix, pos);
     // Then the edges that nothing covers, at full strength.
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
     this.renderer.drawOutline(matrix, pos);
   }
@@ -155,9 +749,41 @@ export class Viewer {
 
   /** Outlines the block at this position, or none. */
   highlight(pos: Vec | null) {
+    if (this.hoverOutline) this.clearOutlineBatch("hover");
     if (pos?.join() === this.hovered?.join()) return;
     this.hovered = pos;
     this.draw();
+  }
+
+  /** Draws a 2D silhouette outline around a hovered component's actual 3D block models. */
+  highlightComponent(
+    key: string,
+    blocks: OutlineBlock[],
+    color: [number, number, number, number] = [1, 1, 1, 0.85],
+    thickness = 2.5,
+  ) {
+    this.hovered = null;
+    this.setOutlineBatch("hover", key, blocks, color, thickness);
+  }
+
+  /** Draws a 2D silhouette outline around blocks referenced by the source editor caret. */
+  highlightCaret(
+    key: string,
+    blocks: OutlineBlock[],
+    color: [number, number, number, number] = [1, 0.76, 0.03, 0.95],
+    thickness = 2.8,
+  ) {
+    this.setOutlineBatch("caret", key, blocks, color, thickness);
+  }
+
+  /** Draws a 2D silhouette outline around a selected component's actual 3D block models. */
+  selectComponent(
+    key: string,
+    blocks: OutlineBlock[],
+    color: [number, number, number, number] = [0.25, 0.77, 1, 1],
+    thickness = 3.0,
+  ) {
+    this.setOutlineBatch("select", key, blocks, color, thickness);
   }
 
   /** Index of the front-most of these blocks under a canvas point, or -1. */
@@ -223,7 +849,7 @@ export class Viewer {
       "wheel",
       (e) => {
         e.preventDefault();
-        this.distance = Math.max(2, Math.min(80, this.distance * Math.exp(e.deltaY * 0.001)));
+        this.distance = Math.max(1.2, Math.min(120, this.distance * Math.exp(e.deltaY * 0.001)));
         this.draw();
       },
       { passive: false },
@@ -233,17 +859,46 @@ export class Viewer {
 
   /** A small picture of one block, for the legend. */
   snapshot(id: string, properties: Record<string, string>) {
-    this.setBlocks([1, 1, 1], "side", [{ pos: [0, 0, 0], id, properties }]);
+    return this.snapshotScene([1, 1, 1], "side", [{ pos: [0, 0, 0], id, properties }], 80, 80);
+  }
+
+  /** Renders a framed 3D thumbnail of any composed schematic onto this offscreen canvas. */
+  snapshotScene(
+    size: Vec,
+    view: View,
+    blocks: Array<Pick<PlacedBlock, "pos" | "id" | "properties">>,
+    width: number,
+    height: number,
+  ): string {
+    const structure = new Structure(size);
+    for (const { pos, id, properties } of blocks) {
+      structure.addBlock(pos, "minecraft:" + id, { ...fallbackProperties(id), ...properties });
+    }
+    this.size = size;
+    this.view = view;
+    this.structure = structure;
+    this.renderer.setStructure(structure);
+    this.rebuildTransparent();
+
     const { canvas, gl } = this;
-    this.renderer.setViewport(0, 0, canvas.width, canvas.height);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    this.renderer.setViewport(0, 0, width, height);
+
+    const [w, h, d] = size;
+    const { yaw, pitch, distance: dist } = this.computeFramedCamera(width, height);
+
     const matrix = mat4.create();
-    mat4.translate(matrix, matrix, [0, 0, -1.7]);
-    mat4.rotateX(matrix, matrix, 0.55);
-    mat4.rotateY(matrix, matrix, 0.7);
-    mat4.translate(matrix, matrix, [-0.5, -0.5, -0.5]);
+    mat4.translate(matrix, matrix, [0, 0, -dist]);
+    mat4.rotateX(matrix, matrix, pitch);
+    mat4.rotateY(matrix, matrix, yaw);
+    mat4.translate(matrix, matrix, [-w / 2, -h / 2, -d / 2]);
+
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    this.renderer.drawStructure(matrix);
+    this.drawStructure(matrix);
     return canvas.toDataURL();
   }
 }

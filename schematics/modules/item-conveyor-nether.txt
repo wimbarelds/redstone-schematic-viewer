@@ -1,0 +1,25 @@
+# Item conveyor (nether)
+tier: module
+tags: Item handling
+complexity: medium
+
+params:
+  slices = 5 { min: 1, max: 32 }
+
+legend:
+  Ps = powder_snow
+  S  = smooth_stone
+  Ob = observer
+  P  = piston
+  Sp = sticky_piston
+  Rp = repeater
+
+slice "unit" { plane: xy }:
+  | Ps   | S    | .     |
+  | .    | Ob:u | .     |
+  | P:n  | Ob:u | .     |
+  | Sp:u | Ob:w | Rp:n4 |
+  | .    | .    | S     |
+
+build:
+  insert "unit" { repeat: { z: slices } }

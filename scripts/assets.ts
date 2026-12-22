@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 
 const MCMETA = "https://raw.githubusercontent.com/misode/mcmeta/";
 const files = {
+  "summary/blocks/data.min.json": "mcmeta/summary/blocks/data.min.json",
   "summary/assets/block_definition/data.min.json":
     "mcmeta/summary/assets/block_definition/data.min.json",
   "summary/assets/model/data.min.json": "mcmeta/summary/assets/model/data.min.json",

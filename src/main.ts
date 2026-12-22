@@ -1,13 +1,34 @@
 import "./style.css";
 import { RAILS } from "./carts";
+import { entries, onCatalogChange, resolveLibraryDocument, saveToLocalLibrary } from "./catalog";
+import { createComposer } from "./composer";
+import { attachAutocomplete } from "./editor/autocomplete";
+import { createCanvasEditor, type EditorDiagnostic } from "./editor/canvas-editor";
 import { FRAMES, frameOf } from "./frames";
 import { enableCopy } from "./help";
-import { inventoryHtml, isItem, itemIcons } from "./items";
-import { layout, type PlacedBlock, type Vec } from "./blocks";
-import { KINDS, parse, type Schematic } from "./parser";
+import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
+import { exportLocalLibraryZip, inferSavePath, localSchematicCount } from "./local-library";
+import { resolveBlocks, type PlacedBlock, type Vec } from "./blocks";
+import { kindOf, type View } from "./parser";
 import { createPicker } from "./picker";
-import { isBlock, loadResources } from "./resources";
+import {
+  allBlockIds,
+  blockstateProperties,
+  blockstateSchema,
+  isBlock,
+  loadResources,
+  loadVanillaTweaksResources,
+  type ResourcePack,
+} from "./resources";
 import { createTooltip } from "./tooltip";
+import type { DocumentNode, InsertNode } from "./v2/ast";
+import { deleteBuildItems, nudgeInserts } from "./v2/ast-edit";
+import { findCaretTarget, findSpanForBlock } from "./v2/caret-target";
+import { composeDocument, type ComposedScene, type ResolvedParam } from "./v2/compose";
+import type { Value } from "./v2/expr";
+import { formatDocument } from "./v2/format";
+import { tokenizeSchematic } from "./v2/highlight";
+import { parseDocument } from "./v2/parser";
 import { Viewer } from "./viewer";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,13 +36,91 @@ const source = $<HTMLTextAreaElement>("source");
 
 const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
+const scalarText = (v: Value): string =>
+  typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "";
+
+const NEW_BUILD_TEMPLATE = `# New build
+tier: build
+tags: Utility
+complexity: medium
+
+build:
+  insert "smooth_stone" { at: [0, 0, 0], repeat: { x: 4, z: 4 } }
+`;
+
+type Route = "viewer" | "compose";
+
+function readRoute(): Route {
+  return window.location.hash.replace(/^#\/?/, "").startsWith("compose") ? "compose" : "viewer";
+}
+
+/** Chooses initial camera perspective ("top" for flat xz circuits, "side" otherwise). */
+function inferView(doc: DocumentNode, size: Vec): View {
+  const planes: string[] = [];
+  const collectPlane = (bag?: {
+    entries: Array<{ key: string; value: { kind: string; name?: string; value?: unknown } }>;
+  }) => {
+    const entry = bag?.entries.find((e) => e.key === "plane");
+    if (!entry) return;
+    if (entry.value.kind === "ident" && typeof entry.value.name === "string") {
+      planes.push(entry.value.name.toLowerCase());
+    } else if (entry.value.kind === "string" && typeof entry.value.value === "string") {
+      planes.push(entry.value.value.toLowerCase());
+    }
+  };
+  for (const s of doc.slices) collectPlane(s.options);
+  if (doc.build) {
+    for (const item of doc.build.items) {
+      if (item.kind === "slice") collectPlane(item.options);
+    }
+  }
+  if (planes.length > 0 && planes.every((p) => p === "xz") && size[1] <= 3) return "top";
+  return "side";
+}
+
 async function start() {
-  const resources = await loadResources();
-  const itemIcon = itemIcons(resources);
-  let model: Schematic;
+  const vtToggle = $<HTMLInputElement>("vt");
+  const wantVt = localStorage.getItem("vanilla-tweaks") === "1";
+  vtToggle.checked = wantVt;
+
+  let vanillaResources: ResourcePack | undefined;
+  let vtResources: ResourcePack | undefined;
+  let resources: ResourcePack;
+  if (wantVt) {
+    try {
+      resources = vtResources = await loadVanillaTweaksResources();
+    } catch {
+      vtToggle.checked = false;
+      resources = vanillaResources = await loadResources();
+    }
+  } else {
+    resources = vanillaResources = await loadResources();
+  }
+  let itemIcon = itemIcons(resources);
+  let route: Route = readRoute();
+  let doc: DocumentNode;
+  let scene: ComposedScene;
+  let currentView: View = "side";
   let blocks: PlacedBlock[] = [];
+  let blocksByInstance = new Map<string, PlacedBlock[]>();
+  let selectedInstanceIds = new Set<string>();
+  let paramOverrides: Record<string, Value> = {};
+  const paramsBar = $("params-bar");
 
   const viewer = new Viewer($<HTMLCanvasElement>("canvas"), resources, placeOverlay);
+  const editor = createCanvasEditor(source);
+  attachAutocomplete(editor, () => ({
+    doc,
+    blockIds: allBlockIds,
+    itemIds: allItemIds,
+    blockProps: blockstateProperties,
+    blockSchema: blockstateSchema,
+    libraryEntries: () => entries,
+    resolveLibraryParams: (path) =>
+      resolveLibraryDocument(path, isBlock)?.params.map((p) => p.name) ?? [],
+  }));
+  const previewViewer = new Viewer($<HTMLCanvasElement>("add-preview-canvas"), resources);
+  previewViewer.enableControls();
   const icons = document.createElement("canvas");
   icons.style.cssText = "position:fixed;left:-200px;width:80px;height:80px";
   icons.width = icons.height = 80;
@@ -33,16 +132,22 @@ async function start() {
 
   /** Dust and rails are infinitely thin, so seen exactly side-on they are drawn by hand. */
   function thinLines() {
-    if (!viewer.flat || model.view !== "side") return "";
+    if (!viewer.flat || currentView !== "side") return "";
+    const frontByXY = new Map<string, PlacedBlock>();
+    for (const b of blocks) {
+      const key = `${b.pos[0]},${b.pos[1]}`;
+      const prev = frontByXY.get(key);
+      if (!prev || b.pos[2] > prev.pos[2]) frontByXY.set(key, b);
+    }
+    const front = [...frontByXY.values()];
     const line = (from: Vec, to: Vec, stroke?: string) => {
       const [x1, y1] = viewer.project(from);
       const [x2, y2] = viewer.project(to);
       return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${stroke ? ` stroke="${stroke}"` : ""}/>`;
     };
-    const lines = blocks
+    const lines = front
       .filter((b) => b.id === "redstone_wire")
       .map(({ pos: [x, y, z], properties: { west, east, power } }) => {
-        // The same shade of red as the game's, brighter with more power.
         const red = +power ? 0.4 + (+power / 15) * 0.6 : 0.3;
         const colour = `rgb(${Math.round(red * 255)} 0 0)`;
         const floor = y + 0.04;
@@ -53,11 +158,10 @@ async function start() {
         if (east === "up") svg += line([x + 0.96, y, z + 0.5], [x + 0.96, y + 1, z + 0.5], colour);
         return svg;
       });
-    const rails = blocks.flatMap(({ pos: [x, y, z], id, properties }) => {
+    const rails = front.flatMap(({ pos: [x, y, z], id, properties }) => {
       const rail = properties.rail ?? id;
       if (!RAILS.has(rail)) return [];
       const { shape } = properties;
-      // A rail running towards or away from the viewer is only a stub.
       const [from, to] = shape === "north_south" ? [x + 0.2, x + 0.8] : [x, x + 1];
       const rise = shape === "ascending_east" ? 1 : shape === "ascending_west" ? -1 : 0;
       const low = y + 0.06;
@@ -74,7 +178,7 @@ async function start() {
     const badges = !show
       ? ""
       : blocks
-          .filter((b) => b.cell.notes.length)
+          .filter((b) => b.cell.notes.length && b.primarySlice)
           .map((b) => {
             const [x, y] = viewer.project(centre(b.pos));
             return `<span class="badge" style="left:${x}px;top:${y}px">${b.cell.notes.join(",")}</span>`;
@@ -83,7 +187,6 @@ async function start() {
     $("overlay").innerHTML = thinLines() + badges;
   }
 
-  /** Marks the entries in the notes list that belong to the hovered block. */
   function highlightNotes(numbers: number[]) {
     for (const node of $("notes").querySelectorAll<HTMLElement>("[data-note]"))
       node.classList.toggle("active", numbers.includes(Number(node.dataset.note)));
@@ -92,19 +195,26 @@ async function start() {
   function icon(id: string) {
     let url = iconCache.get(id);
     if (!url) {
-      // Lay out a one-block schematic facing east (or up) to get a representative block state.
       if (FRAMES.has(id)) resources.addFrame(id, "");
-      const dirs = KINDS[id]?.dirs ?? "";
-      const dir = ["redstone_torch", "lever", "stone_button"].includes(id)
-        ? "u"
-        : dirs.includes("e")
-          ? "e"
-          : "";
-      const sample = layout({
-        ...model,
-        view: "side",
-        rows: [[{ id, dir, setting: "", notes: [], token: "" }]],
-      }).blocks[0];
+      const dirs = kindOf(id)?.dirs ?? "";
+      const dir =
+        id === "redstone_torch" || id === "lever" || id.endsWith("_button")
+          ? "u"
+          : dirs.includes("e")
+            ? "e"
+            : "";
+      const sample = resolveBlocks(
+        [
+          {
+            pos: [0, 0, 0],
+            cell: { id, dir, setting: "", notes: [], token: "" },
+            primarySlice: true,
+            instanceId: "",
+          },
+        ],
+        [1, 1, 1],
+        false,
+      ).blocks[0];
       url = iconViewer.snapshot(sample.id, sample.properties);
       iconCache.set(id, url);
     }
@@ -113,11 +223,10 @@ async function start() {
 
   const tooltip = createTooltip();
 
-  /** Shows a block's notes and their inventories next to it, clear of its outline. */
   function showNotes(block: PlacedBlock, event: PointerEvent) {
     const html = block.cell.notes
       .map((n) => {
-        const { text, inventory } = model.notes.get(n) ?? { text: "(not described)" };
+        const { text, inventory } = scene.notes.get(n) ?? { text: "(not described)" };
         const words = text ? `<div class="text"><b>${n}</b> ${escape(text)}</div>` : "";
         return words + (inventory ? inventoryHtml(inventory, itemIcon) : "");
       })
@@ -139,65 +248,408 @@ async function start() {
     tooltip.show(html, outline, event.clientX, event.clientY);
   }
 
-  function update() {
-    tooltip.hide();
-    model = parse(source.value, isBlock, isItem);
-    // Frames hold an item each, so each pairing needs its own model before the blocks are laid out.
-    for (const cell of model.rows.flat()) {
-      const frame = cell && frameOf(cell);
-      if (frame && !resources.addFrame(frame.id, frame.item))
-        model.warnings.push(`${frame.item} has no flat texture, so its frame is drawn empty.`);
+  function renderParamsBar(params: ResolvedParam[]) {
+    paramsBar.hidden = params.length === 0;
+    if (params.length === 0) {
+      paramsBar.replaceChildren();
+      return;
     }
-    const scene = layout(model);
-    blocks = scene.blocks;
-    viewer.setBlocks(scene.size, model.view, blocks);
+
+    const controls: HTMLElement[] = [];
+    for (const p of params) {
+      const label = document.createElement("label");
+      label.className = "param-control";
+      const title = document.createElement("span");
+      title.textContent = p.name.replace(/-/g, " ");
+      label.append(title);
+
+      if (p.options && p.options.length > 0) {
+        const select = document.createElement("select");
+        select.dataset.param = p.name;
+        for (const optVal of p.options) {
+          const str = scalarText(optVal);
+          const opt = new Option(str, str);
+          opt.selected = optVal === p.value;
+          select.append(opt);
+        }
+        select.addEventListener("change", () => {
+          const matched = p.options!.find((o) => scalarText(o) === select.value);
+          paramOverrides[p.name] = matched ?? select.value;
+          composeAndRender(false);
+        });
+        label.append(select);
+      } else if (typeof p.defaultValue === "boolean") {
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.dataset.param = p.name;
+        checkbox.checked = Boolean(p.value);
+        checkbox.addEventListener("change", () => {
+          paramOverrides[p.name] = checkbox.checked;
+          composeAndRender(false);
+        });
+        label.prepend(checkbox);
+      } else if (typeof p.defaultValue === "number") {
+        const input = document.createElement("input");
+        input.type = "number";
+        input.dataset.param = p.name;
+        if (p.min !== undefined) input.min = String(p.min);
+        if (p.max !== undefined) input.max = String(p.max);
+        if (p.step !== undefined) input.step = String(p.step);
+        input.value = scalarText(p.value);
+        input.addEventListener("input", () => {
+          const raw = Number(input.value);
+          if (!Number.isFinite(raw)) return;
+          let clamped = raw;
+          if (p.min !== undefined) clamped = Math.max(p.min, clamped);
+          if (p.max !== undefined) clamped = Math.min(p.max, clamped);
+          paramOverrides[p.name] = clamped;
+          composeAndRender(false);
+        });
+        label.append(input);
+      } else {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.dataset.param = p.name;
+        input.value = scalarText(p.value);
+        input.addEventListener("input", () => {
+          paramOverrides[p.name] = input.value;
+          composeAndRender(false);
+        });
+        label.append(input);
+      }
+      controls.push(label);
+    }
+    paramsBar.replaceChildren(...controls);
+  }
+
+  function syncCaretHighlight() {
+    if (document.activeElement !== source || !doc || !scene) {
+      editor.setActiveSpan(null);
+      viewer.highlightCaret("", []);
+      return;
+    }
+    const target = findCaretTarget(doc, source.selectionStart, blocks, scene.instances);
+    if (target) {
+      editor.setActiveSpan(target.span);
+      viewer.highlightCaret(target.key, target.blocks);
+    } else {
+      editor.setActiveSpan(null);
+      viewer.highlightCaret("", []);
+    }
+  }
+
+  source.addEventListener("focus", syncCaretHighlight);
+  source.addEventListener("blur", syncCaretHighlight);
+  source.addEventListener("click", syncCaretHighlight);
+  source.addEventListener("keyup", syncCaretHighlight);
+  document.addEventListener("selectionchange", () => {
+    if (document.activeElement === source) syncCaretHighlight();
+  });
+
+  function updateSelectedOutline() {
+    if (route === "compose" && selectedInstanceIds.size > 0) {
+      const list: PlacedBlock[] = [];
+      for (const id of selectedInstanceIds) {
+        const instBlocks = blocksByInstance.get(id);
+        if (instBlocks) list.push(...instBlocks);
+      }
+      const key = `sel:${[...selectedInstanceIds].sort().join(",")}:${list.length}`;
+      viewer.selectComponent(key, list);
+    } else {
+      viewer.selectComponent("", []);
+    }
+  }
+
+  function selectInstance(instanceId: string | null, additive = false) {
+    if (!instanceId) {
+      if (!additive) selectedInstanceIds.clear();
+    } else if (additive) {
+      if (selectedInstanceIds.has(instanceId)) selectedInstanceIds.delete(instanceId);
+      else selectedInstanceIds.add(instanceId);
+    } else {
+      selectedInstanceIds = new Set([instanceId]);
+    }
+    updateSelectedOutline();
+    if (doc && scene) composer.sync(doc, scene, selectedInstanceIds);
+    // Keep keyboard focus on the 3D viewport so consecutive Arrow/PageUp/PageDown/Delete shortcuts work.
+    if (route === "compose" && selectedInstanceIds.size > 0) {
+      canvas.focus({ preventScroll: true });
+    }
+  }
+
+  const composer = createComposer({
+    getSource: () => source.value,
+    applySource: (nextSource, keepSelectionIndices) => {
+      source.value = nextSource;
+      update(false, keepSelectionIndices);
+    },
+    onSelectInstance: selectInstance,
+    renderPreview: (size, view, previewBlocks, width, height) =>
+      iconViewer.snapshotScene(size, view, previewBlocks, width, height),
+    setPreviewScene: (preview) => {
+      if (!preview) return;
+      previewViewer.setBlocks(preview.size, preview.view, preview.blocks);
+      previewViewer.resetFramed();
+    },
+    resetPreviewCamera: () => previewViewer.resetFramed(),
+    ensureFrame: (id, item) => {
+      resources.addFrame(id, item);
+    },
+  });
+
+  function composeAndRender(rebuildParamControls: boolean, keepSelectionIndices?: number[]) {
+    scene = composeDocument(doc, {
+      paramOverrides,
+      resolveSchematic: (path) => resolveLibraryDocument(path, isBlock),
+      isBlock,
+      isItem,
+    });
+
+    for (const placed of scene.cells) {
+      const frame = frameOf(placed.cell);
+      if (frame && !resources.addFrame(frame.id, frame.item)) {
+        scene.warnings.push({
+          message: `${frame.item} has no flat texture, so its frame is drawn empty.`,
+        });
+      }
+    }
+
+    currentView = inferView(doc, scene.size);
+    const resolved = resolveBlocks(scene.cells, scene.size, currentView === "top");
+    blocks = resolved.blocks;
+
+    // Group placed blocks by owning `build:` instance for exact 3D model silhouette outlines.
+    blocksByInstance = new Map();
+    for (const b of blocks) {
+      if (!b.instanceId) continue;
+      let list = blocksByInstance.get(b.instanceId);
+      if (!list) {
+        list = [];
+        blocksByInstance.set(b.instanceId, list);
+      }
+      list.push(b);
+    }
+
+    viewer.setBlocks(resolved.size, currentView, blocks);
+
+    // Maintain or restore selected instances after surgical edits.
+    if (keepSelectionIndices !== undefined) {
+      selectedInstanceIds = new Set(
+        keepSelectionIndices
+          .map((idx) => scene.instances[idx]?.id)
+          .filter((id): id is string => Boolean(id)),
+      );
+    } else {
+      const validIds = new Set(scene.instances.map((inst) => inst.id));
+      for (const id of selectedInstanceIds) {
+        if (!validIds.has(id)) selectedInstanceIds.delete(id);
+      }
+    }
+    updateSelectedOutline();
+    composer.sync(doc, scene, selectedInstanceIds);
+
+    const tokens = tokenizeSchematic(source.value, { doc, isBlock });
+    const editorDiags: EditorDiagnostic[] = [];
+    for (const err of scene.errors) {
+      if (err.span) {
+        editorDiags.push({ start: err.span.start, end: err.span.end, severity: "error" });
+      }
+    }
+    for (const warn of scene.warnings) {
+      if (warn.span) {
+        editorDiags.push({ start: warn.span.start, end: warn.span.end, severity: "warn" });
+      }
+    }
+    editor.setTokens(tokens, editorDiags);
+    syncCaretHighlight();
+
+    if (rebuildParamControls) renderParamsBar(scene.params);
 
     $("messages").innerHTML =
-      model.errors.map((m) => `<div class="error">${escape(m)}</div>`).join("") +
-      model.warnings.map((m) => `<div class="warn">${escape(m)}</div>`).join("");
-    $("legend").innerHTML = [...model.legend]
+      scene.errors.map((m) => `<div class="error">${escape(m.message)}</div>`).join("") +
+      scene.warnings.map((m) => `<div class="warn">${escape(m.message)}</div>`).join("");
+    $("legend").innerHTML = [...scene.legend]
       .map(
         ([symbol, id]) =>
           `<div class="entry"><img alt="" src="${icon(id)}"><code>${escape(symbol)}</code><span>${id}</span></div>`,
       )
       .join("");
-    $("notes").innerHTML = [...model.notes]
+    $("notes").innerHTML = [...scene.notes]
       .sort((a, b) => a[0] - b[0])
       .map(([n, { text, inventory }]) => {
         const slots = inventory ? inventoryHtml(inventory, itemIcon) : "";
         return `<b data-note="${n}">${n}</b><div data-note="${n}">${slots}${escape(text)}</div>`;
       })
       .join("");
-    $("notes-title").hidden = !model.notes.size;
+    $("notes-title").hidden = !scene.notes.size;
   }
 
-  // Hovering outlines the front-most block under the pointer and describes it.
+  function update(resetParams = false, keepSelectionIndices?: number[]) {
+    tooltip.hide();
+    if (resetParams) paramOverrides = {};
+    doc = parseDocument(source.value, { isBlock });
+    const validNames = new Set(doc.params.map((p) => p.name));
+    for (const key of Object.keys(paramOverrides)) {
+      if (!validNames.has(key)) delete paramOverrides[key];
+    }
+    composeAndRender(true, keepSelectionIndices);
+  }
+
+  // Route handling (`#/` Viewer vs `#/compose` Composer)
+  function applyRoute(next: Route) {
+    route = next;
+    document.body.dataset.route = route;
+    $("nav-viewer").ariaCurrent = route === "viewer" ? "page" : null;
+    $("nav-compose").ariaCurrent = route === "compose" ? "page" : null;
+    const slot = route === "compose" ? $("compose-source-slot") : $("viewer-source-slot");
+    if (editor.element.parentElement !== slot) slot.append(editor.element);
+    editor.refresh();
+    viewer.highlight(null);
+    updateSelectedOutline();
+    if (doc && scene) composer.sync(doc, scene, selectedInstanceIds);
+    viewer.draw();
+  }
+
+  window.addEventListener("hashchange", () => applyRoute(readRoute()));
+
+  // Local library export button badge & save dialog
+  const exportZipBtn = $<HTMLButtonElement>("export-zip");
+  function refreshExportButton() {
+    const count = localSchematicCount();
+    exportZipBtn.textContent = count > 0 ? `Export Local (${count}) .zip` : "Export Local (.zip)";
+    exportZipBtn.disabled = count === 0;
+  }
+  refreshExportButton();
+  onCatalogChange(refreshExportButton);
+
+  exportZipBtn.addEventListener("click", () => {
+    exportLocalLibraryZip();
+  });
+
+  $("new-build").addEventListener("click", () => {
+    source.value = NEW_BUILD_TEMPLATE;
+    selectedInstanceIds.clear();
+    update(true, [0]);
+    if (route !== "compose") {
+      window.location.hash = "#/compose";
+    }
+    viewer.reset();
+  });
+
+  const saveDialog = $<HTMLDialogElement>("save-dialog");
+  const savePathInput = $<HTMLInputElement>("save-path");
+  const saveForm = $<HTMLFormElement>("save-form");
+
+  $("save-local").addEventListener("click", () => {
+    savePathInput.value = inferSavePath(source.value);
+    saveDialog.showModal();
+    savePathInput.select();
+  });
+  $("save-cancel").addEventListener("click", () => saveDialog.close());
+  saveDialog.addEventListener("click", (event) => {
+    if (event.target === saveDialog) saveDialog.close();
+  });
+  saveForm.addEventListener("submit", () => {
+    const path = savePathInput.value.trim();
+    if (!path) return;
+    const saved = saveToLocalLibrary(path, source.value);
+    $("info").textContent = `Saved "${saved.path}" to local library.`;
+  });
+
+  // Hovering outlines the component's non-air voxel shell (in Composer) or block (in Viewer),
+  // and clicking in Composer selects the owning component!
   const hint = "Hover over a block for details.";
   const canvas = $("canvas");
+  let downPos: [number, number] | null = null;
+
+  canvas.addEventListener("pointerdown", (event) => {
+    tooltip.hide();
+    // Focus the 3D canvas so keyboard shortcuts (Arrows, PgUp/PgDn, Delete) work immediately.
+    canvas.focus({ preventScroll: true });
+    if (event.button === 0) downPos = [event.clientX, event.clientY];
+  });
+
+  canvas.addEventListener("pointerup", (event) => {
+    if (!downPos || event.button !== 0) {
+      downPos = null;
+      return;
+    }
+    const dist = Math.hypot(event.clientX - downPos[0], event.clientY - downPos[1]);
+    downPos = null;
+    if (dist >= 5) return;
+
+    const positions = blocks.map((block) => block.pos);
+    const block = blocks[viewer.pick(event.offsetX, event.offsetY, positions)];
+
+    if (route === "compose") {
+      selectInstance(block?.instanceId ?? null, event.shiftKey);
+      if (block) {
+        const span = findSpanForBlock(block, scene.instances, true);
+        if (span) {
+          source.setSelectionRange(span.start, span.start);
+          editor.scrollToOffset(span.start);
+          editor.setActiveSpan(span);
+        }
+      } else {
+        editor.setActiveSpan(null);
+      }
+      return;
+    }
+
+    // Viewer mode: jump caret directly to the clicked block's cell (or placing `insert`).
+    if (!block) return;
+    const span = findSpanForBlock(block, scene.instances, false);
+    if (!span) return;
+    // For slice cells with trailing note numbers (e.g. `Bt:u 1`), land right after the block token.
+    const caretPos = block.provenance?.cellSpan
+      ? span.start + (source.value.slice(span.start, span.end).match(/^\S+/)?.[0].length ?? 0)
+      : span.start;
+    source.focus({ preventScroll: true });
+    source.setSelectionRange(caretPos, caretPos);
+    editor.scrollToOffset(caretPos);
+    syncCaretHighlight();
+  });
+
   canvas.addEventListener("pointermove", (event) => {
     if (event.buttons) return tooltip.hide();
     const positions = blocks.map((block) => block.pos);
     const block = blocks[viewer.pick(event.offsetX, event.offsetY, positions)];
-    viewer.highlight(block?.pos ?? null);
+
+    if (route === "compose") {
+      const instId = block?.instanceId ?? "";
+      if (instId && !selectedInstanceIds.has(instId)) {
+        const list = blocksByInstance.get(instId) ?? [];
+        viewer.highlightComponent(`hov:${instId}:${list.length}`, list);
+      } else {
+        viewer.highlightComponent("", []);
+      }
+    } else {
+      viewer.highlight(block?.pos ?? null);
+    }
+
     highlightNotes(block?.cell.notes ?? []);
     if (block) showNotes(block, event);
     else tooltip.hide();
     if (!block) return void ($("info").textContent = hint);
+
     const state = Object.entries(block.properties)
       .map(([k, v]) => `${k}=${v}`)
       .join(", ");
+    const inst = block.instanceId
+      ? scene.instances.find((i) => i.id === block.instanceId)
+      : undefined;
+    const owner = route === "compose" && inst ? `[${inst.target}] ` : "";
     const notes = block.cell.notes
       .map((n) => {
-        const note = model.notes.get(n);
+        const note = scene.notes.get(n);
         return ` · note ${n}: ${note ? note.text : "(not described)"}`;
       })
       .join("");
     $("info").textContent =
-      `${block.cell.token} → ${block.id}${state ? ` [${state}]` : ""}${notes}`;
+      `${owner}${block.cell.token} → ${block.id}${state ? ` [${state}]` : ""}${notes}`;
   });
-  // Dragging and zooming move the block out from under the popup.
-  for (const type of ["pointerdown", "wheel"])
-    canvas.addEventListener(type, tooltip.hide, { passive: true });
+
+  canvas.addEventListener("wheel", tooltip.hide, { passive: true });
   canvas.addEventListener("pointerleave", () => {
     tooltip.hide();
     viewer.highlight(null);
@@ -205,7 +657,104 @@ async function start() {
     $("info").textContent = hint;
   });
 
-  source.addEventListener("input", update);
+  // Composer keyboard shortcuts: Arrow keys (camera-aligned XZ), PageUp/PageDown (Y), Delete, Escape.
+  // Hold Shift with Arrow/PageUp/PageDown to move by 5 blocks.
+  window.addEventListener("keydown", (event) => {
+    if (route !== "compose" || selectedInstanceIds.size === 0) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    if (saveDialog.open || $<HTMLDialogElement>("add-dialog").open) return;
+
+    const selectedEntries = scene.instances
+      .map((inst, idx) => ({ inst, idx }))
+      .filter(({ inst }) => selectedInstanceIds.has(inst.id));
+    if (selectedEntries.length === 0) return;
+
+    if (event.key === "Escape") {
+      selectInstance(null, false);
+      return;
+    }
+
+    if (event.key === "Delete") {
+      if (!doc.build) return;
+      event.preventDefault();
+      const next = deleteBuildItems(
+        source.value,
+        selectedEntries.map((e) => e.inst.astNode.span),
+      );
+      source.value = next;
+      update(false, []);
+      if (document.activeElement === source) source.blur();
+      return;
+    }
+
+    const step = event.shiftKey ? 5 : 1;
+    let delta: [number, number, number] | null = null;
+
+    if (event.key === "PageUp") {
+      delta = [0, step, 0];
+    } else if (event.key === "PageDown") {
+      delta = [0, -step, 0];
+    } else if (
+      event.key === "ArrowLeft" ||
+      event.key === "ArrowRight" ||
+      event.key === "ArrowUp" ||
+      event.key === "ArrowDown"
+    ) {
+      // Snap screen-right and screen-forward to the nearest world XZ cardinal axis
+      // (matches default view: Right=+X, Left=-X, Up=-Z, Down=+Z, and stays intuitive when orbited).
+      const yaw = viewer.cameraYaw;
+      const cos = Math.cos(yaw);
+      const sin = Math.sin(yaw);
+      const rightX = Math.abs(cos) >= Math.abs(sin) ? Math.sign(cos) || 1 : 0;
+      const rightZ = Math.abs(cos) >= Math.abs(sin) ? 0 : Math.sign(sin) || 1;
+      const fwdX = rightZ;
+      const fwdZ = -rightX;
+
+      if (event.key === "ArrowRight") delta = [rightX * step, 0, rightZ * step];
+      else if (event.key === "ArrowLeft") delta = [-rightX * step, 0, -rightZ * step];
+      else if (event.key === "ArrowUp") delta = [fwdX * step, 0, fwdZ * step];
+      else delta = [-fwdX * step, 0, -fwdZ * step];
+    }
+
+    if (!delta) return;
+    const inserts = selectedEntries
+      .map((e) => e.inst.astNode)
+      .filter((n): n is InsertNode => n.kind === "insert");
+    if (inserts.length === 0) return;
+
+    event.preventDefault();
+    const res = nudgeInserts(source.value, inserts, delta);
+    if (res.text !== source.value) {
+      source.value = res.text;
+      update(
+        false,
+        selectedEntries.map((e) => e.idx),
+      );
+      if (document.activeElement === source) source.blur();
+    }
+  });
+
+  source.addEventListener("input", () => update(false));
+  const doFormat = () => {
+    const formatted = formatDocument(source.value);
+    if (formatted !== source.value) {
+      source.value = formatted;
+      update(false);
+    }
+  };
+  $("format").addEventListener("click", doFormat);
+  $("format-compose").addEventListener("click", doFormat);
+
   $("angle").addEventListener("click", () => viewer.reset());
   $("flat").addEventListener("click", (event) => {
     viewer.setFlat(!viewer.flat);
@@ -215,12 +764,40 @@ async function start() {
       : "Drag to orbit, right-drag or shift-drag to pan, scroll to zoom";
   });
   $("badges").addEventListener("change", () => viewer.draw());
+  vtToggle.addEventListener("change", async () => {
+    const useVt = vtToggle.checked;
+    vtToggle.disabled = true;
+    try {
+      resources = useVt
+        ? (vtResources ??= await loadVanillaTweaksResources())
+        : (vanillaResources ??= await loadResources());
+      localStorage.setItem("vanilla-tweaks", useVt ? "1" : "0");
+      for (const placed of scene?.cells ?? []) {
+        const frame = frameOf(placed.cell);
+        if (frame) resources.addFrame(frame.id, frame.item);
+      }
+      viewer.setResources(resources);
+      previewViewer.setResources(resources);
+      iconViewer.setResources(resources);
+      iconCache.clear();
+      composer.clearPreviewCache();
+      itemIcon = itemIcons(resources);
+      composeAndRender(false);
+    } catch (error) {
+      vtToggle.checked = !useVt;
+      $("info").textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      vtToggle.disabled = false;
+    }
+  });
 
   $("info").textContent = hint;
   viewer.enableControls();
+  applyRoute(route);
   createPicker((entry) => {
     source.value = entry.text;
-    update();
+    selectedInstanceIds.clear();
+    update(true);
     viewer.reset();
   });
 }

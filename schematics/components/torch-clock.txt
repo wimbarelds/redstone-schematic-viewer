@@ -1,0 +1,23 @@
+# Torch clock
+tier: component
+tags: Clocks and timers
+complexity: easy
+
+legend:
+  S = smooth_stone
+  T = redstone_torch
+  r = repeater
+  R = redstone_wire
+
+slice "clock" { plane: xz }:
+  | S      | T:e | R   |
+  | r:n4 1 | .   | R   |
+  | R      | R   | R 2 |
+
+build:
+  insert "smooth_stone" { at: [0, 0, 0], repeat: { x: 3, z: 3 } }
+  insert "clock"        { at: [0, 1, 0] }
+
+notes:
+  1 = Keep at 4 ticks: much shorter delays burn the torch out
+  2 = Output, 5 ticks on and 5 ticks off

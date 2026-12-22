@@ -1,0 +1,23 @@
+# 1-wide 2x2 piston door
+tier: build
+tags: Utility
+complexity: easy
+
+legend:
+  S  = smooth_stone
+  Sp = sticky_piston
+  Ph = piston_head
+  Sb = stone_bricks
+  Rt = redstone_torch
+  R  = redstone_wire
+  Ss = smooth_stone_slab
+
+slice { plane: xy }:
+  | S    | Sp:e* | Ph:es | Sb | Sb | Ph:ws | Sp:w* | S    |
+  | Rt:u | Sp:e* | Ph:es | Sb | Sb | Ph:ws | Sp:w* | Rt:u |
+  | S    | R     | Ss:u  | S  | S  | Ss:u  | R     | S    |
+  | .    | S     | R 1   | R  | R  | R     | S     | .    |
+  | .    | .     | S     | S  | S  | S     | .     | .    |
+
+notes:
+  1 = Power the redstone using pressure plates on both sides of the door, and redstone 2 blocks below.

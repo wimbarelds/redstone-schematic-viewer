@@ -1,0 +1,26 @@
+# Crafter 0-9 counter
+tier: component
+tags: Pulse and logic
+complexity: medium
+
+legend:
+  H  = hopper
+  Cr = crafter
+  Dr = dropper
+  Cm = comparator
+  R  = redstone_wire
+  Ob = observer
+  G  = glass
+  N  = note_block
+
+slice { plane: xy }:
+  | H:d    | Cr:w 4 | .    | .    |
+  | Dr:e 2 | Cr:u 3 | Cm:e | R:*4 |
+  | .      | Ob:u   | G    | G    |
+  | .      | N 1    | .    | .    |
+
+notes:
+  1 = Input: each trigger pulses the observer to advance the count by 1 (wraps 9 -> 0)
+  2 = { inventory: ['redstone:5', '', '', '', '', '', '', '', ''] } Holds the remaining items (9 total across dropper and bottom crafter). Use any 9<->1 item with no smaller recipe (redstone, coal, bone meal, or nuggets — not iron/gold ingots)
+  3 = { inventory: ['redstone', 'redstone', 'redstone', 'redstone', '', '', '', '', ''] } Holds the current count (0-9, shown here at 4 for signal strength 4). At 9, the next pulse crafts 1 block up into the top crafter and resets to 0
+  4 = Immediately uncrafts the block back into 9 items on the same pulse (update order: bottom crafter -> dropper -> top crafter) into the hopper to refill the dropper

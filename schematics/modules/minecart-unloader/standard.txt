@@ -1,0 +1,25 @@
+# Minecart unloader
+variant: standard
+tier: module
+tags: Minecarts
+complexity: medium
+
+legend:
+  Pr = powered_rail
+  Rl = rail
+  H  = hopper
+  Ch = chest
+  Cm = comparator
+  Rt = redstone_torch
+  S  = smooth_stone
+
+slice { plane: xy }:
+  | Pr:e* | Rl:e | Pr:e^ 1 | S    | Rt:u 4 |
+  | S     | S    | H:d 2   | Cm:e | S      |
+  | .     | .    | Ch 3    | S    | S      |
+
+notes:
+  1 = Sloped powered rail: stops a loaded cart until empty, then powers on to launch it back west
+  2 = Drains the cart. An empty cart passes right back without waiting
+  3 = Unloaded items
+  4 = Lit when the hopper is empty, powering the stop block and sloped rail

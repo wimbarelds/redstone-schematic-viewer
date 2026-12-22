@@ -1,0 +1,48 @@
+# Redcoder
+tier: module
+tags: Pulse and logic
+complexity: medium
+
+params:
+  slices = 5 { min: 1, max: 32 }
+
+legend:
+  R  = redstone_wire
+  Rp = repeater
+  Cm = comparator
+  S  = smooth_stone
+  Rt = redstone_torch
+  Ws = white_stained_glass
+
+slice "repeatable" { plane: xy }:
+  | R | Rp:e2 | S    | Rt:e- |
+  | S | S     | Rt:u | .     |
+  | R | Rp:e1 | S    | .     |
+  | S | S     | .    | .     |
+
+slice "glass" { plane: xy }:
+  | R  | Rp:e2 | S    | Rt:e- |
+  | Ws | S     | Rt:u | .     |
+  | R  | Rp:e1 | S    | .     |
+  | S  | S     | .    | .     |
+
+slice "bus-end" { plane: xy }:
+  | . |
+  | R |
+  | S |
+  | . |
+
+slice "input" { plane: xy }:
+  | .      |
+  | .      |
+  | Cm:n 1 |
+  | S      |
+
+build { stack: z }:
+  insert "repeatable" { repeat: slices }
+  insert "glass"
+  insert "bus-end"
+  insert "input"
+
+notes:
+  1 = Signal strength input

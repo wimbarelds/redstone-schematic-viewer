@@ -1,0 +1,38 @@
+# Minecart unloader
+variant: instant (ilmango)
+tier: module
+tags: Minecarts
+complexity: hard
+
+legend:
+  Pr = powered_rail
+  Dt = detector_rail
+  Am = amethyst_cluster
+  Md = mud
+  Sl = smooth_stone_slab
+  S  = smooth_stone
+  Rb = redstone_block
+  Ob = observer
+  Nb = note_block
+  Ds = dispenser
+  Dr = dropper
+  H  = hopper
+  Lc = lava_cauldron
+
+slice { plane: xy }:
+  | .     | .     | .     | .     | .      | .    | .       | Pr:e   | Am:w 1 | S |
+  | Pr:e* | Pr:e* | Pr:e* | Pr:e* | Dt:e 2 | Pr:e | Pr:e^ 3 | Md 4   | Sl     | . |
+  | S     | Rb    | S     | S     | Ob:d   | S    | Ds:u 5  | Lc 6   | Pr:e 7 | . |
+  | .     | .     | .     | .     | Nb 8   | Ob:e | Dr:u 9  | H:w 10 | S      | . |
+
+notes:
+  1 = Amethyst cluster: its hitbox stops the cart at its edge, so the snap down happens off centre on the lower rail
+  2 = Detector rail: the observer fires when it turns on (early) and off (late enough for the cart item to be back)
+  3 = Sloped rail on the dispenser. A dispensed cart is placed here
+  4 = Mud is 2 pixels short, which keeps this rail under 2 blocks above the lower rail, so the cart can snap down
+  5 = Places the stored minecart item as a new cart
+  6 = The snapped cart overlaps the lava and breaks. Its inventory lands on the lower rail
+  7 = Lower rail the cart snaps onto
+  8 = Note block: powered by the observer above, which the next observer sees
+  9 = Holds the returning cart item and pushes it up into the dispenser
+  10 = The broken cart overlaps the hopper enough to be picked up, and is passed to the dropper

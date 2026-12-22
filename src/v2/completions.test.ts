@@ -1,0 +1,163 @@
+import { describe, expect, it } from "vite-plus/test";
+import { allItemIds } from "../items";
+import { allBlockIds, blockstateProperties, blockstateSchema, isBlock } from "../resources";
+import { getCompletions, getSliceCellAutocomplete, type CompletionContext } from "./completions";
+import { parseDocument } from "./parser";
+
+function completeAt(sourceWithCaret: string, explicit = false) {
+  const offset = sourceWithCaret.indexOf("<caret>");
+  expect(offset).toBeGreaterThanOrEqual(0);
+  const source = sourceWithCaret.replace("<caret>", "");
+  const doc = parseDocument(source, { isBlock });
+  const ctx: CompletionContext = {
+    doc,
+    blockIds: allBlockIds,
+    itemIds: allItemIds,
+    blockProps: blockstateProperties,
+    libraryEntries: () => [
+      { path: "components/etho-hopper-clock", name: "Hopper clock (Etho)", tier: "component" },
+      { path: "modules/item-sorter", name: "ImpulseSV item sorter", tier: "module" },
+    ],
+    resolveLibraryParams: (p) => (p === "components/etho-hopper-clock" ? ["delay-ticks"] : []),
+    explicit,
+  };
+  return getCompletions(source, offset, ctx);
+}
+
+describe("getCompletions", () => {
+  it("completes Minecraft block IDs in legend:", () => {
+    const res = completeAt("legend:\n  Ob = obser<caret>");
+    expect(res?.items.some((i) => i.label === "observer")).toBe(true);
+  });
+
+  it("completes library paths inside use:", () => {
+    const res = completeAt('use:\n  clock = "components/etho<caret>"');
+    expect(res?.items.map((i) => i.label)).toContain("components/etho-hopper-clock");
+  });
+
+  it("completes legend symbols, directions, and raw blockstates in slice pipe cells", () => {
+    const base = "legend:\n  Rp = repeater\n  Cb = waxed_copper_bulb\nslice { plane: xy }:\n";
+    const sym = completeAt(`${base}  | R<caret> |`);
+    expect(sym?.items.some((i) => i.label === "Rp")).toBe(true);
+
+    const dir = completeAt(`${base}  | Rp:<caret> |`);
+    expect(dir?.items.some((i) => i.label === "e2")).toBe(true);
+
+    const propKey = completeAt(`${base}  | Cb[li<caret>] |`);
+    expect(propKey?.items.some((i) => i.label === "lit")).toBe(true);
+
+    const propVal = completeAt(`${base}  | Cb[lit=t<caret>] |`);
+    expect(propVal?.items.some((i) => i.label === "true")).toBe(true);
+  });
+
+  it("completes option keys, enum values, and child component params in build:", () => {
+    const base = 'use:\n  clock = "components/etho-hopper-clock"\nbuild:\n';
+    const keyRes = completeAt(`${base}  insert clock { rot<caret> }`);
+    expect(keyRes?.items.some((i) => i.label === "rotate")).toBe(true);
+
+    const valRes = completeAt(`${base}  insert clock { rotate: 90<caret> }`);
+    expect(valRes?.items.some((i) => i.label === "90cw")).toBe(true);
+
+    const paramRes = completeAt(`${base}  insert clock { params: { del<caret> } }`);
+    expect(paramRes?.items.some((i) => i.label === "delay-ticks")).toBe(true);
+  });
+
+  it("completes pipe functions after >> and item IDs in notes:", () => {
+    const pipeRes = completeAt("params:\n  x = 10\nderived:\n  y = x >> cl<caret>");
+    expect(pipeRes?.items.some((i) => i.label === "clamp")).toBe(true);
+
+    const itemRes = completeAt('notes:\n  1 = { inventory: [stack("cobble<caret>"');
+    expect(itemRes?.items.some((i) => i.label === "cobblestone")).toBe(true);
+  });
+
+  it("returns grouped blockstate properties immediately when typing an exact slice symbol", () => {
+    const srcWithCaret = `legend:
+  C = comparator
+  Cb = waxed_copper_bulb
+slice { plane: xz }:
+  | C<caret> |`;
+    const offset = srcWithCaret.indexOf("<caret>");
+    const source = srcWithCaret.replace("<caret>", "");
+    const doc = parseDocument(source, { isBlock });
+    const res = getSliceCellAutocomplete(source, offset, {
+      doc,
+      blockIds: allBlockIds,
+      itemIds: allItemIds,
+      blockProps: blockstateProperties,
+      blockSchema: blockstateSchema,
+      libraryEntries: () => [],
+    });
+    // Both matching symbols (C, Cb) AND comparator's grouped properties appear together!
+    expect(res?.active.symbols.map((s) => s.symbol)).toEqual(["C", "Cb"]);
+    expect(res?.active.block?.blockId).toBe("comparator");
+    expect(res?.active.block?.groups.primary.map((p) => p.name)).toEqual([
+      "facing",
+      "mode",
+      "powered",
+    ]);
+    expect(res?.active.block?.groups.more).toEqual([]);
+    expect(res?.companion).toBeUndefined();
+  });
+
+  it("omits +rider when absent, and exposes companion Tab segment when +rider is present", () => {
+    const base = `legend:
+  Cm = comparator
+  Pr = powered_rail
+  If = item_frame
+  Mc = hopper_minecart
+slice { plane: xy }:
+`;
+    const runSlice = (lineWithCaret: string) => {
+      const full = `${base}${lineWithCaret}`;
+      const offset = full.indexOf("<caret>");
+      const src = full.replace("<caret>", "");
+      const doc = parseDocument(src, { isBlock });
+      return getSliceCellAutocomplete(src, offset, {
+        doc,
+        blockIds: allBlockIds,
+        itemIds: allItemIds,
+        blockProps: blockstateProperties,
+        blockSchema: blockstateSchema,
+        libraryEntries: () => [],
+      });
+    };
+
+    // On `Cm:w` (no `+`), no companion rider is shown
+    const onCm = runSlice("  | Cm:w<caret> |");
+    expect(onCm?.active.block?.blockId).toBe("comparator");
+    expect(onCm?.companion).toBeUndefined();
+
+    // On `Cm:w+If:e` with caret on base (`Cm:w`), companion is the `+If` rider (accessible via Tab)
+    const onBaseWithRider = runSlice("  | Cm:w<caret>+If:e |");
+    expect(onBaseWithRider?.active.isRider).toBe(false);
+    expect(onBaseWithRider?.active.block?.blockId).toBe("comparator");
+    expect(onBaseWithRider?.companion?.isRider).toBe(true);
+    expect(onBaseWithRider?.companion?.block?.blockId).toBe("item_frame");
+
+    // After `Cm:w+`, active is rider listing only `If`, companion is `Cm`
+    const afterPlus = runSlice("  | Cm:w+<caret> |");
+    expect(afterPlus?.active.isRider).toBe(true);
+    expect(afterPlus?.active.symbols.map((s) => s.symbol)).toEqual(["If"]);
+    expect(afterPlus?.companion?.block?.blockId).toBe("comparator");
+
+    // On `Cm:w+If:e` with caret on rider, active is `item_frame` and companion is `comparator`
+    const onFrame = runSlice("  | Cm:w+If:e<caret> |");
+    expect(onFrame?.active.isRider).toBe(true);
+    expect(onFrame?.active.rawToken).toBe("If:e");
+    expect(onFrame?.active.block?.blockId).toBe("item_frame");
+    expect(onFrame?.active.block?.groups.primary[0]?.values.map((v) => v.label)).toEqual([
+      "n",
+      "e",
+      "s",
+      "w",
+      "u",
+      "d",
+    ]);
+    expect(onFrame?.companion?.block?.blockId).toBe("comparator");
+
+    // On `Cm:w+If:e=dia`, grouped popover yields null so flat item-ID autocomplete kicks in
+    expect(runSlice("  | Cm:w+If:e=dia<caret> |")).toBeNull();
+    const itemRes = completeAt(`${base}  | Cm:w+If:e=dia<caret> |`);
+    expect(itemRes?.items.some((i) => i.label === "diamond")).toBe(true);
+  });
+});
