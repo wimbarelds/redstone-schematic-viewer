@@ -40,3 +40,8 @@ The renderer draws the layout only; it does not simulate redstone.
 
 [MIT](LICENSE). Game assets are not included: `vp run assets` downloads them, and they belong to Mojang.
 This project is not affiliated with or endorsed by Mojang or Microsoft.
+
+The optional Vanilla Tweaks textures (`public/vanilla-tweaks*`) are not covered by the MIT license. They are used
+under the [Vanilla Tweaks terms](https://vanillatweaks.net/terms/).
+
+Credits: Vanilla Tweaks: https://vanillatweaks.net/
