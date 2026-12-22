@@ -749,8 +749,10 @@ export class Viewer {
 
   /** Outlines the block at this position, or none. */
   highlight(pos: Vec | null) {
-    if (this.hoverOutline) this.clearOutlineBatch("hover");
-    if (pos?.join() === this.hovered?.join()) return;
+    // Removing a component's outline needs a redraw, even if no block is highlighted either way.
+    const outlined = !!this.hoverOutline;
+    if (outlined) this.clearOutlineBatch("hover");
+    if (!outlined && pos?.join() === this.hovered?.join()) return;
     this.hovered = pos;
     this.draw();
   }

@@ -1,4 +1,6 @@
-import type { DocumentNode, InsertNode, ObjectEntryNode, OptionsBagNode } from "./ast";
+import type { DocumentNode, ExprNode, InsertNode, ObjectEntryNode, OptionsBagNode } from "./ast";
+import { composeDocument, type ComposedScene, type ComposeOptions } from "./compose";
+import { parseDocument } from "./parser";
 
 function lineStartAt(source: string, offset: number): number {
   const nl = source.lastIndexOf("\n", Math.max(0, offset - 1));
@@ -296,9 +298,7 @@ export function addInsertToDocument(
   return out + sep + buildBlock;
 }
 
-function readLiteralVec3(bag: OptionsBagNode | undefined): [number, number, number] | null {
-  const node = bag?.entries.find((e) => e.key === "at")?.value;
-  if (!node) return [0, 0, 0];
+function readLiteralVec3Node(node: ExprNode): [number, number, number] | null {
   if (node.kind !== "array" || node.elements.length !== 3) return null;
   const nums: number[] = [];
   for (const el of node.elements) {
@@ -308,6 +308,11 @@ function readLiteralVec3(bag: OptionsBagNode | undefined): [number, number, numb
     } else return null;
   }
   return [nums[0], nums[1], nums[2]];
+}
+
+function readLiteralVec3(bag: OptionsBagNode | undefined): [number, number, number] | null {
+  const node = bag?.entries.find((e) => e.key === "at")?.value;
+  return node ? readLiteralVec3Node(node) : [0, 0, 0];
 }
 
 /**
@@ -393,95 +398,107 @@ export function suggestSubcomponentName(doc: DocumentNode, base = "group"): stri
   }
 }
 
+/** Every block and where it is in `at:` coordinates, for telling whether an edit changed a build. */
+function blocksOf(scene: ComposedScene): string {
+  return scene.cells
+    .map(({ pos, cell }) => {
+      const at = pos.map((v, i) => v + scene.origin[i]);
+      return JSON.stringify([
+        at,
+        cell.id,
+        cell.dir,
+        cell.setting,
+        cell.rawProps,
+        cell.cart,
+        cell.frame,
+      ]);
+    })
+    .sort()
+    .join("\n");
+}
+
 /**
- * Extracts selected `build:` items into a new `subcomponent "<name>":` above `build:`
- * (normalizing their relative `at:` coordinates when all are literals) and replaces them
- * with a single `insert "<name>" { at: [minX, minY, minZ] }`.
+ * Extracts selected `build:` items into a new `subcomponent "<name>":` above `build:`, with
+ * their `at:` relative to the group's corner, and replaces them with a single
+ * `insert "<name>"`. Throws, with a message for the user, if the build would not stay the same.
  */
 export function groupBuildItemsIntoSubcomponent(
   source: string,
   doc: DocumentNode,
   indices: number[],
   requestedName?: string,
+  composeOptions: ComposeOptions = {},
 ): { text: string; groupIndex: number; groupName: string } | null {
-  if (!doc.build || indices.length < 2) return null;
+  const build = doc.build;
+  if (!build || indices.length < 2) return null;
   const sorted = [...new Set(indices)]
-    .filter((i) => i >= 0 && i < doc.build!.items.length)
+    .filter((i) => i >= 0 && i < build.items.length)
     .sort((a, b) => a - b);
   if (sorted.length < 2) return null;
-
-  const groupName = suggestSubcomponentName(doc, requestedName || "group");
-  const selectedItems = sorted.map((idx) => doc.build!.items[idx]);
-
-  const literalPositions: Array<[number, number, number] | null> = selectedItems.map((item) =>
-    item.kind === "insert" ? readLiteralVec3(item.options) : null,
-  );
-  const allLiteral = literalPositions.every((p): p is [number, number, number] => p !== null);
-
-  let origin: [number, number, number] = [0, 0, 0];
-  if (allLiteral) {
-    const pts = literalPositions as Array<[number, number, number]>;
-    origin = [
-      Math.min(...pts.map((p) => p[0])),
-      Math.min(...pts.map((p) => p[1])),
-      Math.min(...pts.map((p) => p[2])),
-    ];
+  if (build.options?.entries.some((e) => e.key === "stack")) {
+    throw new Error("Items in a stacked build can't be grouped: their order sets their position.");
   }
 
-  const subLines = selectedItems.map((item, k) => {
+  const groupName = suggestSubcomponentName(doc, requestedName || "group");
+  const before = composeDocument(doc, composeOptions);
+  const placed = sorted.map((i) => before.instances[i]).filter((inst) => inst.copyCount > 0);
+  if (placed.length === 0) throw new Error("None of the selected items places any blocks.");
+  // The corner of what is really there, which repeats can put below every `at:`.
+  const origin = [0, 1, 2].map(
+    (axis) => Math.min(...placed.map((inst) => inst.bounds.min[axis])) + before.origin[axis],
+  );
+
+  const subLines = sorted.map((idx) => {
+    const item = build.items[idx];
     const lineStart = lineStartAt(source, item.span.start);
-    const lineEnd = lineEndAt(source, item.span.end);
-    let text = source.slice(lineStart, lineEnd);
-    if (allLiteral && item.kind === "insert") {
-      const pos = literalPositions[k]!;
-      const rel: [number, number, number] = [
-        pos[0] - origin[0],
-        pos[1] - origin[1],
-        pos[2] - origin[2],
-      ];
-      const shift = -lineStart;
-      const shiftSpan = (s: { start: number; end: number; line: number; col: number }) => ({
-        ...s,
-        start: s.start + shift,
-        end: s.end + shift,
-      });
-      const localInsert: InsertNode = {
-        ...item,
-        span: shiftSpan(item.span),
-        options: item.options
-          ? {
-              span: shiftSpan(item.options.span),
-              entries: item.options.entries.map((e) => ({
-                ...e,
-                span: shiftSpan(e.span),
-                keySpan: shiftSpan(e.keySpan),
-                value: { ...e.value, span: shiftSpan(e.value.span) },
-              })),
-            }
-          : undefined,
-      };
-      text = setInsertOption(text, localInsert, "at", `[${rel[0]}, ${rel[1]}, ${rel[2]}]`);
+    let text = source.slice(lineStart, lineEndAt(source, item.span.end));
+
+    const entry = (key: string) => item.options?.entries.find((e) => e.key === key);
+    const key = entry("at") || !entry("offset") ? "at" : "offset";
+    const node = entry(key)?.value;
+    const position = node ? readLiteralVec3Node(node) : [0, 0, 0];
+    if (!position) throw new Error("Items with a formula for a position can't be grouped.");
+
+    if (origin.some((v) => v !== 0)) {
+      if (item.kind !== "insert") {
+        throw new Error("Inline slices can't be grouped. Give the slice a name and insert it.");
+      }
+      const rel = position.map((v, i) => v - origin[i]);
+      // Edit the item's own lines, so move its offsets to the start of that text.
+      const local = parseDocument(`build:\n${text}`).build!.items[0] as InsertNode;
+      text = setInsertOption(`build:\n${text}`, local, key, `[${rel.join(", ")}]`).slice(7);
     }
     return text.endsWith("\n") ? text : text + "\n";
   });
 
   const firstIdx = sorted[0];
-  const firstItem = doc.build.items[firstIdx];
+  const firstItem = build.items[firstIdx];
   const firstIndentLen = firstItem.span.start - lineStartAt(source, firstItem.span.start);
   const indent = " ".repeat(Math.max(2, firstIndentLen));
-  const replacementLine = `${indent}insert "${groupName}" { at: [${origin[0]}, ${origin[1]}, ${origin[2]}] }\n`;
+  const replacementLine = `${indent}insert "${groupName}" { at: [${origin.join(", ")}] }\n`;
 
   let out = source;
   for (let i = sorted.length - 1; i >= 0; i--) {
-    const item = doc.build.items[sorted[i]];
+    const item = build.items[sorted[i]];
     const start = lineStartAt(out, item.span.start);
     const end = lineEndAt(out, item.span.end);
     out = splice(out, start, end, i === 0 ? replacementLine : "");
   }
 
-  const buildHeaderStart = lineStartAt(out, doc.build.span.start);
-  const subBlock = `subcomponent "${groupName}":\n${subLines.join("")}\n`;
-  out = splice(out, buildHeaderStart, buildHeaderStart, subBlock);
+  // The group resolves overlaps the way the build it came from did.
+  const inherited = (build.options?.entries ?? [])
+    .filter((e) => e.key === "overlap" || e.key === "overlap-mode")
+    .map((e) => ({ key: e.key, valueText: source.slice(e.value.span.start, e.value.span.end) }));
+  const header = [`subcomponent "${groupName}"`, rebuildOptionsBag(inherited)]
+    .filter(Boolean)
+    .join(" ");
+  const buildHeaderStart = lineStartAt(out, build.span.start);
+  out = splice(out, buildHeaderStart, buildHeaderStart, `${header}:\n${subLines.join("")}\n`);
+
+  const after = composeDocument(parseDocument(out, composeOptions), composeOptions);
+  if (after.errors.length > before.errors.length || blocksOf(after) !== blocksOf(before)) {
+    throw new Error("Grouping these would change the build, because their order matters here.");
+  }
 
   return { text: out, groupIndex: firstIdx, groupName };
 }

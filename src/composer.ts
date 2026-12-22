@@ -332,7 +332,8 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
   function nextFreePosition(): [number, number, number] {
     if (!currentScene || currentScene.instances.length === 0) return [0, 0, 0];
     // Place newly inserted component right next to existing scene along +X with 1 block gap.
-    return [currentScene.size[0] + 1, 0, 0];
+    const [x, y, z] = currentScene.origin;
+    return [x + currentScene.size[0] + 1, y, z];
   }
 
   function insertTarget(target: string, isLibraryPath: boolean) {
@@ -668,6 +669,7 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
       nameSpan.textContent = inst.target.split("/").pop() ?? inst.target;
 
       const metaParts: string[] = [];
+      if (inst.copyCount === 0) metaParts.push("not placed");
       if (inst.copyCount > 1) metaParts.push(`×${inst.copyCount}`);
       if (inst.astNode.kind === "insert") {
         const deg = readRotateDeg(getOpt(inst.astNode.options, "rotate"));
@@ -826,13 +828,24 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
       groupBtn.className = "primary-btn";
       groupBtn.dataset.action = "group-selected";
       groupBtn.textContent = "Group";
+      const problem = document.createElement("div");
+      problem.className = "error";
+      problem.role = "alert";
       groupBtn.addEventListener("click", () => {
-        const res = groupBuildItemsIntoSubcomponent(src, doc, indices, nameInput.value);
-        if (res) cb.applySource(res.text, [res.groupIndex]);
+        try {
+          const res = groupBuildItemsIntoSubcomponent(src, doc, indices, nameInput.value, {
+            resolveSchematic: (path) => resolveLibraryDocument(path, isBlock),
+            isBlock,
+            isItem,
+          });
+          if (res) cb.applySource(res.text, [res.groupIndex]);
+        } catch (error) {
+          problem.textContent = error instanceof Error ? error.message : String(error);
+        }
       });
 
       groupRow.append(nameInput, groupBtn);
-      groupSec.append(groupLabel, groupRow);
+      groupSec.append(groupLabel, groupRow, problem);
       wrap.append(groupSec);
 
       // 3. Duplicate & Delete selected

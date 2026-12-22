@@ -86,6 +86,8 @@ export interface ComposeOptions {
 
 export interface ComposedScene {
   size: Vec;
+  /** Where the scene's [0, 0, 0] lies in the coordinates that `at:` is written in. */
+  origin: Vec;
   cells: PlacedCell[];
   instances: PlacedInstance[];
   params: ResolvedParam[];
@@ -144,6 +146,8 @@ function withProvenance(
 
 interface Volume {
   size: Vec;
+  /** Set by containers: what was subtracted to bring the contents to [0, 0, 0]. */
+  origin?: Vec;
   cells: Map<string, VolumeCell>;
   /** Exact per-placed-item bounding boxes (so diagonal/L-shaped shapes keep tight bounds). */
   boxes: Array<{ label: string; aabb: AABB }>;
@@ -157,6 +161,8 @@ interface Volume {
 }
 
 const MAX_REPEAT_COPIES = 4096;
+/** Nested repeats multiply, so the total is limited too. */
+const MAX_BLOCKS = 50_000;
 const HORIZONTAL = "nesw";
 const ALL_DIRS = "neswud";
 
@@ -222,6 +228,55 @@ function transformDir(dir: Dir | "", fn: (d: Dir) => Dir): Dir | "" {
   return dir ? fn(dir) : "";
 }
 
+const PROP_DIRS: Record<string, Dir> = {
+  north: "n",
+  east: "e",
+  south: "s",
+  west: "w",
+  up: "u",
+  down: "d",
+};
+const DIR_PROPS = Object.fromEntries(
+  Object.entries(PROP_DIRS).map(([name, dir]) => [dir, name]),
+) as Record<Dir, string>;
+
+/** A rail's `shape` names its two ends, north or south first for a curve, or the way it climbs. */
+function turnRailShape(shape: string, turn: (name: string) => string): string {
+  const ends = shape.split("_");
+  if (ends[0] === "ascending") return `ascending_${turn(ends[1])}`;
+  const [a, b] = ends.map(turn);
+  const northSouth = (d: string) => d === "north" || d === "south";
+  if (northSouth(a) && northSouth(b)) return "north_south";
+  if (!northSouth(a) && !northSouth(b)) return "east_west";
+  return northSouth(a) ? `${a}_${b}` : `${b}_${a}`;
+}
+
+const RAIL_SHAPE =
+  /^(ascending_(north|east|south|west)|(north|east|south|west)_(north|east|south|west))$/;
+
+/** Turns the raw block states that name directions along with the block. */
+function transformRawProps(
+  props: Record<string, string>,
+  fn: (d: Dir) => Dir,
+): Record<string, string> {
+  const turn = (name: string) =>
+    Object.hasOwn(PROP_DIRS, name) ? DIR_PROPS[fn(PROP_DIRS[name])] : name;
+  return Object.fromEntries(
+    Object.entries(props).map(([key, value]) => {
+      if (key === "facing") return [key, turn(value)];
+      // A crafter's or jigsaw's two directions, such as "east_up".
+      if (key === "orientation") return [key, value.split("_").map(turn).join("_")];
+      // Stairs have a `shape` too, but theirs names no direction.
+      if (key === "shape" && RAIL_SHAPE.test(value)) return [key, turnRailShape(value, turn)];
+      if (key === "axis" && (value === "x" || value === "z")) {
+        const turned = fn(value === "x" ? "e" : "s");
+        return [key, turned === "e" || turned === "w" ? "x" : "z"];
+      }
+      return [turn(key), value];
+    }),
+  );
+}
+
 function transformCellDirs(cell: Cell, fn: (d: Dir) => Dir): Cell {
   let dir = transformDir(cell.dir, fn);
   let setting = cell.setting;
@@ -250,27 +305,7 @@ function transformCellDirs(cell: Cell, fn: (d: Dir) => Dir): Cell {
     ? { ...cell.frame, dir: transformDir(cell.frame.dir as Dir, fn) }
     : undefined;
 
-  let rawProps = cell.rawProps;
-  if (rawProps?.facing) {
-    const dirMap: Record<string, Dir> = {
-      north: "n",
-      east: "e",
-      south: "s",
-      west: "w",
-      up: "u",
-      down: "d",
-    };
-    const nameMap: Record<Dir, string> = {
-      n: "north",
-      e: "east",
-      s: "south",
-      w: "west",
-      u: "up",
-      d: "down",
-    };
-    const d = dirMap[rawProps.facing];
-    if (d) rawProps = { ...rawProps, facing: nameMap[fn(d)] };
-  }
+  const rawProps = cell.rawProps && transformRawProps(cell.rawProps, fn);
 
   return { ...cell, dir, setting, cart, frame, ...(rawProps && { rawProps }) };
 }
@@ -829,8 +864,13 @@ function mergeVolumeInto(
   }));
   const incomingAabbs = shiftedBoxes.map((b) => b.aabb);
 
+  const touching =
+    targetBoxes.length > 0 &&
+    incomingAabbs.length > 0 &&
+    aabbIntersects(unionAabbs(targetBoxes.map((b) => b.aabb)), unionAabbs(incomingAabbs));
+
   // Bounding-box mode checks
-  if (mode === "bounding-box") {
+  if (mode === "bounding-box" && touching) {
     if (policy === "error") {
       for (const inBox of shiftedBoxes) {
         for (const exBox of targetBoxes) {
@@ -859,7 +899,7 @@ function mergeVolumeInto(
     const k = keyOf(pos[0], pos[1], pos[2]);
     const existing = targetCells.get(k);
 
-    if (mode === "bounding-box" && policy === "keep") {
+    if (mode === "bounding-box" && policy === "keep" && touching) {
       if (targetBoxes.some((b) => pointInAabb(pos, b.aabb))) continue;
     } else if (mode === "non-air") {
       if (existing) {
@@ -888,7 +928,7 @@ function mergeVolumeInto(
     });
   }
 
-  targetBoxes.push(...shiftedBoxes);
+  for (const box of shiftedBoxes) targetBoxes.push(box);
   return incomingAabbs;
 }
 
@@ -1469,34 +1509,38 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       const mergedNotes = new Map<number, Note>();
       const mergedLegend = new Map<string, string>();
       const instances: PlacedInstance[] = [];
-      let nextNoteNum = 1;
       let stackCursor = 0;
 
       const allocateNotes = (srcNotes: Map<number, Note>): Map<number, number> => {
         const remap = new Map<number, number>();
         for (const [localNum, note] of srcNotes) {
-          // Deduplicate identical notes cleanly across repeats/imports.
-          const serialized = JSON.stringify(note);
-          let found: number | undefined;
-          for (const [existingNum, existingNote] of mergedNotes) {
-            if (JSON.stringify(existingNote) === serialized) {
-              found = existingNum;
-              break;
+          // This document's own notes keep their numbers.
+          let assigned = docNotes.get(localNum) === note ? localNum : undefined;
+          // Imported ones share a number when identical, and otherwise take a free one.
+          if (assigned === undefined) {
+            const serialized = JSON.stringify(note);
+            for (const [existingNum, existingNote] of mergedNotes) {
+              if (JSON.stringify(existingNote) === serialized) {
+                assigned = existingNum;
+                break;
+              }
             }
           }
-          if (found !== undefined) {
-            remap.set(localNum, found);
-          } else {
-            const assigned = nextNoteNum++;
-            mergedNotes.set(assigned, note);
-            remap.set(localNum, assigned);
+          if (assigned === undefined) {
+            const taken = (n: number) => mergedNotes.has(n) || docNotes.has(n);
+            assigned = localNum;
+            if (taken(assigned)) for (assigned = 1; taken(assigned); assigned++);
           }
+          mergedNotes.set(assigned, note);
+          remap.set(localNum, assigned);
         }
         return remap;
       };
 
-      for (const item of items) {
-        const instId = trackInstances ? `inst_${++instanceCounter}` : "";
+      const ids = items.map(() => (trackInstances ? `inst_${++instanceCounter}` : ""));
+
+      for (const [itemIndex, item] of items.entries()) {
+        const instId = ids[itemIndex];
 
         if (item.kind === "slice") {
           const sliceVol = buildSliceVolume(item, instId);
@@ -1630,6 +1674,14 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         const dims = parseRepeatDims(ins.options, implicitAxis, transformed.size, vars, errors);
         const repeatOffsets = expandRepeatOffsets(dims, transformed.size, vars, ins.span, errors);
         if (repeatOffsets.length === 0) continue;
+        const total = cells.size + transformed.cells.size * repeatOffsets.length;
+        if (total > MAX_BLOCKS) {
+          errors.push({
+            message: `Line ${ins.span.line}: "${targetName}" would bring this to ${total} blocks, over the limit of ${MAX_BLOCKS}.`,
+            span: ins.span,
+          });
+          continue;
+        }
 
         // Assemble repeated copies into a local repeat volume first (checking `repeat-overlap`).
         const repCells = new Map<string, VolumeCell>();
@@ -1740,6 +1792,31 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         }
       }
 
+      // An item that placed nothing (an error, or a repeat of 0) still gets its instance.
+      if (trackInstances) {
+        const placed = new Map(instances.map((inst) => [inst.astNode, inst]));
+        const all = items.map(
+          (item, i): PlacedInstance =>
+            placed.get(item) ?? {
+              id: ids[i],
+              target:
+                item.kind === "slice"
+                  ? "(inline slice)"
+                  : item.target.kind === "string"
+                    ? item.target.value
+                    : item.target.kind === "ident"
+                      ? item.target.name
+                      : "(expression)",
+              astNode: item,
+              bounds: { min: [0, 0, 0], max: [0, 0, 0] },
+              copyCount: 0,
+              resolvedParams: {},
+              children: [],
+            },
+        );
+        instances.splice(0, instances.length, ...all);
+      }
+
       // Normalize container bounds to [0, 0, 0]
       if (boxes.length === 0) {
         return {
@@ -1774,6 +1851,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       ];
       return {
         size,
+        origin: totalBounds.min,
         cells: normCells,
         boxes: normBoxes,
         implicitAxis: stackAxis,
@@ -1944,6 +2022,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
 
   return {
     size: rootRes.volume.size,
+    origin: rootRes.volume.origin ?? [0, 0, 0],
     cells: placedCells,
     instances: rootRes.volume.instances,
     params: rootRes.resolvedParams,
