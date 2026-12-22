@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vite-plus/test";
+import { entries } from "./catalog";
+import { parseRoute, schematicHash } from "./route";
+
+describe("routes", () => {
+  it("links to every shipped schematic", () => {
+    for (const entry of entries) {
+      expect(parseRoute(schematicHash(entry))).toEqual({ view: "viewer", path: entry.path });
+    }
+  });
+
+  it("tells the views apart from schematic paths", () => {
+    expect(parseRoute("")).toEqual({ view: "viewer" });
+    expect(parseRoute("#/")).toEqual({ view: "viewer" });
+    expect(parseRoute("#/compose")).toEqual({ view: "compose" });
+    expect(parseRoute("#/components/torch-clock/")).toEqual({
+      view: "viewer",
+      path: "components/torch-clock",
+    });
+  });
+
+  it("gives a browser-saved schematic no link", () => {
+    expect(schematicHash({ path: "builds/mine", isLocal: true })).toBe("#/");
+  });
+});

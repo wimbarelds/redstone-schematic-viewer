@@ -34,6 +34,10 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
 - **Vanilla Tweaks:** the checkbox switches to the packed textures. To rebuild them from a downloaded pack, run
   `scripts/vanilla-tweaks.ps1 -ZipPath <pack.zip>` from the repository root.
 
+## Links
+
+The address bar links to the schematic on show, for example `#/builds/multi-level-selection-panel` or `#/components/double-piston-extender/vertical`. Only schematics that ship with the app have links; ones saved in your browser do not, and edits are not part of the link.
+
 ## Format (v2)
 
 - **Header:** First `#` line is the title; optional `tier: component|module|build`, `variant:`, `tags:`, and `complexity: easy|medium|hard`.

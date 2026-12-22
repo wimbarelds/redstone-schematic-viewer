@@ -10,7 +10,8 @@ import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
 import { exportLocalLibraryZip, inferSavePath, localSchematicCount } from "./local-library";
 import { resolveBlocks, type PlacedBlock, type Vec } from "./blocks";
 import { kindOf, type View } from "./parser";
-import { createPicker } from "./picker";
+import { createPicker, familyOf } from "./picker";
+import { parseRoute, schematicHash, type Page } from "./route";
 import {
   allBlockIds,
   blockstateProperties,
@@ -47,12 +48,6 @@ complexity: medium
 build:
   insert "smooth_stone" { at: [0, 0, 0], repeat: { x: 4, z: 4 } }
 `;
-
-type Route = "viewer" | "compose";
-
-function readRoute(): Route {
-  return window.location.hash.replace(/^#\/?/, "").startsWith("compose") ? "compose" : "viewer";
-}
 
 /** Chooses initial camera perspective ("top" for flat xz circuits, "side" otherwise). */
 function inferView(doc: DocumentNode, size: Vec): View {
@@ -97,7 +92,7 @@ async function start() {
     resources = vanillaResources = await loadResources();
   }
   let itemIcon = itemIcons(resources);
-  let route: Route = readRoute();
+  let route: Page = parseRoute(window.location.hash).view;
   let doc: DocumentNode;
   let scene: ComposedScene;
   let currentView: View = "side";
@@ -506,7 +501,7 @@ async function start() {
   }
 
   // Route handling (`#/` Viewer vs `#/compose` Composer)
-  function applyRoute(next: Route) {
+  function applyRoute(next: Page) {
     route = next;
     document.body.dataset.route = route;
     $("nav-viewer").ariaCurrent = route === "viewer" ? "page" : null;
@@ -520,7 +515,16 @@ async function start() {
     viewer.draw();
   }
 
-  window.addEventListener("hashchange", () => applyRoute(readRoute()));
+  // The address bar links to the shipped schematic on show, and so does the Viewer tab, which
+  // keeps the link while the Composer is open.
+  let shownPath: string | undefined;
+  function setLink(hash: string) {
+    $<HTMLAnchorElement>("nav-viewer").setAttribute("href", hash);
+    // Replaced, not pushed: going Back should not reload a schematic over your edits.
+    if (route === "viewer") history.replaceState(null, "", hash);
+  }
+  const unknownLink = (path: string) =>
+    ($("info").textContent = `There is no schematic at "${path}".`);
 
   // Local library export button badge & save dialog
   const exportZipBtn = $<HTMLButtonElement>("export-zip");
@@ -539,6 +543,8 @@ async function start() {
   $("new-build").addEventListener("click", () => {
     source.value = NEW_BUILD_TEMPLATE;
     selectedInstanceIds.clear();
+    shownPath = undefined;
+    setLink("#/");
     update(true, [0]);
     if (route !== "compose") {
       window.location.hash = "#/compose";
@@ -804,11 +810,31 @@ async function start() {
   $("info").textContent = hint;
   viewer.enableControls();
   applyRoute(route);
-  createPicker((entry) => {
+  const asked = parseRoute(window.location.hash).path;
+  const found = asked !== undefined && familyOf(asked) !== undefined;
+  // A visit without a link keeps a clean address until a schematic is picked.
+  let linking = found;
+  const picker = createPicker((entry) => {
     source.value = entry.text;
+    shownPath = entry.path;
+    if (linking) setLink(schematicHash(entry));
+    linking = true;
     selectedInstanceIds.clear();
     update(true);
     viewer.reset();
+  }, asked);
+  if (asked !== undefined && !found) {
+    setLink("#/");
+    unknownLink(asked);
+  }
+
+  window.addEventListener("hashchange", () => {
+    const { view, path } = parseRoute(window.location.hash);
+    applyRoute(view);
+    if (path === undefined || path === shownPath) return;
+    if (familyOf(path)) return picker.selectEntry(path);
+    history.replaceState(null, "", $<HTMLAnchorElement>("nav-viewer").getAttribute("href"));
+    unknownLink(path);
   });
 }
 

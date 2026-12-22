@@ -47,7 +47,12 @@ export interface PickerHandle {
   getCurrentEntry(): Entry;
 }
 
-export function createPicker(onPick: (entry: Entry) => void): PickerHandle {
+/** The family behind a path, which may name the family itself or one of its variants. */
+export const familyOf = (path: string) =>
+  families.find((f) => f.id === path || f.variants.some((v) => v.path === path));
+
+/** `initialPath` is the schematic to open with, or the first one when it names none. */
+export function createPicker(onPick: (entry: Entry) => void, initialPath?: string): PickerHandle {
   const tierBar = $("tiers");
   const search = $<HTMLInputElement>("search");
   const categorySelect = $<HTMLSelectElement>("categories");
@@ -57,8 +62,9 @@ export function createPicker(onPick: (entry: Entry) => void): PickerHandle {
   const button = schematics.querySelector("button")!;
 
   let activeTier: Tier | "all" = "all";
-  let currentFamily: Family = families[0];
-  let currentEntry: Entry = currentFamily.variants[0];
+  let currentFamily: Family = (initialPath && familyOf(initialPath)) || families[0];
+  let currentEntry: Entry =
+    currentFamily.variants.find((v) => v.path === initialPath) ?? currentFamily.variants[0];
   let matches: Family[] = families;
 
   // Build tier filter buttons (All / Components / Modules / Builds)
@@ -193,7 +199,7 @@ export function createPicker(onPick: (entry: Entry) => void): PickerHandle {
   }
 
   function selectEntry(path: string) {
-    const fam = families.find((f) => f.variants.some((v) => v.path === path));
+    const fam = familyOf(path);
     if (!fam) return;
     currentFamily = fam;
     currentEntry = fam.variants.find((v) => v.path === path) ?? fam.variants[0];
