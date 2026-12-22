@@ -134,6 +134,8 @@ export function parseRawCellToken(blockId: string, rawToken: string): ParsedCell
   const bare =
     (blockId === "redstone_wire" && state.startsWith("*")) ||
     (blockId === "crafter" && state.startsWith("*")) ||
+    (blockId.endsWith("copper_bulb") && state.startsWith("*")) ||
+    (blockId === "note_block" && state.startsWith("*")) ||
     (blockId.endsWith("_trapdoor") && state.startsWith("*")) ||
     (FRAMES.has(blockId) && state.startsWith("="));
   const dir = bare ? "" : state.charAt(0);
@@ -148,6 +150,14 @@ function shorthandPropNames(blockId: string): Set<string> {
   const kind = kindOf(blockId);
   if (!kind) return set;
 
+  if (blockId.endsWith("copper_bulb")) {
+    set.add("lit");
+    return set;
+  }
+  if (blockId === "note_block") {
+    set.add("powered");
+    return set;
+  }
   if (blockId === "redstone_wire") {
     set.add("power");
     return set;
@@ -168,7 +178,7 @@ function shorthandPropNames(blockId: string): Set<string> {
 
   if (kind.dirs) set.add("facing");
   if (blockId === "repeater") set.add("delay");
-  else if (blockId === "comparator") set.add("mode");
+  else if (blockId === "comparator") set.add("mode").add("powered");
   else if (blockId === "redstone_torch") set.add("lit");
   else if (blockId === "piston" || blockId === "sticky_piston") set.add("extended");
   else if (blockId === "dropper" || blockId === "dispenser" || blockId === "crafter") {
@@ -334,6 +344,10 @@ export function readCellProperties(
     out.facing = parsed.dir ? (DIR_FULL[parsed.dir] ?? "south") : "south";
   } else if (CARTS.has(blockId)) {
     out.facing = parsed.dir ? (DIR_FULL[parsed.dir] ?? "east") : "east";
+  } else if (blockId.endsWith("copper_bulb")) {
+    out.lit = parsed.setting === "*" ? "true" : "false";
+  } else if (blockId === "note_block") {
+    out.powered = parsed.setting === "*" ? "true" : "false";
   } else if (blockId === "redstone_wire") {
     if (parsed.setting.startsWith("*")) {
       const n = parsed.setting.slice(1);
@@ -385,7 +399,8 @@ export function readCellProperties(
     if (blockId === "repeater") {
       out.delay = /^[1-4]$/.test(parsed.setting) ? parsed.setting : "1";
     } else if (blockId === "comparator") {
-      out.mode = parsed.setting === "-" ? "subtract" : "compare";
+      out.mode = parsed.setting.includes("-") ? "subtract" : "compare";
+      out.powered = parsed.setting.includes("*") ? "true" : "false";
     } else if (blockId === "piston" || blockId === "sticky_piston") {
       out.extended = parsed.setting === "*" ? "true" : "false";
     } else if (blockId === "dropper" || blockId === "dispenser" || blockId === "crafter") {
@@ -428,7 +443,13 @@ export function applyCellProperty(
     delete rawProps[propName];
     current[propName] = nextValue;
 
-    if (blockId === "redstone_wire") {
+    if (blockId.endsWith("copper_bulb")) {
+      dir = "";
+      setting = nextValue === "true" ? "*" : "";
+    } else if (blockId === "note_block") {
+      dir = "";
+      setting = nextValue === "true" ? "*" : "";
+    } else if (blockId === "redstone_wire") {
       dir = "";
       setting = nextValue === "0" ? "" : nextValue === "15" ? "*" : `*${nextValue}`;
     } else if (blockId.endsWith("_slab")) {
@@ -490,7 +511,8 @@ export function applyCellProperty(
       if (blockId === "repeater") {
         setting = current.delay && current.delay !== "1" ? current.delay : "";
       } else if (blockId === "comparator") {
-        setting = current.mode === "subtract" ? "-" : "";
+        const subtract = current.mode === "subtract" ? "-" : "";
+        setting = subtract + (current.powered === "true" ? "*" : "");
       } else if (blockId === "piston" || blockId === "sticky_piston") {
         setting = current.extended === "true" ? "*" : "";
       } else if (blockId === "dropper" || blockId === "dispenser" || blockId === "crafter") {

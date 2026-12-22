@@ -455,6 +455,18 @@ function stateSuggestionsForBlock(blockId: string): CompletionItem[] {
         detail: `${dirNames[d]}, compare`,
         kind: "state",
       });
+      out.push({
+        label: `${d}*`,
+        insertText: `${d}*`,
+        detail: `${dirNames[d]}, compare, powered`,
+        kind: "state",
+      });
+      out.push({
+        label: `${d}-*`,
+        insertText: `${d}-*`,
+        detail: `${dirNames[d]}, subtract, powered`,
+        kind: "state",
+      });
     }
   } else if (blockId === "redstone_torch") {
     out.push({ label: "u-", insertText: "u-", detail: "standing, unlit", kind: "state" });
@@ -466,6 +478,10 @@ function stateSuggestionsForBlock(blockId: string): CompletionItem[] {
         kind: "state",
       });
     }
+  } else if (blockId.endsWith("copper_bulb")) {
+    out.push({ label: "*", insertText: "*", detail: "lit", kind: "state" });
+  } else if (blockId === "note_block") {
+    out.push({ label: "*", insertText: "*", detail: "powered", kind: "state" });
   } else if (blockId === "redstone_wire") {
     out.push({ label: "*", insertText: "*", detail: "powered (15)", kind: "state" });
     out.push({ label: "*1", insertText: "*1", detail: "power level 1", kind: "state" });

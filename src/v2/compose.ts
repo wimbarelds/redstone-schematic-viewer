@@ -682,6 +682,8 @@ function parseCellToken(
   const bare =
     (id === "redstone_wire" && state.startsWith("*")) ||
     (id === "crafter" && state.startsWith("*")) ||
+    (id.endsWith("copper_bulb") && state.startsWith("*")) ||
+    (id === "note_block" && state.startsWith("*")) ||
     (id.endsWith("_trapdoor") && state.startsWith("*")) ||
     (FRAMES.has(id) && state.startsWith("="));
   const dir = bare ? "" : state.charAt(0);

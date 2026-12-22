@@ -35,7 +35,8 @@ const ALL = "neswud";
 
 export const KINDS: Record<string, Kind> = {
   hopper: { dirs: "neswd" },
-  comparator: { dirs: HORIZONTAL, setting: /^[=-]?$/ },
+  // "-" subtracts and "=" compares; add "*" when powered.
+  comparator: { dirs: HORIZONTAL, setting: /^[=-]?\*?$/ },
   repeater: { dirs: HORIZONTAL, setting: /^[1-4]?$/ },
   item_frame: { dirs: ALL, optional: true, setting: /^=[a-z0-9_]+$/ },
   glow_item_frame: { dirs: ALL, optional: true, setting: /^=[a-z0-9_]+$/ },
@@ -64,6 +65,8 @@ export const KINDS: Record<string, Kind> = {
 
 export function kindOf(id: string): Kind | undefined {
   if (KINDS[id]) return KINDS[id];
+  if (id === "note_block") return { dirs: "", setting: /^\*?$/ };
+  if (id.endsWith("copper_bulb")) return { dirs: "", setting: /^\*?$/ };
   if (id.endsWith("_slab")) return { dirs: "ud", optional: true, setting: /^d?$/ };
   if (id.endsWith("_trapdoor")) return { dirs: ALL, optional: true, setting: /^[ud]?\*?$/ };
   if (id.endsWith("_button")) return { dirs: ALL, setting: /^\*?$/ };

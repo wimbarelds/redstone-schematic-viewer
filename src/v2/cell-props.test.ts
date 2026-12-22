@@ -28,7 +28,7 @@ describe("cell-props", () => {
     tok = applyCellProperty("comparator", tok, schema, "mode", "subtract");
     expect(tok).toBe("C:e-");
     tok = applyCellProperty("comparator", tok, schema, "powered", "true");
-    expect(tok).toBe("C:e-[powered=true]");
+    expect(tok).toBe("C:e-*");
     // Setting back to default removes the bracketed override
     tok = applyCellProperty("comparator", tok, schema, "powered", "false");
     expect(tok).toBe("C:e-");
@@ -55,13 +55,13 @@ describe("cell-props", () => {
     expect(read.waterlogged).toBe("true");
   });
 
-  it("handles blocks without shorthand via [k=v] (e.g. waxed_copper_bulb)", () => {
+  it("mixes shorthand and [k=v] (e.g. waxed_copper_bulb)", () => {
     const schema = blockstateSchema("waxed_copper_bulb");
     let tok = "Cb";
     tok = applyCellProperty("waxed_copper_bulb", tok, schema, "lit", "true");
-    expect(tok).toBe("Cb[lit=true]");
+    expect(tok).toBe("Cb:*");
     tok = applyCellProperty("waxed_copper_bulb", tok, schema, "powered", "true");
-    expect(tok).toBe("Cb[lit=true,powered=true]");
+    expect(tok).toBe("Cb:*[powered=true]");
     tok = applyCellProperty("waxed_copper_bulb", tok, schema, "lit", "false");
     expect(tok).toBe("Cb[powered=true]");
   });

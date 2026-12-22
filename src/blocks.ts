@@ -150,6 +150,8 @@ function blockState(
       { face, facing: face === "wall" ? facing : "east", powered: String(setting === "*") },
     ];
   }
+  if (id.endsWith("copper_bulb")) return [id, setting === "*" ? { lit: "true" } : {}];
+  if (id === "note_block") return [id, setting === "*" ? { powered: "true" } : {}];
   if (id.endsWith("_wall")) return wallState(id, pos, at);
   if (id.endsWith("_fence")) return fenceState(id, pos, at);
   if (id.endsWith("_pane") || id === "iron_bars") return paneState(id, pos, at);
@@ -164,7 +166,11 @@ function blockState(
     case "comparator":
       return [
         id,
-        { facing: back, mode: setting === "-" ? "subtract" : "compare", powered: "false" },
+        {
+          facing: back,
+          mode: setting.includes("-") ? "subtract" : "compare",
+          powered: String(setting.includes("*")),
+        },
       ];
     // In game, "facing" of an observer is the side it watches.
     case "observer":

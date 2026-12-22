@@ -1,3 +1,4 @@
+import { resolveBlocks } from "../blocks";
 import { describe, expect, it } from "vite-plus/test";
 import { groupBuildItemsIntoSubcomponent } from "./ast-edit";
 import { composeDocument, type ComposedScene } from "./compose";
@@ -102,5 +103,29 @@ notes:
   5 = five
 `);
     expect([...scene.notes.keys()].sort((a, b) => a - b)).toEqual([2, 5]);
+  });
+});
+
+describe("state shorthand", () => {
+  it("reads a powered comparator and a lit copper bulb", () => {
+    const scene = composeDocument(
+      parseDocument(`legend:
+  C  = comparator
+  Cb = waxed_copper_bulb
+  N  = note_block
+slice { plane: xy }:
+  | C:w* | C:w-* | C:w- | Cb:* | Cb | N:* |
+`),
+    );
+    expect(scene.errors).toEqual([]);
+    const states = resolveBlocks(scene.cells, scene.size).blocks.map((b) => b.properties);
+    expect(states.map((p) => [p.mode, p.powered, p.lit])).toEqual([
+      ["compare", "true", undefined],
+      ["subtract", "true", undefined],
+      ["subtract", "false", undefined],
+      [undefined, undefined, "true"],
+      [undefined, undefined, undefined],
+      [undefined, "true", undefined],
+    ]);
   });
 });
