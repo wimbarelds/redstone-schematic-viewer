@@ -23,6 +23,8 @@ import { createCanvasEditor, type EditorDiagnostic } from "./editor/canvas-edito
 import { FRAMES, frameOf } from "./frames";
 import { enableCopy } from "./help";
 import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
+import { describeBlock, showHud } from "./block-hud";
+import { createFlight } from "./flight";
 import { createLayout } from "./layout";
 import { confirmButton, element, escape } from "./elements";
 import { exportZip, inferSavePath, normalizeLibPath } from "./local-library";
@@ -42,6 +44,7 @@ import { isPath } from "./online/shared";
 import { holds, listMaterials } from "./materials";
 import { resolveBlocks, type PlacedBlock, type Vec } from "./blocks";
 import { kindOf, type View } from "./parser";
+import { noteColour } from "./note-marks";
 import { createPicker, describeDocument, findPath } from "./picker";
 import { createPreviews } from "./previews";
 import { parseRoute, schematicHash, type Page } from "./route";
@@ -54,6 +57,7 @@ import {
   loadVanillaTweaksResources,
   type ResourcePack,
 } from "./resources";
+import { setUpSettings } from "./settings";
 import { createTooltip } from "./tooltip";
 import type { Diagnostic, DocumentNode, InsertNode } from "./v2/ast";
 import { deleteBuildItems, nudgeInserts } from "./v2/ast-edit";
@@ -102,6 +106,8 @@ function inferView(doc: DocumentNode, size: Vec): View {
   return "side";
 }
 
+type LayerMode = "all" | "single" | "above" | "below";
+
 async function start() {
   const vtToggle = $<HTMLInputElement>("vt");
   const wantVt = localStorage.getItem("vanilla-tweaks") === "1";
@@ -126,11 +132,13 @@ async function start() {
   let scene: ComposedScene;
   let currentView: View = "side";
   let allBlocks: PlacedBlock[] = [];
-  /** The blocks on show, which the layer slider can limit. */
+  /** The blocks on show: all of them, or those of the chosen layers. */
   let blocks: PlacedBlock[] = [];
-  /** The highest layer on show, counted from 1, or null for all of them. */
-  let layer: number | null = null;
-  let onlyLayer = false;
+  let layerMode: LayerMode = "all";
+  /** The layer that was chosen, counted from 1. The modes that show several include it. */
+  let layer = 1;
+  const layerSelect = $<HTMLSelectElement>("layer-mode");
+  const layerInput = $<HTMLInputElement>("layer");
   let selectedMaterial: string | undefined;
   let blocksByInstance = new Map<string, PlacedBlock[]>();
   let selectedInstanceIds = new Set<string>();
@@ -165,8 +173,6 @@ async function start() {
   document.body.append(icons);
   const iconViewer = new Viewer(icons, resources);
   const iconCache = new Map<string, string>();
-
-  const centre = ([x, y, z]: Vec): Vec => [x + 0.5, y + 0.5, z + 0.5];
 
   /** Dust and rails are infinitely thin, so seen exactly side-on they are drawn by hand. */
   function thinLines() {
@@ -211,18 +217,37 @@ async function start() {
     return `<svg class="thin"><g class="redstone_wire">${lines.join("")}</g>${rails.join("")}</svg>`;
   }
 
-  function placeOverlay() {
+  /** The blocks whose notes are on show. */
+  let marked: PlacedBlock[] = [];
+  /** The note that the pointer is on in the list. */
+  let pointedNote: number | undefined;
+
+  /** Frames the blocks with notes, each in the colour of its note. */
+  function showMarks() {
     const show = $<HTMLInputElement>("badges").checked;
-    const badges = !show
-      ? ""
-      : blocks
-          .filter((b) => b.cell.notes.length && b.primarySlice)
-          .map((b) => {
-            const [x, y] = viewer.project(centre(b.pos));
-            return `<span class="badge" style="left:${x}px;top:${y}px">${b.cell.notes.join(",")}</span>`;
-          })
-          .join("");
-    $("overlay").innerHTML = thinLines() + badges;
+    const isPointed = (b: PlacedBlock) =>
+      pointedNote !== undefined && b.cell.notes.includes(pointedNote);
+    marked = blocks.filter(
+      (b) => (show && b.cell.notes.length > 0 && b.primarySlice) || isPointed(b),
+    );
+    viewer.setMarks(
+      marked.map((block) => {
+        const strong = isPointed(block);
+        return { block, strong, colour: noteColour(strong ? pointedNote! : block.cell.notes[0]) };
+      }),
+      blocks,
+    );
+  }
+
+  function placeOverlay() {
+    const badges = marked.map((block) => {
+      const spot = viewer.labelSpot(block);
+      if (!spot) return "";
+      const { x, y, scale, hidden } = spot;
+      const { notes } = block.cell;
+      return `<span class="badge${hidden ? " hidden" : ""}" style="left:${x}px;top:${y}px;scale:${scale.toFixed(2)};background:${noteColour(notes[0])}">${notes.join(",")}</span>`;
+    });
+    $("overlay").innerHTML = thinLines() + badges.join("");
   }
 
   function highlightNotes(numbers: number[]) {
@@ -263,15 +288,23 @@ async function start() {
 
   const tooltip = createTooltip();
 
-  function showNotes(block: PlacedBlock, event: PointerEvent) {
+  function showNotes(block: PlacedBlock, at: { clientX: number; clientY: number }) {
     const html = block.cell.notes
       .map((n) => {
         const { text, inventory } = scene.notes.get(n) ?? { text: "(not described)" };
-        const words = text ? `<div class="text"><b>${n}</b> ${escape(text)}</div>` : "";
+        const words = text
+          ? `<div class="text"><b style="color:${noteColour(n)}">${n}</b> ${escape(text)}</div>`
+          : "";
         return words + (inventory ? inventoryHtml(inventory, itemIcon) : "");
       })
       .join("");
     if (!html) return tooltip.hide();
+    // The block can be all around the camera here, so stay clear of the crosshair instead.
+    if (viewer.flying) {
+      const [left, top] = [at.clientX - 16, at.clientY - 16];
+      const crosshair = { left, top, right: left + 32, bottom: top + 32 };
+      return tooltip.show(html, crosshair, at.clientX, at.clientY);
+    }
     const [x, y, z] = block.pos;
     const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) =>
       viewer.project([x + (i & 1), y + ((i >> 1) & 1), z + (i >> 2)]),
@@ -285,7 +318,7 @@ async function start() {
       top: top + Math.min(...ys),
       bottom: top + Math.max(...ys),
     };
-    tooltip.show(html, outline, event.clientX, event.clientY);
+    tooltip.show(html, outline, at.clientX, at.clientY);
   }
 
   function renderParamsBar(params: ResolvedParam[]) {
@@ -431,10 +464,14 @@ async function start() {
   });
   const browser = createBrowser(
     previews,
-    (entry) => picker.show(entry),
+    (entry) => {
+      window.location.hash = schematicHash(linkPath(entry));
+      applyRoute("viewer");
+      // Opening it again would only throw away any edits.
+      if (entry.key !== picker.shown()?.key) picker.show(entry);
+    },
     () => picker.shown(),
   );
-  $("browse").addEventListener("click", () => browser.open());
 
   const composer = createComposer({
     getSource: () => source.value,
@@ -452,29 +489,36 @@ async function start() {
     resetPreviewCamera: () => previewViewer.resetFramed(),
   });
 
-  const inLayers = ([, y]: Vec) =>
-    route !== "viewer" || layer === null || (onlyLayer ? y === layer - 1 : y < layer);
+  const inLayers = ([, y]: Vec) => {
+    if (route !== "viewer" || layerMode === "all") return true;
+    if (layerMode === "above") return y >= layer - 1;
+    return layerMode === "below" ? y < layer : y === layer - 1;
+  };
 
   /** Puts the blocks of the chosen layers on show, and lists what they take to build. */
   function showLayers() {
     const height = scene.size[1];
-    if (layer !== null) layer = Math.min(layer, height);
-    if (layer === height && !onlyLayer) layer = null;
-    const top = layer ?? height;
+    layer = Math.max(1, Math.min(layer, height));
 
     $("layers-bar").hidden = height < 2;
-    const slider = $<HTMLInputElement>("layer");
-    slider.max = String(height);
-    slider.value = String(top);
-    $<HTMLInputElement>("layer-only").checked = onlyLayer;
-    const which =
-      layer === null ? "All" : onlyLayer || top === 1 ? `Layer ${top} of` : `Layers 1–${top} of`;
-    const text = `${which} ${height}${layer === null ? " layers" : ""}`;
-    $("layer-text").textContent = slider.ariaValueText = text;
+    layerSelect.value = layerMode;
+    $("layer-stepper").hidden = layerMode === "all";
+    layerInput.max = String(height);
+    layerInput.value = String(layer);
+    $<HTMLButtonElement>("layer-down").disabled = layer === 1;
+    $<HTMLButtonElement>("layer-up").disabled = layer === height;
+    const [from, to] = [layerMode === "above" ? layer : 1, layerMode === "below" ? layer : height];
+    $("layer-text").textContent =
+      layerMode === "all"
+        ? ""
+        : layerMode === "single" || from === to
+          ? `of ${height}`
+          : `Shows ${from}–${to} of ${height}`;
 
     tooltip.hide();
     blocks = allBlocks.filter((b) => inLayers(b.pos));
     viewer.setBlocks(scene.size, currentView, blocks);
+    showMarks();
     renderMaterials();
     updateSelectedOutline();
     syncCaretHighlight();
@@ -486,7 +530,7 @@ async function start() {
     if (!materials.some(({ id }) => id === selectedMaterial)) selectedMaterial = undefined;
     const total = materials.reduce((sum, { count }) => sum + count, 0);
     $("materials-total").textContent =
-      `${total.toLocaleString()} ${layer === null ? "in total" : onlyLayer ? "in this layer" : "in these layers"}`;
+      `${total.toLocaleString()} ${layerMode === "all" ? "in total" : layerMode === "single" ? "in this layer" : "in these layers"}`;
     $("materials").innerHTML = materials
       .map(({ id, name, symbols, count }) => {
         const stacks = count > 64 ? `, ${Math.floor(count / 64)} × 64 + ${count % 64}` : "";
@@ -504,20 +548,39 @@ async function start() {
       node.ariaPressed = String(node.dataset.material === selectedMaterial);
     updateSelectedOutline();
   });
-  $("layer").addEventListener("input", () => {
-    layer = Number($<HTMLInputElement>("layer").value);
+  const materialsSection = $<HTMLDetailsElement>("materials-section");
+  materialsSection.open = localStorage.getItem("materials-open") === "1";
+  materialsSection.addEventListener("toggle", () => {
+    localStorage.setItem("materials-open", materialsSection.open ? "1" : "0");
+    if (materialsSection.open || !selectedMaterial) return;
+    // An outline would be hard to get rid of with its material out of sight.
+    selectedMaterial = undefined;
+    renderMaterials();
+    updateSelectedOutline();
+  });
+  layerSelect.addEventListener("change", () => {
+    layerMode = layerSelect.value as LayerMode;
     showLayers();
   });
-  $("layer-only").addEventListener("change", () => {
-    onlyLayer = $<HTMLInputElement>("layer-only").checked;
-    layer ??= scene.size[1];
+  const goToLayer = (next: number) => {
+    layer = next;
     showLayers();
+  };
+  $("layer-down").addEventListener("click", () => goToLayer(layer - 1));
+  $("layer-up").addEventListener("click", () => goToLayer(layer + 1));
+  layerInput.addEventListener("input", () => {
+    const next = layerInput.valueAsNumber;
+    // Not while the number is still being typed.
+    if (Number.isInteger(next) && next >= 1 && next <= scene.size[1]) goToLayer(next);
   });
+  layerInput.addEventListener("change", () =>
+    goToLayer(Math.round(layerInput.valueAsNumber) || layer),
+  );
 
   /** Starts a newly opened schematic with everything on show. */
   function clearViewOptions() {
-    layer = null;
-    onlyLayer = false;
+    layerMode = "all";
+    layer = 1;
     selectedMaterial = undefined;
   }
 
@@ -586,7 +649,11 @@ async function start() {
     syncCaretHighlight();
 
     if (rebuildParamControls) renderParamsBar(scene.params);
-    describeDocument(doc, scene.size, (label) => browser.open(label));
+    describeDocument(doc, scene.size, (label) => {
+      browser.filterBy(label);
+      window.location.hash = "#/browse";
+    });
+    nameTab();
 
     const messagesEl = $("messages");
     const hasOrderFix = scene.errors.some((m) => m.fix === "section-order");
@@ -614,7 +681,7 @@ async function start() {
       .sort((a, b) => a[0] - b[0])
       .map(([n, { text, inventory }]) => {
         const slots = inventory ? inventoryHtml(inventory, itemIcon) : "";
-        return `<b data-note="${n}">${n}</b><div data-note="${n}">${slots}${escape(text)}</div>`;
+        return `<b data-note="${n}" style="background:${noteColour(n)}">${n}</b><div data-note="${n}">${slots}${escape(text)}</div>`;
       })
       .join("");
     $("notes-title").hidden = !scene.notes.size;
@@ -637,12 +704,23 @@ async function start() {
     else $("info").after($("messages"));
   }
 
-  // Route handling (`#/` Viewer vs `#/compose` Composer)
+  function nameTab() {
+    const page = route === "browse" ? "Browse" : doc?.title || "Untitled";
+    document.title = `${page} · Redstone Schematic Viewer`;
+  }
+
+  // Route handling: `#/` for the Viewer, `#/browse` and `#/compose`
   function applyRoute(next: Page) {
+    flight.stop();
     route = next;
     document.body.dataset.route = route;
     $("nav-viewer").ariaCurrent = route === "viewer" ? "page" : null;
+    $("nav-browse").ariaCurrent = route === "browse" ? "page" : null;
     $("nav-compose").ariaCurrent = route === "compose" ? "page" : null;
+    if (doc) nameTab();
+    // At the start there is no schematic yet to mark as the one on show.
+    browser.setVisible(route === "browse" && doc !== undefined);
+    if (route === "browse") return layout.restore();
     const slot = route === "compose" ? $("compose-source-slot") : $("viewer-source-slot");
     if (editor.element.parentElement !== slot) slot.append(editor.element);
     placeMessages();
@@ -838,7 +916,6 @@ async function start() {
 
   // Hovering outlines the component's non-air voxel shell (in Composer) or block (in Viewer),
   // and clicking in Composer selects the owning component!
-  const hint = "Hover over a block for details.";
   const canvas = $("canvas");
   let downPos: [number, number] | null = null;
 
@@ -850,6 +927,7 @@ async function start() {
   });
 
   canvas.addEventListener("pointerup", (event) => {
+    if (viewer.flying) return void (downPos = null);
     if (!downPos || event.button !== 0) {
       downPos = null;
       return;
@@ -858,8 +936,7 @@ async function start() {
     downPos = null;
     if (dist >= 5) return;
 
-    const positions = blocks.map((block) => block.pos);
-    const block = blocks[viewer.pick(event.offsetX, event.offsetY, positions)];
+    const block = viewer.pick(event.offsetX, event.offsetY, blocks);
 
     if (route === "compose") {
       selectInstance(block?.instanceId ?? null, event.shiftKey);
@@ -891,10 +968,13 @@ async function start() {
   });
 
   canvas.addEventListener("pointermove", (event) => {
+    if (viewer.flying) return;
     if (event.buttons) return tooltip.hide();
-    const positions = blocks.map((block) => block.pos);
-    const block = blocks[viewer.pick(event.offsetX, event.offsetY, positions)];
+    pointAt(viewer.pick(event.offsetX, event.offsetY, blocks), event);
+  });
 
+  /** Outlines and describes the block under the pointer, or under the crosshair. */
+  function pointAt(block: PlacedBlock | undefined, at: { clientX: number; clientY: number }) {
     if (route === "compose") {
       const instId = block?.instanceId ?? "";
       if (instId && !selectedInstanceIds.has(instId)) {
@@ -904,37 +984,25 @@ async function start() {
         viewer.highlightComponent("", []);
       }
     } else {
-      viewer.highlight(block?.pos ?? null);
+      viewer.highlight(block ?? null);
     }
 
     highlightNotes(block?.cell.notes ?? []);
-    if (block) showNotes(block, event);
+    if (block) showNotes(block, at);
     else tooltip.hide();
-    if (!block) return void ($("info").textContent = hint);
-
-    const state = Object.entries(block.properties)
-      .map(([k, v]) => `${k}=${v}`)
-      .join(", ");
-    const inst = block.instanceId
-      ? scene.instances.find((i) => i.id === block.instanceId)
-      : undefined;
-    const owner = route === "compose" && inst ? `[${inst.target}] ` : "";
-    const notes = block.cell.notes
-      .map((n) => {
-        const note = scene.notes.get(n);
-        return ` · note ${n}: ${note ? note.text : "(not described)"}`;
-      })
-      .join("");
-    $("info").textContent =
-      `${owner}${block.cell.token} → ${block.id}${state ? ` [${state}]` : ""}${notes}`;
-  });
+    const inst = route === "compose" && scene.instances.find(({ id }) => id === block?.instanceId);
+    showHud($("block-hud"), block ? describeBlock(block, inst ? inst.target : undefined) : []);
+  }
 
   canvas.addEventListener("wheel", tooltip.hide, { passive: true });
   canvas.addEventListener("pointerleave", () => {
+    if (viewer.flying) return;
     tooltip.hide();
     viewer.highlight(null);
     highlightNotes([]);
-    $("info").textContent = hint;
+    showHud($("block-hud"), []);
+    // Whatever it said has been read by now.
+    $("info").textContent = "";
   });
 
   // Composer keyboard shortcuts: Arrow keys (camera-aligned XZ), PageUp/PageDown (Y), Delete, Escape.
@@ -1046,14 +1114,64 @@ async function start() {
   $("format-compose").addEventListener("click", doFormat);
 
   $("angle").addEventListener("click", () => viewer.reset());
-  $("flat").addEventListener("click", (event) => {
+  const stageClasses = $("stage").classList;
+  function describeCamera() {
+    $("flat").ariaPressed = String(viewer.flat);
+    $("fly").ariaPressed = String(viewer.flying);
+    $("flight").hidden = !viewer.flying;
+    stageClasses.toggle("flying", viewer.flying);
+    if (viewer.flying || window.matchMedia("(hover: none)").matches) return;
+    // Until a block takes its place.
+    const moves = viewer.flat ? ["Drag to pan"] : ["Drag to orbit", "Shift + drag to pan"];
+    const lines = ["Point at a block for details", ...moves, "Scroll to zoom"];
+    showHud(
+      $("block-hud"),
+      lines.map((value) => ({ value })),
+    );
+  }
+  $("flat").addEventListener("click", () => {
     viewer.setFlat(!viewer.flat);
-    (event.currentTarget as HTMLElement).ariaPressed = String(viewer.flat);
-    $("controls").textContent = viewer.flat
-      ? "2D: drag to pan, scroll to zoom"
-      : "Drag to orbit, right-drag or shift-drag to pan, scroll to zoom";
+    describeCamera();
   });
-  $("badges").addEventListener("change", () => viewer.draw());
+
+  let speedTimer = 0;
+  const flight = createFlight(viewer, $<HTMLCanvasElement>("canvas"), {
+    onChange(flying) {
+      $("flight-hint").classList.remove("done");
+      $("flight-speed").classList.add("done");
+      describeCamera();
+      if (!flying) pointAt(undefined, { clientX: 0, clientY: 0 });
+    },
+    onFirstMove: () => $("flight-hint").classList.add("done"),
+    onStep() {
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      const at = { clientX: left + width / 2, clientY: top + height / 2 };
+      pointAt(viewer.pick(width / 2, height / 2, blocks), at);
+    },
+    onSpeed(speed) {
+      $("flight-speed").textContent = `${speed.toFixed(speed < 10 ? 1 : 0)} blocks per second`;
+      $("flight-speed").classList.remove("done");
+      clearTimeout(speedTimer);
+      speedTimer = window.setTimeout(() => $("flight-speed").classList.add("done"), 1000);
+    },
+  });
+  // Keeps the focus on the scene, which flying needs, so that this button can stop it too.
+  $("fly").addEventListener("mousedown", (event) => event.preventDefault());
+  $("fly").addEventListener("click", flight.toggle);
+  setUpSettings({
+    onHoverStyle: (style, width) => viewer.setHoverStyle(style, width),
+    onNotes: showMarks,
+  });
+  const pointAtNote = (event: PointerEvent) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>("[data-note]");
+    const note = event.type === "pointerleave" || !row ? undefined : Number(row.dataset.note);
+    if (note === pointedNote) return;
+    pointedNote = note;
+    highlightNotes(note === undefined ? [] : [note]);
+    showMarks();
+  };
+  $("notes").addEventListener("pointerover", pointAtNote);
+  $("notes").addEventListener("pointerleave", pointAtNote);
   vtToggle.addEventListener("change", async () => {
     const useVt = vtToggle.checked;
     vtToggle.disabled = true;
@@ -1082,7 +1200,8 @@ async function start() {
     }
   });
 
-  $("info").textContent = hint;
+  $("info").textContent = "";
+  describeCamera();
   viewer.enableControls();
   applyRoute(route);
   const back = await finishSignIn();
@@ -1107,6 +1226,8 @@ async function start() {
     },
     found,
   );
+  // Signing in leads back to the page it started from.
+  applyRoute(parseRoute(window.location.hash).view);
   if (asked !== undefined && !found) {
     setLink("#/");
     unknownLink(asked);
@@ -1137,7 +1258,9 @@ async function start() {
     const { view, path } = parseRoute(hash);
     applyRoute(view);
     const shown = picker.shown();
-    if (path === undefined || (shown && path === linkPath(shown))) return;
+    if (view !== "viewer" || (shown && path === linkPath(shown))) return;
+    // Going back to an address without a link does not bring back what was shown then.
+    if (path === undefined) return setLink($("nav-viewer").getAttribute("href")!);
     const entry = await findShared(path);
     if (hash !== window.location.hash) return;
     if (entry) return picker.show(entry);

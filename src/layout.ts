@@ -1,11 +1,33 @@
-// The Viewer's source panel, which can be resized and hidden, and the maximized view of the scene.
+// The Viewer's panels around the scene, which can be resized, and the maximized view of the scene.
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const SIZES = {
-  // Beside the scene, or docked below it on narrow screens.
-  side: { variable: "--panel-width", key: "panel-width", smallest: 280 },
-  bottom: { variable: "--panel-height", key: "panel-height", smallest: 120 },
+interface Dock {
+  /** The style sheet's variable for the size, and where it is saved. */
+  variable: string;
+  key: string;
+  smallest: number;
+  /** Below the scene, rather than beside it. */
+  below: boolean;
+}
+const SOURCE_BESIDE: Dock = {
+  variable: "--panel-width",
+  key: "panel-width",
+  smallest: 280,
+  below: false,
+};
+// On narrow screens.
+const SOURCE_BELOW: Dock = {
+  variable: "--panel-height",
+  key: "panel-height",
+  smallest: 120,
+  below: true,
+};
+const DETAILS: Dock = {
+  variable: "--details-height",
+  key: "details-height",
+  smallest: 48,
+  below: true,
 };
 const COLLAPSED_KEY = "panel-collapsed";
 const KEY_STEP = 24;
@@ -14,47 +36,34 @@ export interface Layout {
   /** Whether the source panel is on screen, for as long as the Viewer is open. */
   readonly sourceShown: boolean;
   showSource(): void;
+  /** Leaves the maximized view. */
+  restore(): void;
 }
 
-/**
- * `onChange` runs when the source panel or the maximized view comes or goes. `escapeTaken` tells
- * whether Escape has something else to do than to leave the maximized view.
- */
-export function createLayout(onChange: () => void, escapeTaken: () => boolean): Layout {
-  const { body, documentElement: root } = document;
-  const panel = $("viewer-left");
-  const divider = $("divider");
-  const collapse = $("collapse");
-  const maximize = $("maximize");
-  const narrow = window.matchMedia("(max-width: 800px)");
+/** Lets a divider resize a panel, and returns a function to call when the layout has changed. */
+function setUpDivider(divider: HTMLElement, panel: HTMLElement, dock: () => Dock) {
+  const { style } = document.documentElement;
+  const panelSize = () => (dock().below ? panel.offsetHeight : panel.offsetWidth);
 
-  const dock = () => (narrow.matches ? SIZES.bottom : SIZES.side);
-  const panelSize = () => (narrow.matches ? panel.offsetHeight : panel.offsetWidth);
-
-  for (const { variable, key } of Object.values(SIZES)) {
-    const saved = Number(localStorage.getItem(key));
-    if (saved > 0) root.style.setProperty(variable, `${saved}px`);
-  }
-  body.classList.toggle("panel-collapsed", localStorage.getItem(COLLAPSED_KEY) === "1");
-
-  function describeDivider() {
-    divider.ariaOrientation = narrow.matches ? "horizontal" : "vertical";
-    const main = panel.parentElement!;
-    const room = narrow.matches ? main.clientHeight : main.clientWidth;
+  function describe() {
+    const { below } = dock();
+    divider.ariaOrientation = below ? "horizontal" : "vertical";
+    const around = panel.parentElement!;
+    const room = below ? around.clientHeight : around.clientWidth;
     if (room) divider.ariaValueNow = String(Math.round((panelSize() / room) * 100));
   }
 
   function resize(size: number) {
     const { variable, smallest } = dock();
-    root.style.setProperty(variable, `${Math.max(smallest, Math.round(size))}px`);
+    style.setProperty(variable, `${Math.max(smallest, Math.round(size))}px`);
     // The style sheet leaves room for the scene, so the panel may end up smaller than asked for.
-    root.style.setProperty(variable, `${panelSize()}px`);
-    describeDivider();
+    style.setProperty(variable, `${panelSize()}px`);
+    describe();
   }
   const save = () => localStorage.setItem(dock().key, String(panelSize()));
 
   let drag: { from: number; size: number } | null = null;
-  const along = (event: PointerEvent) => (narrow.matches ? -event.clientY : event.clientX);
+  const along = (event: PointerEvent) => (dock().below ? -event.clientY : event.clientX);
   divider.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     divider.setPointerCapture(event.pointerId);
@@ -70,26 +79,55 @@ export function createLayout(onChange: () => void, escapeTaken: () => boolean): 
   divider.addEventListener("pointerup", drop);
   divider.addEventListener("pointercancel", drop);
   divider.addEventListener("dblclick", () => {
-    root.style.removeProperty(dock().variable);
+    style.removeProperty(dock().variable);
     localStorage.removeItem(dock().key);
-    describeDivider();
+    describe();
   });
   divider.addEventListener("keydown", (event) => {
-    const [grow, shrink] = narrow.matches ? ["ArrowUp", "ArrowDown"] : ["ArrowRight", "ArrowLeft"];
+    const [grow, shrink] = dock().below ? ["ArrowUp", "ArrowDown"] : ["ArrowRight", "ArrowLeft"];
     if (event.key !== grow && event.key !== shrink) return;
     event.preventDefault();
     resize(panelSize() + (event.key === grow ? KEY_STEP : -KEY_STEP));
     save();
   });
+  return describe;
+}
+
+/**
+ * `onChange` runs when the source panel or the maximized view comes or goes. `escapeTaken` tells
+ * whether Escape has something else to do than to leave the maximized view.
+ */
+export function createLayout(onChange: () => void, escapeTaken: () => boolean): Layout {
+  const { body, documentElement: root } = document;
+  const collapse = $("collapse");
+  const maximize = $("maximize");
+  const narrow = window.matchMedia("(max-width: 800px)");
+
+  for (const { variable, key } of [SOURCE_BESIDE, SOURCE_BELOW, DETAILS]) {
+    const saved = Number(localStorage.getItem(key));
+    if (saved > 0) root.style.setProperty(variable, `${saved}px`);
+  }
+  body.classList.toggle("panel-collapsed", localStorage.getItem(COLLAPSED_KEY) === "1");
+
+  const describeSource = setUpDivider($("divider"), $("viewer-left"), () =>
+    narrow.matches ? SOURCE_BELOW : SOURCE_BESIDE,
+  );
+  const describeDetails = setUpDivider($("details-divider"), $("details"), () => DETAILS);
+  const describeDividers = () => {
+    describeSource();
+    describeDetails();
+  };
 
   function refresh() {
     const collapsed = body.classList.contains("panel-collapsed");
-    collapse.textContent = collapsed ? "Show source" : "Hide source";
+    collapse.title = collapse.ariaLabel = collapsed ? "Show source" : "Hide source";
     collapse.ariaExpanded = String(!collapsed);
     const maximized = body.classList.contains("maximized");
-    maximize.textContent = maximized ? "Restore" : "Maximize";
-    maximize.title = maximized ? "Back to the normal layout (Escape)" : "Fill the window";
-    describeDivider();
+    maximize.ariaPressed = String(maximized);
+    maximize.title = maximize.ariaLabel = maximized
+      ? "Back to the normal layout (Escape)"
+      : "Fill the window";
+    describeDividers();
   }
 
   function setCollapsed(collapsed: boolean) {
@@ -114,12 +152,15 @@ export function createLayout(onChange: () => void, escapeTaken: () => boolean): 
     if (event.defaultPrevented || escapeTaken() || document.querySelector("dialog[open]")) return;
     setMaximized(false);
   });
-  narrow.addEventListener("change", describeDivider);
+  narrow.addEventListener("change", describeDividers);
   refresh();
 
   return {
     get sourceShown() {
       return !body.classList.contains("panel-collapsed") && !body.classList.contains("maximized");
+    },
+    restore() {
+      if (body.classList.contains("maximized")) setMaximized(false);
     },
     showSource() {
       if (body.classList.contains("maximized")) setMaximized(false);

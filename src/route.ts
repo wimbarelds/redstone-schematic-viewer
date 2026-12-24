@@ -1,7 +1,7 @@
-// Hash routes: `#/` and `#/compose` pick the view, and `#/<library path>` links to a schematic: one
+// Hash routes: `#/`, `#/browse` and `#/compose` pick the view, and `#/<library path>` links to a schematic: one
 // that ships with the app, or `@handle/…` for what people share. Hashes, because GitHub Pages cannot serve real paths for a single page.
 
-export type Page = "viewer" | "compose";
+export type Page = "viewer" | "browse" | "compose";
 
 export interface Route {
   view: Page;
@@ -16,7 +16,7 @@ export function parseRoute(hash: string): Route {
   } catch {
     // A mangled escape: look the text up as written, and report it as unknown.
   }
-  if (rest === "compose") return { view: "compose" };
+  if (rest === "browse" || rest === "compose") return { view: rest };
   return rest ? { view: "viewer", path: rest } : { view: "viewer" };
 }
 

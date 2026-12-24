@@ -23,11 +23,18 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
 
 ## Using the app
 
-- **Viewer:** **Browse** searches the library by name, category, tag, author or block, with filters for
-  each of them. Hover a block for its state and notes,
+- **Browse:** search the library by name, category, tag, author or block, with filters for each of them.
+  Picking a schematic opens it in the Viewer.
+- **Viewer:** Hover a block for its state, in the corner of the scene, and its notes,
   or edit the source beside the view, with completion and highlighting. Drag the divider to resize the source
-  panel, or hide it; **Maximize** fills the window with the scene. **Layers** shows the build from the bottom up to
-  a layer, or that layer alone. **Materials** counts the blocks on show: click one to outline it in the scene.
+  panel, or hide it. The buttons on the scene fill the window with it,
+  reset the view or show it in 2D.
+  **Fly** moves you through the build like a spectator in Minecraft: look with the mouse, move with WASD, Space and
+  Shift, scroll to change speed and press Escape to stop. The layers menu shows
+  a single layer, or the build from a layer up or down. Notes and materials
+  are docked below the scene. **Materials** counts the blocks on show: click one to outline it in the scene.
+  Blocks with a note have a frame in the colour of that note: point at a note in the list to make its blocks stand out.
+  The gear opens the settings: notes, Vanilla Tweaks textures, and how the block under the pointer is outlined.
 - **Composer:** place components and single blocks with **Add Component**, then move, rotate, flip,
   repeat or group them. With items selected, the arrow keys move them in the horizontal plane, Page Up and
   Page Down move them up and down (hold Shift for 5 blocks), Delete removes them and Escape clears the selection.
@@ -36,7 +43,7 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
   schematic, and saving under an existing name replaces it.
 - **Community:** everything saved online is public, and shows up under **Community** when browsing. **Add to your
   library** makes a copy, along with the parts it uses, so your builds stay as they are when the original changes.
-- **Vanilla Tweaks:** the checkbox switches to the packed textures. To rebuild them from a downloaded pack, run
+- **Vanilla Tweaks:** the checkbox in the settings switches to the packed textures. To rebuild them from a downloaded pack, run
   `scripts/vanilla-tweaks.ps1 -ZipPath <pack.zip>` from the repository root.
 
 ## Links

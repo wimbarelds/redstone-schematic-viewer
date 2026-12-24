@@ -16,6 +16,7 @@ describe("routes", () => {
     expect(parseRoute("")).toEqual({ view: "viewer" });
     expect(parseRoute("#/")).toEqual({ view: "viewer" });
     expect(parseRoute("#/compose")).toEqual({ view: "compose" });
+    expect(parseRoute("#/browse")).toEqual({ view: "browse" });
     expect(parseRoute("#/components/torch-clock/")).toEqual({
       view: "viewer",
       path: "components/torch-clock",
