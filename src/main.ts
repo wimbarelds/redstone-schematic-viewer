@@ -234,9 +234,9 @@ async function start() {
 
   function placeOverlay() {
     const badges = marked.map((block) => {
-      const { x, y, hidden } = viewer.labelSpot(block);
+      const { x, y, scale, hidden } = viewer.labelSpot(block);
       const { notes } = block.cell;
-      return `<span class="badge${hidden ? " hidden" : ""}" style="left:${x}px;top:${y}px;background:${noteColour(notes[0])}">${notes.join(",")}</span>`;
+      return `<span class="badge${hidden ? " hidden" : ""}" style="left:${x}px;top:${y}px;scale:${scale.toFixed(2)};background:${noteColour(notes[0])}">${notes.join(",")}</span>`;
     });
     $("overlay").innerHTML = thinLines() + badges.join("");
   }

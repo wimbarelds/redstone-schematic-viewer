@@ -83,8 +83,8 @@ interface MaskTarget {
 }
 
 const MIN_DISTANCE = 1.2;
-/** Blocks narrower than this on screen, in pixels, are too small to put a label on. */
-const SMALL = 34;
+/** The room that a label takes up on the side of a block, in pixels. */
+const LABEL = { width: 22, height: 20, smallest: 0.6 };
 /** Where along the side of a block to look whether it is in view. */
 const GRID = [0.1, 0.3, 0.5, 0.7, 0.9];
 
@@ -823,8 +823,7 @@ export class Viewer {
   }
 
   /**
-   * Where on the canvas a label for a marked block goes: on the side that shows the most, or just
-   * above a small block. `hidden` is for blocks that others are in front of.
+   * Where on the canvas a label for a marked block goes: on the side that shows the most. `hidden` is for blocks that others are in front of.
    */
   labelSpot(block: NoteMark["block"]) {
     const box = this.measure(block);
@@ -867,10 +866,7 @@ export class Viewer {
       .sort((a, b) => b.seen - a.seen);
     const largest = faces[0]?.seen ? faces[0] : undefined;
 
-    // A label on a small part, such as a button, would cover all of it.
-    if (right - left < SMALL || bottom - top < SMALL / 2)
-      return { x: (left + right) / 2, y: top - 10, hidden: !largest };
-    if (!largest) return { x: (left + right) / 2, y: (top + bottom) / 2, hidden: true };
+    if (!largest) return { x: (left + right) / 2, y: (top + bottom) / 2, scale: 1, hidden: true };
 
     const { corners, centre, points, inView } = largest;
     const middle = this.project(centre);
@@ -885,7 +881,13 @@ export class Viewer {
       .sort((a, b) => a.order - b.order);
     const spot = spots.find((s) => visible(s.spot))?.spot ?? inView[inView.length >> 1];
     const [x, y] = this.project(spot);
-    return { x, y, hidden: false };
+    // Smaller on small sides, so that it is clear which one it is on.
+    const [sideX, sideY] = [0, 1].map((i) => points.map((point) => point[i]));
+    const room = Math.min(
+      (Math.max(...sideX) - Math.min(...sideX)) / LABEL.width,
+      (Math.max(...sideY) - Math.min(...sideY)) / LABEL.height,
+    );
+    return { x, y, scale: Math.max(LABEL.smallest, Math.min(1, room)), hidden: false };
   }
 
   /** Outlines the block at this position, or none. */
