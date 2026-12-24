@@ -42,6 +42,7 @@ import { isPath } from "./online/shared";
 import { holds, listMaterials } from "./materials";
 import { resolveBlocks, type PlacedBlock, type Vec } from "./blocks";
 import { kindOf, type View } from "./parser";
+import { noteColour } from "./note-marks";
 import { createPicker, describeDocument, findPath } from "./picker";
 import { createPreviews } from "./previews";
 import { parseRoute, schematicHash, type Page } from "./route";
@@ -166,8 +167,6 @@ async function start() {
   const iconViewer = new Viewer(icons, resources);
   const iconCache = new Map<string, string>();
 
-  const centre = ([x, y, z]: Vec): Vec => [x + 0.5, y + 0.5, z + 0.5];
-
   /** Dust and rails are infinitely thin, so seen exactly side-on they are drawn by hand. */
   function thinLines() {
     if (!viewer.flat || currentView !== "side") return "";
@@ -211,18 +210,35 @@ async function start() {
     return `<svg class="thin"><g class="redstone_wire">${lines.join("")}</g>${rails.join("")}</svg>`;
   }
 
-  function placeOverlay() {
+  /** The blocks whose notes are on show. */
+  let marked: PlacedBlock[] = [];
+  /** The note that the pointer is on in the list. */
+  let pointedNote: number | undefined;
+
+  /** Frames the blocks with notes, each in the colour of its note. */
+  function showMarks() {
     const show = $<HTMLInputElement>("badges").checked;
-    const badges = !show
-      ? ""
-      : blocks
-          .filter((b) => b.cell.notes.length && b.primarySlice)
-          .map((b) => {
-            const [x, y] = viewer.project(centre(b.pos));
-            return `<span class="badge" style="left:${x}px;top:${y}px">${b.cell.notes.join(",")}</span>`;
-          })
-          .join("");
-    $("overlay").innerHTML = thinLines() + badges;
+    const isPointed = (b: PlacedBlock) =>
+      pointedNote !== undefined && b.cell.notes.includes(pointedNote);
+    marked = blocks.filter(
+      (b) => (show && b.cell.notes.length > 0 && b.primarySlice) || isPointed(b),
+    );
+    viewer.setMarks(
+      marked.map((block) => {
+        const strong = isPointed(block);
+        return { block, strong, colour: noteColour(strong ? pointedNote! : block.cell.notes[0]) };
+      }),
+      blocks,
+    );
+  }
+
+  function placeOverlay() {
+    const badges = marked.map((block) => {
+      const { x, y, hidden } = viewer.labelSpot(block);
+      const { notes } = block.cell;
+      return `<span class="badge${hidden ? " hidden" : ""}" style="left:${x}px;top:${y}px;background:${noteColour(notes[0])}">${notes.join(",")}</span>`;
+    });
+    $("overlay").innerHTML = thinLines() + badges.join("");
   }
 
   function highlightNotes(numbers: number[]) {
@@ -267,7 +283,9 @@ async function start() {
     const html = block.cell.notes
       .map((n) => {
         const { text, inventory } = scene.notes.get(n) ?? { text: "(not described)" };
-        const words = text ? `<div class="text"><b>${n}</b> ${escape(text)}</div>` : "";
+        const words = text
+          ? `<div class="text"><b style="color:${noteColour(n)}">${n}</b> ${escape(text)}</div>`
+          : "";
         return words + (inventory ? inventoryHtml(inventory, itemIcon) : "");
       })
       .join("");
@@ -479,6 +497,7 @@ async function start() {
     tooltip.hide();
     blocks = allBlocks.filter((b) => inLayers(b.pos));
     viewer.setBlocks(scene.size, currentView, blocks);
+    showMarks();
     renderMaterials();
     updateSelectedOutline();
     syncCaretHighlight();
@@ -622,7 +641,7 @@ async function start() {
       .sort((a, b) => a[0] - b[0])
       .map(([n, { text, inventory }]) => {
         const slots = inventory ? inventoryHtml(inventory, itemIcon) : "";
-        return `<b data-note="${n}">${n}</b><div data-note="${n}">${slots}${escape(text)}</div>`;
+        return `<b data-note="${n}" style="background:${noteColour(n)}">${n}</b><div data-note="${n}">${slots}${escape(text)}</div>`;
       })
       .join("");
     $("notes-title").hidden = !scene.notes.size;
@@ -1071,7 +1090,17 @@ async function start() {
       ? "2D: drag to pan, scroll to zoom"
       : "Drag to orbit, right-drag or shift-drag to pan, scroll to zoom";
   });
-  $("badges").addEventListener("change", () => viewer.draw());
+  $("badges").addEventListener("change", showMarks);
+  const pointAtNote = (event: PointerEvent) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>("[data-note]");
+    const note = event.type === "pointerleave" || !row ? undefined : Number(row.dataset.note);
+    if (note === pointedNote) return;
+    pointedNote = note;
+    highlightNotes(note === undefined ? [] : [note]);
+    showMarks();
+  };
+  $("notes").addEventListener("pointerover", pointAtNote);
+  $("notes").addEventListener("pointerleave", pointAtNote);
   vtToggle.addEventListener("change", async () => {
     const useVt = vtToggle.checked;
     vtToggle.disabled = true;

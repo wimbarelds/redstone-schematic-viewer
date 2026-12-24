@@ -782,11 +782,14 @@ button {
   transform: translate(-50%, -50%);
   padding: 0 5px;
   border-radius: 4px;
-  background: var(--accent);
+  box-shadow: 0 0 0 1px #0009;
   color: #000;
   font:
     bold 12px/16px Consolas,
     monospace;
+}
+.badge.hidden {
+  opacity: 0.55;
 }
 #info {
   min-height: 2.9em;
@@ -904,8 +907,14 @@ button {
   gap: 4px 10px;
 }
 #notes b {
-  color: var(--accent);
-  text-align: right;
+  align-self: start;
+  min-width: 20px;
+  padding: 0 5px;
+  color: #000;
+  font:
+    bold 12px/18px Consolas,
+    monospace;
+  text-align: center;
 }
 
 button[aria-pressed="true"] {
@@ -935,10 +944,12 @@ button[aria-pressed="true"] {
 #notes > * {
   border-radius: 3px;
 }
-#notes .active {
-  background: #40c4ff33;
-  color: var(--text);
-  box-shadow: 0 0 0 2px #40c4ff33;
+#notes div.active {
+  background: #ffffff1c;
+  box-shadow: 0 0 0 3px #ffffff1c;
+}
+#notes b.active {
+  box-shadow: 0 0 0 2px #fff;
 }
 
 /* Inventory slots, coloured as in game. */

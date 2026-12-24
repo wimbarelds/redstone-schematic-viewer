@@ -3,6 +3,15 @@ import { Mesh, Structure, StructureRenderer } from "deepslate";
 import type { Quad, Resources } from "deepslate";
 import { mat4, vec3 } from "gl-matrix";
 import type { PlacedBlock, Vec } from "./blocks";
+import {
+  createMarkPainter,
+  createMeasure,
+  facesOf,
+  isCovered,
+  MARK_SHADERS,
+  type Box,
+  type NoteMark,
+} from "./note-marks";
 import type { View } from "./parser";
 import { fallbackProperties } from "./resources";
 import { buildVoxelShellTriangles } from "./voxel-outline";
@@ -74,6 +83,10 @@ interface MaskTarget {
 }
 
 const MIN_DISTANCE = 1.2;
+/** Blocks narrower than this on screen, in pixels, are too small to put a label on. */
+const SMALL = 34;
+/** Where along the side of a block to look whether it is in view. */
+const GRID = [0.1, 0.3, 0.5, 0.7, 0.9];
 
 export class Viewer {
   private renderer: StructureRenderer;
@@ -94,6 +107,11 @@ export class Viewer {
   private selectKey = "";
   private caretOutline: SilhouetteBatch | null = null;
   private caretKey = "";
+  private measure: ReturnType<typeof createMeasure>;
+  private paintMarks: ReturnType<typeof createMarkPainter>;
+  private marks: Array<NoteMark & { box: Box }> = [];
+  /** The blocks that can hide what is behind them. */
+  private solid: Box[] = [];
   private size: Vec = [1, 1, 1];
   private view: View = "side";
   private yaw = 0;
@@ -127,6 +145,8 @@ export class Viewer {
     });
     this.maskProg = this.createMaskProgram();
     this.silhouetteProg = this.createSilhouetteProgram();
+    this.measure = createMeasure(resources);
+    this.paintMarks = createMarkPainter(this.gl, this.compileProgram(...MARK_SHADERS));
     this.rebuildTransparent();
   }
 
@@ -246,6 +266,7 @@ export class Viewer {
 
   setResources(resources: Resources) {
     this.resources = resources;
+    this.measure = createMeasure(resources);
     this.renderer = new StructureRenderer(this.gl, this.structure, resources, {
       useInvisibleBlockBuffer: false,
     });
@@ -275,6 +296,8 @@ export class Viewer {
     this.structure = structure;
     this.renderer.setStructure(structure);
     this.rebuildTransparent();
+    this.marks = [];
+    this.solid = [];
     this.hovered = null;
     this.clearOutlineBatch("hover");
     this.clearOutlineBatch("select");
@@ -431,6 +454,11 @@ export class Viewer {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       this.drawStructure(this.matrix);
+      if (this.marks.length) {
+        const { projMatrix: projection } = this.renderer as unknown as { projMatrix: mat4 };
+        const flat = this.orthographic;
+        this.paintMarks(this.marks, { projection, view: this.matrix, width, height, ratio, flat });
+      }
       if (this.caretOutline) this.drawSilhouetteBatch(this.caretOutline, width, height, ratio);
       if (this.hoverOutline) this.drawSilhouetteBatch(this.hoverOutline, width, height, ratio);
       if (this.selectOutline) this.drawSilhouetteBatch(this.selectOutline, width, height, ratio);
@@ -783,6 +811,81 @@ export class Viewer {
       ? height / 2 / this.halfHeight
       : height / 2 / Math.tan(FOV / 2) / -point[2];
     return [width / 2 + point[0] * scale, height / 2 - point[1] * scale];
+  }
+
+  /** Puts coloured frames around these blocks, of all the blocks on show. */
+  setMarks(marks: NoteMark[], blocks: NoteMark["block"][]) {
+    this.marks = marks.map((mark) => ({ ...mark, box: this.measure(mark.block) }));
+    this.solid = marks.length
+      ? blocks.filter(({ id }) => !id.endsWith("glass")).map(this.measure)
+      : [];
+    this.draw();
+  }
+
+  /**
+   * Where on the canvas a label for a marked block goes: on the side that shows the most, or just
+   * above a small block. `hidden` is for blocks that others are in front of.
+   */
+  labelSpot(block: NoteMark["block"]) {
+    const box = this.measure(block);
+    const inverse = mat4.invert(mat4.create(), this.matrix) ?? mat4.create();
+    /** Where the point is seen from. In 2D, all lines of sight run in parallel. */
+    const eyeOf = (point: Vec) => {
+      const eye = vec3.create();
+      if (this.orthographic) {
+        vec3.transformMat4(eye, point, this.matrix);
+        eye[2] = 0;
+      }
+      return [...vec3.transformMat4(eye, eye, inverse)] as Vec;
+    };
+    const visible = (point: Vec) => !isCovered(eyeOf(point), point, this.solid);
+
+    const outline = facesOf(box).flatMap(({ corners }) => corners.map((c) => this.project(c)));
+    const xs = outline.map(([x]) => x);
+    const ys = outline.map(([, y]) => y);
+    const [left, right, top, bottom] = [
+      Math.min(...xs),
+      Math.max(...xs),
+      Math.min(...ys),
+      Math.max(...ys),
+    ];
+    const faces = facesOf(box)
+      .filter(({ axis, sign, centre }) => (eyeOf(centre)[axis] - centre[axis]) * sign > 1e-6)
+      .map((face) => {
+        const points = face.corners.map((c) => this.project(c));
+        const area = points.reduce((sum, [x, y], i) => {
+          const [nextX, nextY] = points[(i + 1) % 4];
+          return sum + (x * nextY - nextX * y) / 2;
+        }, 0);
+        // A grid of points tells how much of the side is in view.
+        const [from, along, , up] = face.corners;
+        const inView = GRID.flatMap((u) => GRID.map((v) => [u, v]))
+          .map(([u, v]) => from.map((n, i) => n + (along[i] - n) * u + (up[i] - n) * v) as Vec)
+          .filter(visible);
+        return { ...face, points, inView, seen: Math.abs(area) * inView.length };
+      })
+      .sort((a, b) => b.seen - a.seen);
+    const largest = faces[0]?.seen ? faces[0] : undefined;
+
+    // A label on a small part, such as a button, would cover all of it.
+    if (right - left < SMALL || bottom - top < SMALL / 2)
+      return { x: (left + right) / 2, y: top - 10, hidden: !largest };
+    if (!largest) return { x: (left + right) / 2, y: (top + bottom) / 2, hidden: true };
+
+    const { corners, centre, points, inView } = largest;
+    const middle = this.project(centre);
+    const spots = corners
+      .map((corner, i) => {
+        const [dx, dy] = [middle[0] - points[i][0], middle[1] - points[i][1]];
+        // Far enough from the corner for the label to stay on this side of the block.
+        const inward = Math.min(1, Math.max(12 / Math.abs(dx || 1), 11 / Math.abs(dy || 1)));
+        const spot = corner.map((v, axis) => v + (centre[axis] - v) * inward) as Vec;
+        return { spot, order: points[i][0] + points[i][1] };
+      })
+      .sort((a, b) => a.order - b.order);
+    const spot = spots.find((s) => visible(s.spot))?.spot ?? inView[inView.length >> 1];
+    const [x, y] = this.project(spot);
+    return { x, y, hidden: false };
   }
 
   /** Outlines the block at this position, or none. */

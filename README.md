@@ -29,6 +29,7 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
   or edit the source beside the view, with completion and highlighting. Drag the divider to resize the source
   panel, or hide it; **Maximize** fills the window with the scene. **Layers** shows the build from the bottom up to
   a layer, or that layer alone. **Materials** counts the blocks on show: click one to outline it in the scene.
+  Blocks with a note have a frame in the colour of that note: point at a note in the list to make its blocks stand out.
 - **Composer:** place components and single blocks with **Add Component**, then move, rotate, flip,
   repeat or group them. With items selected, the arrow keys move them in the horizontal plane, Page Up and
   Page Down move them up and down (hold Shift for 5 blocks), Delete removes them and Escape clears the selection.
