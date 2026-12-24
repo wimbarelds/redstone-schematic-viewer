@@ -73,6 +73,8 @@ interface MaskTarget {
   height: number;
 }
 
+const MIN_DISTANCE = 1.2;
+
 export class Viewer {
   private renderer: StructureRenderer;
   private resources: Resources;
@@ -98,6 +100,12 @@ export class Viewer {
   private pitch = 0;
   private distance = 8;
   private pan = [0, 0];
+  /** Whether the user has moved the camera since it was last framed. */
+  private moved = false;
+  /** Whether they zoomed in on a part of it, rather than looking at the whole. */
+  private zoomedIn = false;
+  /** Frames the scene again the way it was last framed. */
+  private frame = () => this.reset();
   private matrix = mat4.create();
   private queued = false;
   private orthographic = false;
@@ -256,7 +264,12 @@ export class Viewer {
     for (const { pos, id, properties } of blocks) {
       structure.addBlock(pos, "minecraft:" + id, { ...fallbackProperties(id), ...properties });
     }
-    const reframe = view !== this.view || size.join() !== this.size.join();
+    const resized = size.join() !== this.size.join();
+    // Another kind of view has another head-on side, so the 2D camera has to start over.
+    const reframe = this.moved
+      ? this.orthographic && view !== this.view
+      : resized || view !== this.view;
+    if (resized && !reframe) this.keepView(size);
     this.size = size;
     this.view = view;
     this.structure = structure;
@@ -291,21 +304,63 @@ export class Viewer {
 
   /** Frames the schematic. The 3D angle is slightly raised, so flat things like dust show. */
   reset() {
+    this.frame = () => this.reset();
     const flat = this.orthographic;
     this.yaw = flat ? 0 : this.view === "side" ? 0.45 : 0;
     this.pitch = this.view === "side" ? (flat ? 0 : 0.4) : flat ? Math.PI / 2 : 1.05;
     this.pan = [0, 0];
-    this.fit();
+    this.moved = this.zoomedIn = false;
+    this.distance = this.framedDistance();
     this.draw();
   }
 
-  private fit() {
+  /**
+   * The closest camera distance at which all 8 corners of the structure are in view. `margin` is
+   * the empty space around it, as a factor.
+   */
+  private fitDistance(yaw: number, pitch: number, aspect: number, margin: number) {
     const [w, h, d] = this.size;
-    const tall = this.view === "side" ? h : d;
+    const rot = this.rotation(yaw, pitch);
+    const tan = Math.tan(FOV / 2);
+    let distance = 0;
+    for (let mask = 0; mask < 8; mask++) {
+      const corner = vec3.fromValues(
+        mask & 1 ? w / 2 : -w / 2,
+        mask & 2 ? h / 2 : -h / 2,
+        mask & 4 ? d / 2 : -d / 2,
+      );
+      const [x, y, z] = vec3.transformMat4(corner, corner, rot);
+      const half = Math.max(Math.abs(y), Math.abs(x) / aspect) * margin;
+      // Nearer corners look bigger in 3D. In 2D, depth makes no difference.
+      distance = Math.max(distance, half / tan + (this.orthographic ? 0 : z));
+    }
+    return distance;
+  }
+
+  private rotation(yaw: number, pitch: number) {
+    const rot = mat4.create();
+    mat4.rotateX(rot, rot, pitch);
+    return mat4.rotateY(rot, rot, yaw);
+  }
+
+  /** The distance that frames the schematic from the current angle. */
+  private framedDistance() {
     const aspect = this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight);
-    const half = Math.max(tall, w / aspect) / 2 + 0.6;
-    const depth = this.orthographic ? 0 : (this.view === "side" ? d : h) / 2 + 0.5;
-    this.distance = half / Math.tan(FOV / 2) + depth;
+    return this.fitDistance(this.yaw, this.pitch, aspect || 1, 1.1);
+  }
+
+  /** Takes on a new size without turning the camera, once the user has chosen their own view. */
+  private keepView(size: Vec) {
+    const grown = size.map((n, i) => (n - this.size[i]) / 2) as Vec;
+    this.size = size;
+    if (!this.zoomedIn) {
+      this.distance = Math.max(this.distance, this.framedDistance());
+      return;
+    }
+    // Zoomed in on a detail: the camera turns around the centre, so make up for its shift.
+    const [x, y, z] = vec3.transformMat4(vec3.create(), grown, this.rotation(this.yaw, this.pitch));
+    this.pan = [this.pan[0] + x, this.pan[1] + y];
+    if (!this.orthographic) this.distance = Math.max(MIN_DISTANCE, this.distance - z);
   }
 
   /** Computes camera yaw, pitch, and distance to frame all 8 corners of this.size. */
@@ -322,31 +377,13 @@ export class Viewer {
     const yaw = isSingle ? 0.7 : 0.55;
     const pitch = isSingle ? 0.55 : this.view === "top" ? 0.92 : 0.42;
 
-    const rot = mat4.create();
-    mat4.rotateX(rot, rot, pitch);
-    mat4.rotateY(rot, rot, yaw);
-    let maxAbsX = 0;
-    let maxAbsY = 0;
-    let maxZ = 0;
-    for (let mask = 0; mask < 8; mask++) {
-      const corner = vec3.fromValues(
-        mask & 1 ? w / 2 : -w / 2,
-        mask & 2 ? h / 2 : -h / 2,
-        mask & 4 ? d / 2 : -d / 2,
-      );
-      vec3.transformMat4(corner, corner, rot);
-      maxAbsX = Math.max(maxAbsX, Math.abs(corner[0]));
-      maxAbsY = Math.max(maxAbsY, Math.abs(corner[1]));
-      maxZ = Math.max(maxZ, corner[2]);
-    }
-    const aspect = width / Math.max(1, height);
-    const tanHalf = Math.tan(FOV / 2);
-    const distance = Math.max(maxAbsY / tanHalf, maxAbsX / (tanHalf * aspect)) * 1.15 + maxZ;
+    const distance = this.fitDistance(yaw, pitch, width / Math.max(1, height), 1.15);
     return { yaw, pitch, distance };
   }
 
   /** Frames the schematic tightly in 3D (matching thumbnail framing), resetting pan and angle. */
   resetFramed() {
+    this.frame = () => this.resetFramed();
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
     const cam = this.computeFramedCamera(width, height);
@@ -354,6 +391,7 @@ export class Viewer {
     this.pitch = cam.pitch;
     this.distance = cam.distance;
     this.pan = [0, 0];
+    this.moved = this.zoomedIn = false;
     this.draw();
   }
 
@@ -838,6 +876,7 @@ export class Viewer {
       const dx = e.clientX - last[0];
       const dy = e.clientY - last[1];
       last = [e.clientX, e.clientY];
+      if (dx || dy) this.moved = true;
       if (this.orthographic || e.buttons & 6 || e.shiftKey) {
         const unit = (2 * this.distance * Math.tan(FOV / 2)) / canvas.clientHeight;
         this.pan = [this.pan[0] + dx * unit, this.pan[1] - dy * unit];
@@ -851,17 +890,27 @@ export class Viewer {
       "wheel",
       (e) => {
         e.preventDefault();
-        this.distance = Math.max(1.2, Math.min(120, this.distance * Math.exp(e.deltaY * 0.001)));
+        this.moved = true;
+        const furthest = Math.max(120, this.framedDistance() * 1.5);
+        const distance = this.distance * Math.exp(e.deltaY * 0.001);
+        this.distance = Math.max(MIN_DISTANCE, Math.min(furthest, distance));
+        this.zoomedIn = this.distance < this.framedDistance();
         this.draw();
       },
       { passive: false },
     );
-    new ResizeObserver(() => this.draw()).observe(canvas);
+    new ResizeObserver(() => {
+      if (!canvas.clientWidth || !canvas.clientHeight) return;
+      if (!this.moved) return this.frame();
+      if (!this.zoomedIn) this.distance = Math.max(this.distance, this.framedDistance());
+      this.draw();
+    }).observe(canvas);
   }
 
-  /** A small picture of one block, for the legend. */
+  /** A small picture of one block, for the legend. Small models are enlarged to fill it. */
   snapshot(id: string, properties: Record<string, string>) {
-    return this.snapshotScene([1, 1, 1], "side", [{ pos: [0, 0, 0], id, properties }], 80, 80);
+    const block = { pos: [0, 0, 0] as Vec, id, properties };
+    return cropped(this.snapshotScene([1, 1, 1], "side", [block], 320, 320), 80);
   }
 
   /** Renders a framed 3D thumbnail of any composed schematic onto this offscreen canvas. */
@@ -871,7 +920,7 @@ export class Viewer {
     blocks: Array<Pick<PlacedBlock, "pos" | "id" | "properties">>,
     width: number,
     height: number,
-  ): string {
+  ): HTMLCanvasElement {
     const structure = new Structure(size);
     for (const { pos, id, properties } of blocks) {
       structure.addBlock(pos, "minecraft:" + id, { ...fallbackProperties(id), ...properties });
@@ -887,6 +936,9 @@ export class Viewer {
       canvas.width = width;
       canvas.height = height;
     }
+    // deepslate takes the aspect ratio from the size on the page.
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
     this.renderer.setViewport(0, 0, width, height);
 
     const [w, h, d] = size;
@@ -901,6 +953,38 @@ export class Viewer {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.drawStructure(matrix);
-    return canvas.toDataURL();
+    return canvas;
   }
+}
+
+/** A square picture of what is drawn on a canvas, without most of the empty space around it. */
+function cropped(source: HTMLCanvasElement, side: number): string {
+  const { width, height } = source;
+  const copy = document.createElement("canvas");
+  Object.assign(copy, { width, height });
+  const pixels = copy.getContext("2d", { willReadFrequently: true })!;
+  pixels.drawImage(source, 0, 0);
+  const { data } = pixels.getImageData(0, 0, width, height);
+  let [left, top, right, bottom] = [width, height, 0, 0];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!data[(y * width + x) * 4 + 3]) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x + 1);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + 1);
+    }
+  }
+  const picture = document.createElement("canvas");
+  picture.width = picture.height = side;
+  if (right > left) {
+    // Up to three times as large, so a button still looks smaller than a block.
+    const size = Math.max((right - left) * 1.08, (bottom - top) * 1.08, width / 3);
+    const x = (left + right - size) / 2;
+    const y = (top + bottom - size) / 2;
+    const context = picture.getContext("2d")!;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(copy, x, y, size, size, 0, 0, side, side);
+  }
+  return picture.toDataURL();
 }

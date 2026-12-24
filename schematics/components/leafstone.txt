@@ -1,7 +1,7 @@
 # Leafstone
 tier: component
-tags: Signal transmission
-complexity: medium
+category: signals
+layout: horizontal
 
 legend:
   R  = redstone_wire

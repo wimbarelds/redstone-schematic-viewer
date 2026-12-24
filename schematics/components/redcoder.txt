@@ -1,7 +1,8 @@
 # Redcoder
-tier: module
-tags: Pulse and logic
-complexity: medium
+tier: component
+category: logic
+layout: 3d
+tags: signal strength
 
 params:
   slices = 5 { min: 1, max: 32 }

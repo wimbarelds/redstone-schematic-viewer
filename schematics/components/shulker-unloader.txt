@@ -1,7 +1,8 @@
 # 1WT shulker box unloader
-tier: module
-tags: Shulker boxes
-complexity: hard
+tier: component
+category: storage
+layout: vertical
+tags: shulker box, unloader, tileable
 
 legend:
   H  = hopper

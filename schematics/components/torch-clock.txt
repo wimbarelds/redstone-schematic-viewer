@@ -1,7 +1,8 @@
 # Torch clock
 tier: component
-tags: Clocks and timers
-complexity: easy
+category: clocks
+layout: horizontal
+tags: timing
 
 legend:
   S = smooth_stone

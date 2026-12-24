@@ -1,7 +1,8 @@
 # Bubble column (upwards)
 tier: component
-tags: Signal transmission
-complexity: medium
+category: signals
+layout: vertical
+tags: upwards
 
 legend:
   L  = lever

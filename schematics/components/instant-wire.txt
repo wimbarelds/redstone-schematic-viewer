@@ -1,7 +1,8 @@
 # Instant wire
 tier: component
-tags: Signal transmission
-complexity: hard
+category: signals
+layout: vertical
+tags: instant
 
 legend:
   N  = note_block

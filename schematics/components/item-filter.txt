@@ -1,7 +1,9 @@
 # Item filter
-tier: module
-tags: Item handling
-complexity: medium
+tier: component
+category: storage
+layout: vertical
+author: ImpulseSV
+tags: sorting
 
 legend:
   H  = hopper

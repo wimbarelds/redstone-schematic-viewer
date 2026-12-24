@@ -1,7 +1,6 @@
 # 1-wide 2x2 piston door
 tier: build
-tags: Utility
-complexity: easy
+layout: vertical
 
 legend:
   S  = smooth_stone

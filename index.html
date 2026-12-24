@@ -35,51 +35,49 @@
         <div id="outliner" class="outliner"></div>
       </section>
       <section id="viewer-left" class="viewer-only">
-        <h1>Schematic</h1>
-        <div class="picker">
-          <div id="tiers" class="tiers" role="group" aria-label="Tier filter"></div>
-          <input
-            id="search"
-            type="search"
-            placeholder="Search schematics (Enter loads the first)"
-            aria-label="Search schematics"
-          />
-          <div class="filters">
-            <label
-              >Category
-              <span class="combo"><select id="categories" multiple size="1"></select></span
-            ></label>
-            <label
-              >Complexity <span class="combo"><select id="levels" multiple size="1"></select></span
-            ></label>
-          </div>
-          <select id="schematic" aria-label="Schematic">
-            <button type="button"><selectedcontent></selectedcontent></button>
-          </select>
-          <div id="variants" class="variants" hidden></div>
-          <div class="status muted">
-            <span id="count"></span>
-            <button id="format" type="button" title="Align slice tables and legend">Format</button>
-            <button id="clear" type="button">Clear filters</button>
-            <button
-              class="help-button"
-              type="button"
-              popovertarget="help"
-              aria-label="How to read and write a schematic"
-              title="How to read and write a schematic"
-            >
-              ?
-            </button>
-          </div>
+        <div class="panel-head">
+          <h1 id="schematic-name"></h1>
+          <button id="browse" type="button" class="primary-btn" aria-haspopup="dialog">
+            Browse…
+          </button>
+        </div>
+        <div id="schematic-facts" class="schematic-facts muted"></div>
+        <div id="schematic-tags" class="chips" role="group" aria-label="Tags"></div>
+        <div id="variants" class="variants" hidden></div>
+        <div class="panel-head source-head">
+          <h2>Source</h2>
+          <button id="format" type="button" title="Align slice tables and legend">Format</button>
+          <button
+            class="help-button"
+            type="button"
+            popovertarget="help"
+            aria-label="How to read and write a schematic"
+            title="How to read and write a schematic"
+          >
+            ?
+          </button>
         </div>
         <div id="viewer-source-slot">
           <textarea id="source" spellcheck="false" aria-label="Schematic text"></textarea>
         </div>
       </section>
+      <div
+        id="divider"
+        class="viewer-only"
+        role="separator"
+        tabindex="0"
+        aria-controls="viewer-left"
+        aria-label="Resize the source panel"
+        title="Drag to resize, double-click to reset"
+      ></div>
       <section id="stage-panel">
         <div class="bar">
+          <button id="collapse" class="viewer-only" type="button" aria-controls="viewer-left">
+            Hide source
+          </button>
           <button id="angle" type="button">Reset view</button>
           <button id="flat" type="button" aria-pressed="false">2D head-on</button>
+          <button id="maximize" type="button">Maximize</button>
           <label><input id="badges" type="checkbox" checked /> Note numbers</label>
           <label><input id="vt" type="checkbox" /> Vanilla Tweaks</label>
           <a class="muted" href="https://vanillatweaks.net/" target="_blank" rel="noopener"
@@ -90,14 +88,21 @@
           >
         </div>
         <div id="params-bar" class="bar params-bar" hidden></div>
+        <div id="layers-bar" class="bar params-bar viewer-only" hidden>
+          <label class="param-control layer-control"
+            ><span>Layers</span> <input id="layer" type="range" min="1" step="1"
+          /></label>
+          <output id="layer-text" for="layer"></output>
+          <label><input id="layer-only" type="checkbox" /> Only this layer</label>
+        </div>
         <div id="stage">
           <canvas id="canvas" tabindex="0"></canvas>
           <div id="overlay"></div>
         </div>
         <div id="info" class="muted">Loading block models…</div>
         <div id="messages" role="status"></div>
-        <h2 class="viewer-only">Legend</h2>
-        <div id="legend" class="viewer-only"></div>
+        <h2 class="viewer-only">Materials <span id="materials-total" class="muted"></span></h2>
+        <div id="materials" class="viewer-only"></div>
         <h2 id="notes-title" class="viewer-only">Notes</h2>
         <div id="notes" class="viewer-only"></div>
       </section>
@@ -124,6 +129,48 @@
         <div id="compose-source-slot"></div>
       </section>
     </main>
+    <dialog id="browse-dialog" aria-labelledby="browse-title">
+      <div class="browse-shell">
+        <header class="add-dialog-head">
+          <h2 id="browse-title">Browse schematics</h2>
+          <input
+            id="browse-search"
+            type="search"
+            placeholder="Search by name, category, tag, author or block"
+            title="Enter opens the first result"
+            aria-label="Search schematics"
+          />
+          <label class="browse-sort muted"
+            >Sort
+            <select id="browse-sort">
+              <option value="name">Name</option>
+              <option value="large">Largest first</option>
+              <option value="small">Smallest first</option>
+            </select></label
+          >
+          <button type="button" id="browse-close" aria-label="Close">✕</button>
+        </header>
+        <details id="browse-filters">
+          <summary>Filters</summary>
+          <div id="browse-facets"></div>
+          <label class="facet-group">
+            <h3>Contains block</h3>
+            <input
+              id="browse-block"
+              type="text"
+              list="browse-blocks"
+              placeholder="Observer, hopper…"
+              autocomplete="off"
+            />
+          </label>
+          <datalist id="browse-blocks"></datalist>
+        </details>
+        <div class="browse-results">
+          <div id="browse-chosen" class="chips"></div>
+          <div id="browse-grid" class="add-grid"></div>
+        </div>
+      </div>
+    </dialog>
     <dialog id="add-dialog" aria-labelledby="add-dialog-title">
       <div class="add-dialog-shell">
         <header class="add-dialog-head">
@@ -201,8 +248,10 @@
       <pre>
 # Etho hopper clock
 tier: component
-tags: Clocks and timers
-complexity: medium
+category: clocks
+layout: horizontal
+author: Etho
+tags: timing
 
 params:
   delay-ticks = 64 { min: 8, max: 2560, step: 8 }
@@ -233,9 +282,15 @@ notes:
       <ul>
         <li>The first <code>#</code> line is the name.</li>
         <li>
-          <code>tier: component | module | build</code>, optional <code>variant:</code>,
-          <code>tags:</code>, and <code>complexity: easy | medium | hard</code> organize the picker.
+          <code>tier: component | build</code> says whether it is a part to build with or a complete
+          contraption. <code>variant:</code> tells apart versions of the same design.
         </li>
+        <li>
+          <code>category:</code> takes one word of your choice, such as <code>clocks</code>,
+          <code>layout: vertical | horizontal | 3d</code> is its shape, and <code>author:</code>
+          says who designed it. Each is a filter when browsing.
+        </li>
+        <li><code>tags: timing, tileable</code> takes any other words to find it by.</li>
       </ul>
 
       <h3>Parameters &amp; Derived Values</h3>

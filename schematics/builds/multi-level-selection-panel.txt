@@ -1,7 +1,8 @@
 # Multi-level synchronized selection panel
 tier: build
-tags: Pulse and logic
-complexity: hard
+category: logic
+layout: 3d
+tags: control panel
 
 params:
   slices = 5 { min: 1, max: 15 }

@@ -16,8 +16,10 @@ function completeAt(sourceWithCaret: string, explicit = false) {
     blockProps: blockstateProperties,
     libraryEntries: () => [
       { path: "components/etho-hopper-clock", name: "Hopper clock (Etho)", tier: "component" },
-      { path: "modules/item-sorter", name: "ImpulseSV item sorter", tier: "module" },
+      { path: "components/item-sorter", name: "ImpulseSV item sorter", tier: "component" },
     ],
+    libraryLabels: (name) =>
+      ({ tags: ["timing", "minecart"], category: ["clocks"], author: ["Etho"], layout: [] })[name],
     resolveLibraryParams: (p) => (p === "components/etho-hopper-clock" ? ["delay-ticks"] : []),
     explicit,
   };
@@ -32,6 +34,16 @@ describe("getCompletions", () => {
     expect(wire?.items.some((i) => i.label === "redstone_wire")).toBe(true);
     const dust = completeAt("legend:\n  R = redstone_d<caret>");
     expect(dust?.items.some((i) => i.label === "redstone_dust")).toBe(true);
+  });
+
+  it("completes tags and attributes from the library, except tags already there", () => {
+    const labels = (text: string) => completeAt(text)?.items.map((i) => i.label);
+    expect(labels("tags: ti<caret>")).toContain("timing");
+    expect(labels("tags: Timing, <caret>")).toEqual(["minecart"]);
+    expect(labels("tags: timing, mine<caret>")).toEqual(["minecart"]);
+    expect(labels("category: <caret>")).toEqual(["clocks"]);
+    expect(labels("author: e<caret>")).toEqual(["Etho"]);
+    expect(labels("layout: <caret>")).toEqual(["vertical", "horizontal", "3d"]);
   });
 
   it("completes library paths inside imports:", () => {

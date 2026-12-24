@@ -70,8 +70,7 @@ export function localSchematicCount(): number {
 /** Suggests a clean library path like `builds/froglight-farm` from schematic headers. */
 export function inferSavePath(text: string): string {
   const tierMatch = text.match(/^\s*tier\s*:\s*(\S+)/im)?.[1]?.toLowerCase();
-  const folder =
-    tierMatch === "component" ? "components" : tierMatch === "module" ? "modules" : "builds";
+  const folder = tierMatch === "component" ? "components" : "builds";
   const title = text.match(/^#\s*(.+)/)?.[1]?.trim() ?? "untitled";
   const slug =
     title

@@ -1,9 +1,8 @@
 // Visual Composer UI: Scene Outliner, Add Component preview modal, and surgical AST Inspector.
-import { resolveBlocks, type PlacedBlock, type Vec } from "./blocks";
+import type { Vec } from "./blocks";
 import { entries, onCatalogChange, resolveLibraryDocument } from "./catalog";
-import { frameOf } from "./frames";
 import { isItem } from "./items";
-import type { View } from "./parser";
+import { createLazyPictures, picture, type Previews, type PreviewScene } from "./previews";
 import { isBlock } from "./resources";
 import type { DocumentNode, ExprNode, InsertNode, OptionsBagNode } from "./v2/ast";
 import {
@@ -19,7 +18,7 @@ import {
   setInsertParam,
   suggestSubcomponentName,
 } from "./v2/ast-edit";
-import { composeDocument, type ComposedScene, type PlacedInstance } from "./v2/compose";
+import type { ComposedScene, PlacedInstance } from "./v2/compose";
 import { evalExpr, type Value } from "./v2/expr";
 import { parseDocument } from "./v2/parser";
 
@@ -46,28 +45,15 @@ const COMMON_BLOCKS = [
   "oak_trapdoor:e",
 ];
 
-type AddTab = "component" | "module" | "local" | "block";
-
-export interface PreviewScene {
-  size: Vec;
-  view: View;
-  blocks: PlacedBlock[];
-}
+type AddTab = "component" | "local" | "block";
 
 export interface ComposerCallbacks {
   getSource: () => string;
   applySource: (nextSource: string, keepSelectionIndices?: number[]) => void;
   onSelectInstance: (instanceId: string | null, additive: boolean) => void;
-  renderPreview: (
-    size: Vec,
-    view: View,
-    blocks: PlacedBlock[],
-    width: number,
-    height: number,
-  ) => string;
+  previews: Previews;
   setPreviewScene: (scene: PreviewScene | null) => void;
   resetPreviewCamera: () => void;
-  ensureFrame: (id: string, item: string) => void;
 }
 
 export interface ComposerHandle {
@@ -207,7 +193,7 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
     tags?: string[];
     variant?: string;
     params?: string[];
-    buildPreviewScene: () => { size: Vec; view: View; blocks: PlacedBlock[] } | null;
+    buildPreviewScene: () => PreviewScene | null;
   }
 
   let activeTab: AddTab = "component";
@@ -220,42 +206,8 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
   const sceneCache = new Map<string, PreviewScene | null>();
   const metaCache = new Map<string, { size: Vec; blockCount: number; params: string[] }>();
 
-  let renderQueue: Array<{ candidate: AddCandidate; imgBox: HTMLElement }> = [];
-  let queueFrame = 0;
-  let observer: IntersectionObserver | null = null;
-
-  const inferDocView = (doc: DocumentNode, size: Vec): View => {
-    const planes: string[] = [];
-    for (const s of doc.slices) {
-      const p = s.options?.entries.find((e) => e.key === "plane")?.value;
-      if (p?.kind === "ident") planes.push(p.name.toLowerCase());
-      else if (p?.kind === "string") planes.push(p.value.toLowerCase());
-    }
-    return planes.length > 0 && planes.every((p) => p === "xz") && size[1] <= 3 ? "top" : "side";
-  };
-
-  const buildSceneForDoc = (
-    doc: DocumentNode,
-  ): { size: Vec; view: View; blocks: PlacedBlock[]; paramNames: string[] } | null => {
-    const composed = composeDocument(doc, {
-      resolveSchematic: (path) => resolveLibraryDocument(path, isBlock),
-      isBlock,
-      isItem,
-    });
-    if (composed.cells.length === 0) return null;
-    for (const placed of composed.cells) {
-      const frame = frameOf(placed.cell);
-      if (frame) cb.ensureFrame(frame.id, frame.item);
-    }
-    const view = inferDocView(doc, composed.size);
-    const resolved = resolveBlocks(composed.cells, composed.size, view === "top");
-    return {
-      size: resolved.size,
-      view,
-      blocks: resolved.blocks,
-      paramNames: composed.params.map((p) => p.name),
-    };
-  };
+  const pictures = createLazyPictures(addGridEl);
+  const buildSceneForDoc = cb.previews.sceneFor;
 
   const getPreviewScene = (cand: AddCandidate): PreviewScene | null => {
     if (sceneCache.has(cand.cacheKey)) return sceneCache.get(cand.cacheKey) ?? null;
@@ -276,41 +228,13 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
     if (hit) return hit;
     const preview = getPreviewScene(cand);
     if (!preview) return null;
-    const url = cb.renderPreview(preview.size, preview.view, preview.blocks, 160, 120);
+    const url = cb.previews.render(preview, 160, 120);
     thumbCache.set(cand.cacheKey, url);
     return url;
   };
 
-  function flushThumbQueue() {
-    queueFrame = 0;
-    const batch = renderQueue.splice(0, 2);
-    for (const { candidate, imgBox } of batch) {
-      if (!imgBox.isConnected) continue;
-      const url = getThumbnail(candidate);
-      if (url) {
-        const img = document.createElement("img");
-        img.src = url;
-        img.alt = "";
-        imgBox.replaceChildren(img);
-      } else {
-        imgBox.innerHTML = '<span class="thumb-loading">No preview</span>';
-      }
-    }
-    if (renderQueue.length > 0 && addDialog.open) {
-      queueFrame = requestAnimationFrame(flushThumbQueue);
-    }
-  }
-
-  function enqueueThumb(candidate: AddCandidate, imgBox: HTMLElement) {
-    renderQueue.push({ candidate, imgBox });
-    if (!queueFrame && addDialog.open) {
-      queueFrame = requestAnimationFrame(flushThumbQueue);
-    }
-  }
-
   const tabs: Array<[AddTab, string]> = [
     ["component", "Components"],
-    ["module", "Modules"],
     ["local", "Slices"],
     ["block", "Blocks"],
   ];
@@ -406,11 +330,11 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
     const query = addSearchEl.value.trim().toLowerCase();
     const list: AddCandidate[] = [];
 
-    if (activeTab === "component" || activeTab === "module") {
+    if (activeTab === "component") {
       const filtered = entries.filter((e) => {
         if (e.tier !== activeTab) return false;
         if (!query) return true;
-        return `${e.name} ${e.variant ?? ""} ${e.path} ${e.tags.join(" ")}`
+        return `${e.name} ${e.variant ?? ""} ${e.path} ${[...e.tags, ...Object.values(e.attributes).flat()].join(" ")}`
           .toLowerCase()
           .includes(query);
       });
@@ -510,8 +434,7 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
 
   function renderAddGrid() {
     if (!addDialog.open) return;
-    renderQueue = [];
-    if (observer) observer.disconnect();
+    pictures.stop();
 
     const candidates = collectCandidates();
     addCountEl.textContent = `${candidates.length} item${candidates.length === 1 ? "" : "s"}`;
@@ -526,21 +449,6 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
       return;
     }
 
-    const pendingBoxes = new Map<Element, AddCandidate>();
-    observer = new IntersectionObserver(
-      (obsEntries) => {
-        for (const oe of obsEntries) {
-          if (!oe.isIntersecting) continue;
-          const cand = pendingBoxes.get(oe.target);
-          if (!cand) continue;
-          pendingBoxes.delete(oe.target);
-          observer?.unobserve(oe.target);
-          enqueueThumb(cand, oe.target as HTMLElement);
-        }
-      },
-      { root: addGridEl, rootMargin: "120px" },
-    );
-
     const tileButtons: HTMLButtonElement[] = [];
     const tiles = candidates.map((cand) => {
       const tile = document.createElement("button");
@@ -553,16 +461,8 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
       const thumbBox = document.createElement("div");
       thumbBox.className = "add-tile-thumb";
       const cached = thumbCache.get(cand.cacheKey);
-      if (cached) {
-        const img = document.createElement("img");
-        img.src = cached;
-        img.alt = "";
-        thumbBox.append(img);
-      } else {
-        thumbBox.innerHTML = '<span class="thumb-loading">…</span>';
-        pendingBoxes.set(thumbBox, cand);
-        observer!.observe(thumbBox);
-      }
+      if (cached) thumbBox.append(picture(cached));
+      else pictures.add(thumbBox, () => getThumbnail(cand));
 
       const nameEl = document.createElement("span");
       nameEl.className = "add-tile-name";
@@ -595,15 +495,7 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
   }
 
   function closeAddDialog() {
-    renderQueue = [];
-    if (queueFrame) {
-      cancelAnimationFrame(queueFrame);
-      queueFrame = 0;
-    }
-    if (observer) {
-      observer.disconnect();
-      observer = null;
-    }
+    pictures.stop();
     addDialog.close();
   }
 
@@ -634,10 +526,7 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
     if (addBackdropDown && event.target === addDialog) closeAddDialog();
     addBackdropDown = false;
   });
-  addDialog.addEventListener("cancel", () => {
-    renderQueue = [];
-    if (observer) observer.disconnect();
-  });
+  addDialog.addEventListener("cancel", () => pictures.stop());
 
   function renderOutliner() {
     if (!currentDoc || !currentScene) {
