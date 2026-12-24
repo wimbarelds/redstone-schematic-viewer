@@ -16,6 +16,7 @@
         <span class="brand-title">Redstone Schematic Viewer</span>
         <nav class="route-nav" aria-label="Workspace">
           <a id="nav-viewer" href="#/">Viewer</a>
+          <a id="nav-browse" href="#/browse">Browse</a>
           <a id="nav-compose" href="#/compose">Composer</a>
         </nav>
       </div>
@@ -29,6 +30,50 @@
       </div>
     </header>
     <main>
+      <section id="browse-page" class="browse-shell" aria-labelledby="browse-title">
+        <header class="add-dialog-head">
+          <h1 id="browse-title">Browse schematics</h1>
+          <div id="browse-tabs" class="segments" role="group" aria-label="Where to look" hidden>
+            <button type="button" data-place="library" aria-pressed="true">Your library</button>
+            <button type="button" data-place="community" aria-pressed="false">Community</button>
+          </div>
+          <input
+            id="browse-search"
+            type="search"
+            placeholder="Search by name, category, tag, author or block"
+            title="Enter opens the first result"
+            aria-label="Search schematics"
+          />
+          <label class="browse-sort muted"
+            >Sort
+            <select id="browse-sort">
+              <option value="name">Name</option>
+              <option value="new" hidden>Newest first</option>
+              <option value="large">Largest first</option>
+              <option value="small">Smallest first</option>
+            </select></label
+          >
+        </header>
+        <details id="browse-filters">
+          <summary>Filters</summary>
+          <div id="browse-facets"></div>
+          <label class="facet-group">
+            <h2>Contains block</h2>
+            <input
+              id="browse-block"
+              type="text"
+              list="browse-blocks"
+              placeholder="Observer, hopper…"
+              autocomplete="off"
+            />
+          </label>
+          <datalist id="browse-blocks"></datalist>
+        </details>
+        <div class="browse-results">
+          <div id="browse-chosen" class="chips"></div>
+          <div id="browse-grid" class="add-grid"></div>
+        </div>
+      </section>
       <section id="composer-left" class="compose-only">
         <div class="panel-head">
           <h1>Outliner</h1>
@@ -39,9 +84,6 @@
       <section id="viewer-left" class="viewer-only">
         <div class="panel-head">
           <h1 id="schematic-name"></h1>
-          <button id="browse" type="button" class="primary-btn" aria-haspopup="dialog">
-            Browse…
-          </button>
         </div>
         <div id="schematic-facts" class="schematic-facts muted"></div>
         <div id="schematic-tags" class="chips" role="group" aria-label="Tags"></div>
@@ -132,53 +174,6 @@
         <div id="compose-source-slot"></div>
       </section>
     </main>
-    <dialog id="browse-dialog" aria-labelledby="browse-title">
-      <div class="browse-shell">
-        <header class="add-dialog-head">
-          <h2 id="browse-title">Browse schematics</h2>
-          <div id="browse-tabs" class="segments" role="group" aria-label="Where to look" hidden>
-            <button type="button" data-place="library" aria-pressed="true">Your library</button>
-            <button type="button" data-place="community" aria-pressed="false">Community</button>
-          </div>
-          <input
-            id="browse-search"
-            type="search"
-            placeholder="Search by name, category, tag, author or block"
-            title="Enter opens the first result"
-            aria-label="Search schematics"
-          />
-          <label class="browse-sort muted"
-            >Sort
-            <select id="browse-sort">
-              <option value="name">Name</option>
-              <option value="new" hidden>Newest first</option>
-              <option value="large">Largest first</option>
-              <option value="small">Smallest first</option>
-            </select></label
-          >
-          <button type="button" id="browse-close" aria-label="Close">✕</button>
-        </header>
-        <details id="browse-filters">
-          <summary>Filters</summary>
-          <div id="browse-facets"></div>
-          <label class="facet-group">
-            <h3>Contains block</h3>
-            <input
-              id="browse-block"
-              type="text"
-              list="browse-blocks"
-              placeholder="Observer, hopper…"
-              autocomplete="off"
-            />
-          </label>
-          <datalist id="browse-blocks"></datalist>
-        </details>
-        <div class="browse-results">
-          <div id="browse-chosen" class="chips"></div>
-          <div id="browse-grid" class="add-grid"></div>
-        </div>
-      </div>
-    </dialog>
     <dialog id="add-dialog" aria-labelledby="add-dialog-title">
       <div class="add-dialog-shell">
         <header class="add-dialog-head">

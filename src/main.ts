@@ -431,10 +431,14 @@ async function start() {
   });
   const browser = createBrowser(
     previews,
-    (entry) => picker.show(entry),
+    (entry) => {
+      window.location.hash = schematicHash(linkPath(entry));
+      applyRoute("viewer");
+      // Opening it again would only throw away any edits.
+      if (entry.key !== picker.shown()?.key) picker.show(entry);
+    },
     () => picker.shown(),
   );
-  $("browse").addEventListener("click", () => browser.open());
 
   const composer = createComposer({
     getSource: () => source.value,
@@ -586,7 +590,11 @@ async function start() {
     syncCaretHighlight();
 
     if (rebuildParamControls) renderParamsBar(scene.params);
-    describeDocument(doc, scene.size, (label) => browser.open(label));
+    describeDocument(doc, scene.size, (label) => {
+      browser.filterBy(label);
+      window.location.hash = "#/browse";
+    });
+    nameTab();
 
     const messagesEl = $("messages");
     const hasOrderFix = scene.errors.some((m) => m.fix === "section-order");
@@ -637,12 +645,22 @@ async function start() {
     else $("info").after($("messages"));
   }
 
-  // Route handling (`#/` Viewer vs `#/compose` Composer)
+  function nameTab() {
+    const page = route === "browse" ? "Browse" : doc?.title || "Untitled";
+    document.title = `${page} · Redstone Schematic Viewer`;
+  }
+
+  // Route handling: `#/` for the Viewer, `#/browse` and `#/compose`
   function applyRoute(next: Page) {
     route = next;
     document.body.dataset.route = route;
     $("nav-viewer").ariaCurrent = route === "viewer" ? "page" : null;
+    $("nav-browse").ariaCurrent = route === "browse" ? "page" : null;
     $("nav-compose").ariaCurrent = route === "compose" ? "page" : null;
+    if (doc) nameTab();
+    // At the start there is no schematic yet to mark as the one on show.
+    browser.setVisible(route === "browse" && doc !== undefined);
+    if (route === "browse") return layout.restore();
     const slot = route === "compose" ? $("compose-source-slot") : $("viewer-source-slot");
     if (editor.element.parentElement !== slot) slot.append(editor.element);
     placeMessages();
@@ -1107,6 +1125,8 @@ async function start() {
     },
     found,
   );
+  // Signing in leads back to the page it started from.
+  applyRoute(parseRoute(window.location.hash).view);
   if (asked !== undefined && !found) {
     setLink("#/");
     unknownLink(asked);
@@ -1137,7 +1157,9 @@ async function start() {
     const { view, path } = parseRoute(hash);
     applyRoute(view);
     const shown = picker.shown();
-    if (path === undefined || (shown && path === linkPath(shown))) return;
+    if (view !== "viewer" || (shown && path === linkPath(shown))) return;
+    // Going back to an address without a link does not bring back what was shown then.
+    if (path === undefined) return setLink($("nav-viewer").getAttribute("href")!);
     const entry = await findShared(path);
     if (hash !== window.location.hash) return;
     if (entry) return picker.show(entry);

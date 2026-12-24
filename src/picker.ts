@@ -100,7 +100,6 @@ export function describeDocument(
 ) {
   const name = doc.title || "Untitled";
   $("schematic-name").textContent = name;
-  document.title = `${name} · Redstone Schematic Viewer`;
 
   const link = (text: string, className: string, group: string, value: string) => {
     const button = element("button", text, className);

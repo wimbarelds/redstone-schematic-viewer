@@ -1,4 +1,4 @@
-// The dialog for finding a schematic: a search box, filters made from the library, and pictures.
+// The page for finding a schematic: a search box, filters made from the library, and pictures.
 import {
   FEATURES,
   facetCounts,
@@ -36,8 +36,10 @@ function labelOf(group: string, value: string) {
 }
 
 export interface Browser {
-  /** Opens the dialog, showing only what has this tag or attribute if one is given. */
-  open(only?: { group: string; value: string }): void;
+  /** Shows the page as it was left, or hides it. */
+  setVisible(visible: boolean): void;
+  /** Leaves only what has this tag or attribute. */
+  filterBy(only: { group: string; value: string }): void;
 }
 
 export function createBrowser(
@@ -45,7 +47,6 @@ export function createBrowser(
   onOpen: (entry: Entry) => void,
   shown: () => Entry | undefined,
 ): Browser {
-  const dialog = $<HTMLDialogElement>("browse-dialog");
   const searchBox = $<HTMLInputElement>("browse-search");
   const sort = $<HTMLSelectElement>("browse-sort");
   const panel = $<HTMLDetailsElement>("browse-filters");
@@ -64,6 +65,11 @@ export function createBrowser(
   let community: { query: string; entries: Entry[]; next?: string } | undefined;
   let place: "library" | "community" = "library";
   let status = "";
+  let visible = false;
+  /** How far the results were scrolled when the page was left. */
+  let scrolled = 0;
+  /** Whether you may have shared something since the list was loaded. */
+  let stale = false;
   let request = 0;
   let timer = 0;
   let results: Result[] = [];
@@ -79,14 +85,15 @@ export function createBrowser(
     status = "Loading…";
     refresh();
     try {
-      const page = await listShared(words, more ? community?.next : "");
+      const found = await listShared(words, more ? community?.next : "");
       if (mine !== request) return;
       const known = more ? (community?.entries ?? []) : [];
       community = {
         query: words,
-        entries: [...new Set([...known, ...addCommunity(page)])],
-        next: page.next,
+        entries: [...new Set([...known, ...addCommunity(found)])],
+        next: found.next,
       };
+      stale = false;
       status = "";
     } catch (error) {
       if (mine !== request) return;
@@ -177,7 +184,7 @@ export function createBrowser(
         section.ariaLabel = title;
         const list = element("div", "", "facet-list");
         list.append(...values.map(([value, count]) => facetButton(group, value, count)));
-        section.append(element("h3", title), list);
+        section.append(element("h2", title), list);
         return [section];
       }),
     );
@@ -244,18 +251,12 @@ export function createBrowser(
       details,
       element("span", entry.tags.map((tag) => `#${tag}`).join("  "), "add-tile-sub"),
     );
-    button.addEventListener("click", () => choose(entry));
+    button.addEventListener("click", () => onOpen(entry));
     return button;
   }
 
-  function choose(entry: Entry) {
-    dialog.close();
-    // Opening it again would only throw away any edits.
-    if (entry.key !== shown()?.key) onOpen(entry);
-  }
-
   function refresh() {
-    if (!dialog.open) return;
+    if (!visible) return;
     items ??= readItems();
     const bySize = { small: 1, large: -1 }[sort.value] ?? 0;
     results = search(items, searchBox.value, filters, searched()).sort(
@@ -303,7 +304,7 @@ export function createBrowser(
   searchBox.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || !results.length) return;
     event.preventDefault();
-    choose(results[0].item.entry);
+    onOpen(results[0].item.entry);
   });
   sort.addEventListener("change", refresh);
   blockInput.addEventListener("input", () => {
@@ -322,31 +323,34 @@ export function createBrowser(
     toggle("block", id);
   });
 
-  $("browse-close").addEventListener("click", () => dialog.close());
-  let pressedOutside = false;
-  dialog.addEventListener("pointerdown", (event) => (pressedOutside = event.target === dialog));
-  dialog.addEventListener("click", (event) => {
-    if (pressedOutside && event.target === dialog) dialog.close();
+  // On a small screen the filters would push the results out of view.
+  panel.open = !window.matchMedia("(max-width: 800px)").matches;
+  grid.addEventListener("scroll", () => {
+    if (visible) scrolled = grid.scrollTop;
   });
-  dialog.addEventListener("close", () => pictures.stop());
   onCatalogChange(() => {
     items = undefined;
+    stale = true;
     refresh();
   });
 
   return {
-    open(only) {
-      if (only) {
-        clear();
-        filters.set(only.group, new Set([only.value]));
-      }
-      // On a small screen the filters would push the results out of view.
-      panel.open = !window.matchMedia("(max-width: 800px)").matches;
-      dialog.showModal();
+    setVisible(next) {
+      if (visible === next) return;
+      visible = next;
+      if (!visible) return pictures.stop();
+      if (place === "community" && stale) void load();
+      else refresh();
+      grid.scrollTop = scrolled;
+      // A phone would bring up its keyboard.
+      if (window.matchMedia("(pointer: fine)").matches) searchBox.focus({ preventScroll: true });
+    },
+    filterBy({ group, value }) {
+      clear();
+      filters.set(group, new Set([value]));
       // Tags in the source panel lead to your own library first.
-      setPlace(only ? "library" : place);
-      searchBox.focus();
-      searchBox.select();
+      setPlace("library");
+      scrolled = 0;
     },
   };
 }

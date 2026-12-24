@@ -23,8 +23,9 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
 
 ## Using the app
 
-- **Viewer:** **Browse** searches the library by name, category, tag, author or block, with filters for
-  each of them. Hover a block for its state and notes,
+- **Browse:** search the library by name, category, tag, author or block, with filters for each of them.
+  Picking a schematic opens it in the Viewer.
+- **Viewer:** Hover a block for its state and notes,
   or edit the source beside the view, with completion and highlighting. Drag the divider to resize the source
   panel, or hide it; **Maximize** fills the window with the scene. **Layers** shows the build from the bottom up to
   a layer, or that layer alone. **Materials** counts the blocks on show: click one to outline it in the scene.

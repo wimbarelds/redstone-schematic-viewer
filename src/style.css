@@ -43,8 +43,9 @@ body[data-route="compose"] #stage {
   }
 }
 
-/* The Viewer and the maximized scene fill the window, and their panels scroll on their own. */
+/* The Viewer, the Browse page and the maximized scene fill the window, and their panels scroll on their own. */
 body[data-route="viewer"],
+body[data-route="browse"],
 body.maximized {
   display: flex;
   flex-direction: column;
@@ -58,10 +59,11 @@ body[data-route="viewer"] main {
   gap: 0;
   align-items: stretch;
   /* The panel leaves at least 360px for the scene. */
-  grid-template: minmax(0, 1fr) / clamp(280px, var(--panel-width, 400px), 100% - 376px) 16px minmax(
-      0,
-      1fr
-    );
+  grid-template: minmax(0, 1fr) / clamp(
+      280px,
+      var(--panel-width, max(400px, 38%)),
+      100% - 376px
+    ) 16px minmax(0, 1fr);
 }
 body[data-route="viewer"] main > section {
   overflow-y: auto;
@@ -1166,26 +1168,23 @@ button[aria-pressed="true"] {
   border-radius: 4px;
   font: inherit;
 }
-#browse-dialog {
-  width: min(1180px, 100% - 32px);
-  height: min(860px, 100% - 32px);
-  max-width: none;
-  max-height: none;
-  padding: 0;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 12px 40px #000b;
-  overflow: hidden;
+body[data-route="browse"] main {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
-#browse-dialog::backdrop {
-  background: #000a;
+body[data-route="browse"] :is(main > :not(#browse-page), #save-local),
+body:not([data-route="browse"]) #browse-page {
+  display: none;
+}
+#browse-page {
+  padding: 0;
+  overflow: hidden;
 }
 .browse-shell {
   display: grid;
   grid-template: auto minmax(0, 1fr) / 280px minmax(0, 1fr);
-  height: 100%;
 }
 .browse-shell > header {
   grid-column: 1 / -1;
@@ -1196,8 +1195,7 @@ button[aria-pressed="true"] {
   gap: 8px;
 }
 #browse-search,
-#browse-sort,
-#browse-close {
+#browse-sort {
   height: 34px;
 }
 #browse-filters {
@@ -1211,7 +1209,7 @@ button[aria-pressed="true"] {
 .facet-group {
   display: block;
 }
-.facet-group h3 {
+.facet-group h2 {
   margin: 12px 0 6px;
   font-size: 11px;
   letter-spacing: 0.05em;
@@ -1282,18 +1280,11 @@ button[aria-pressed="true"] {
   font-size: 11px;
 }
 @media (max-width: 800px) {
-  #browse-dialog {
-    width: 100%;
-    height: 100%;
-    border: 0;
-    border-radius: 0;
+  body[data-route="browse"] main {
+    padding: 8px;
   }
   .browse-shell > header {
     gap: 10px;
-  }
-  #browse-close {
-    order: 3;
-    margin-left: auto;
   }
   #browse-search {
     order: 1;
@@ -1346,11 +1337,11 @@ button[aria-pressed="true"] {
   padding: 12px 16px;
   border-bottom: 1px solid var(--line);
 }
-.add-dialog-head h2 {
+.add-dialog-head :is(h1, h2) {
   margin: 0;
   font-size: 15px;
 }
-.add-dialog-head :is(#add-close, #browse-close) {
+.add-dialog-head #add-close {
   padding: 3px 8px;
   cursor: pointer;
 }

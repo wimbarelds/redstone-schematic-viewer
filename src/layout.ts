@@ -14,6 +14,8 @@ export interface Layout {
   /** Whether the source panel is on screen, for as long as the Viewer is open. */
   readonly sourceShown: boolean;
   showSource(): void;
+  /** Leaves the maximized view. */
+  restore(): void;
 }
 
 /**
@@ -120,6 +122,9 @@ export function createLayout(onChange: () => void, escapeTaken: () => boolean): 
   return {
     get sourceShown() {
       return !body.classList.contains("panel-collapsed") && !body.classList.contains("maximized");
+    },
+    restore() {
+      if (body.classList.contains("maximized")) setMaximized(false);
     },
     showSource() {
       if (body.classList.contains("maximized")) setMaximized(false);
