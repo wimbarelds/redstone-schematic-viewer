@@ -255,6 +255,54 @@ h2 {
 #controls {
   flex-basis: 100%;
 }
+#hover-menu {
+  position: fixed;
+  width: 260px;
+  margin: 0;
+  padding: 8px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px #000a;
+}
+#hover-menu label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#hover-menu label:hover {
+  background: #ffffff0f;
+}
+#hover-menu input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+#hover-menu small {
+  display: block;
+}
+#hover-menu .hover-width {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.hover-width input {
+  flex: 1;
+  min-width: 0;
+}
+.hover-width output {
+  min-width: 5ch;
+  text-align: right;
+}
+@media (hover: none) {
+  #hover-button {
+    display: none;
+  }
+}
 .layer-control {
   flex: 0 1 340px;
 }

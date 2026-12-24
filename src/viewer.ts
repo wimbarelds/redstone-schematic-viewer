@@ -47,6 +47,9 @@ interface InternalRenderer {
   ): void;
 }
 
+/** The full cube of a block, the edges of its model, or a line around how it looks on screen. */
+export type HoverStyle = "block" | "model" | "silhouette";
+
 export type OutlineBlock = Pick<PlacedBlock, "pos" | "id" | "properties">;
 
 interface SilhouetteBatch {
@@ -108,7 +111,7 @@ export class Viewer {
   private caretOutline: SilhouetteBatch | null = null;
   private caretKey = "";
   private measure: ReturnType<typeof createMeasure>;
-  private paintMarks: ReturnType<typeof createMarkPainter>;
+  private painter: ReturnType<typeof createMarkPainter>;
   private marks: Array<NoteMark & { box: Box }> = [];
   /** The blocks that can hide what is behind them. */
   private solid: Box[] = [];
@@ -127,7 +130,9 @@ export class Viewer {
   private matrix = mat4.create();
   private queued = false;
   private orthographic = false;
-  private hovered: Vec | null = null;
+  private hovered: OutlineBlock | null = null;
+  private hoverStyle: HoverStyle = "block";
+  private hoverWidth = 2;
 
   private canvas: HTMLCanvasElement;
   /** Called after every draw, so that HTML overlays can follow the camera. */
@@ -146,7 +151,7 @@ export class Viewer {
     this.maskProg = this.createMaskProgram();
     this.silhouetteProg = this.createSilhouetteProgram();
     this.measure = createMeasure(resources);
-    this.paintMarks = createMarkPainter(this.gl, this.compileProgram(...MARK_SHADERS));
+    this.painter = createMarkPainter(this.gl, this.compileProgram(...MARK_SHADERS));
     this.rebuildTransparent();
   }
 
@@ -454,15 +459,19 @@ export class Viewer {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       this.drawStructure(this.matrix);
+      const { projMatrix: projection } = this.renderer as unknown as { projMatrix: mat4 };
+      const flat = this.orthographic;
+      const on = { projection, view: this.matrix, width, height, ratio, flat };
       if (this.marks.length) {
-        const { projMatrix: projection } = this.renderer as unknown as { projMatrix: mat4 };
-        const flat = this.orthographic;
-        this.paintMarks(this.marks, { projection, view: this.matrix, width, height, ratio, flat });
+        this.painter.marks(this.marks, on);
       }
       if (this.caretOutline) this.drawSilhouetteBatch(this.caretOutline, width, height, ratio);
       if (this.hoverOutline) this.drawSilhouetteBatch(this.hoverOutline, width, height, ratio);
       if (this.selectOutline) this.drawSilhouetteBatch(this.selectOutline, width, height, ratio);
-      if (!this.hoverOutline && this.hovered) this.drawHover(this.hovered);
+      if (!this.hoverOutline && this.hovered) {
+        const lines = this.hoverStyle === "model" ? this.measure.lines(this.hovered) : undefined;
+        this.painter.wireframe(this.hovered.pos, lines, this.hoverWidth, on);
+      }
       this.onDraw();
     });
   }
@@ -784,25 +793,6 @@ export class Viewer {
     gl.depthMask(true);
   }
 
-  /** The wireframe of a block, faint where something is in front of it. */
-  private drawHover(pos: Vec) {
-    const { gl } = this;
-    // A hair larger than the block, so that edges lying on a face count as in front of it.
-    const middle = pos.map((v) => v + 0.5) as Vec;
-    const matrix = mat4.translate(mat4.create(), this.matrix, middle);
-    mat4.scale(matrix, matrix, [1.006, 1.006, 1.006]);
-    mat4.translate(matrix, matrix, middle.map((v) => -v) as Vec);
-    // All of it faintly first. deepslate's line shader has no alpha, so blend by a constant.
-    gl.disable(gl.DEPTH_TEST);
-    gl.blendColor(0, 0, 0, 0.25);
-    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
-    this.renderer.drawOutline(matrix, pos);
-    // Then the edges that nothing covers, at full strength.
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.enable(gl.DEPTH_TEST);
-    this.renderer.drawOutline(matrix, pos);
-  }
-
   /** Where a point of the structure ends up on the canvas, in CSS pixels. */
   project([x, y, z]: Vec): [number, number] {
     const { clientWidth: width, clientHeight: height } = this.canvas;
@@ -815,9 +805,9 @@ export class Viewer {
 
   /** Puts coloured frames around these blocks, of all the blocks on show. */
   setMarks(marks: NoteMark[], blocks: NoteMark["block"][]) {
-    this.marks = marks.map((mark) => ({ ...mark, box: this.measure(mark.block) }));
+    this.marks = marks.map((mark) => ({ ...mark, box: this.measure.box(mark.block) }));
     this.solid = marks.length
-      ? blocks.filter(({ id }) => !id.endsWith("glass")).map(this.measure)
+      ? blocks.filter(({ id }) => !id.endsWith("glass")).map(this.measure.box)
       : [];
     this.draw();
   }
@@ -826,7 +816,7 @@ export class Viewer {
    * Where on the canvas a label for a marked block goes: on the side that shows the most. `hidden` is for blocks that others are in front of.
    */
   labelSpot(block: NoteMark["block"]) {
-    const box = this.measure(block);
+    const box = this.measure.box(block);
     const inverse = mat4.invert(mat4.create(), this.matrix) ?? mat4.create();
     /** Where the point is seen from. In 2D, all lines of sight run in parallel. */
     const eyeOf = (point: Vec) => {
@@ -890,13 +880,24 @@ export class Viewer {
     return { x, y, scale: Math.max(LABEL.smallest, Math.min(1, room)), hidden: false };
   }
 
-  /** Outlines the block at this position, or none. */
-  highlight(pos: Vec | null) {
+  /** How to show which block the pointer is on. The width is in pixels. */
+  setHoverStyle(style: HoverStyle, width: number) {
+    this.hoverStyle = style;
+    this.hoverWidth = width;
+    this.clearOutlineBatch("hover");
+    this.hovered = null;
+    this.draw();
+  }
+
+  /** Outlines this block, or none. */
+  highlight(block: OutlineBlock | null) {
+    if (block && this.hoverStyle === "silhouette")
+      return this.highlightComponent(`block:${block.pos.join()}`, [block]);
     // Removing a component's outline needs a redraw, even if no block is highlighted either way.
     const outlined = !!this.hoverOutline;
     if (outlined) this.clearOutlineBatch("hover");
-    if (!outlined && pos?.join() === this.hovered?.join()) return;
-    this.hovered = pos;
+    if (!outlined && block?.pos.join() === this.hovered?.pos.join()) return;
+    this.hovered = block;
     this.draw();
   }
 
@@ -905,7 +906,7 @@ export class Viewer {
     key: string,
     blocks: OutlineBlock[],
     color: [number, number, number, number] = [1, 1, 1, 0.85],
-    thickness = 2.5,
+    thickness = this.hoverWidth,
   ) {
     this.hovered = null;
     this.setOutlineBatch("hover", key, blocks, color, thickness);

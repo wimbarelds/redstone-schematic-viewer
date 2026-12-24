@@ -23,6 +23,7 @@ import { createCanvasEditor, type EditorDiagnostic } from "./editor/canvas-edito
 import { FRAMES, frameOf } from "./frames";
 import { enableCopy } from "./help";
 import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
+import { setUpHoverMenu } from "./hover-menu";
 import { createLayout } from "./layout";
 import { confirmButton, element, escape } from "./elements";
 import { exportZip, inferSavePath, normalizeLibPath } from "./local-library";
@@ -941,7 +942,7 @@ async function start() {
         viewer.highlightComponent("", []);
       }
     } else {
-      viewer.highlight(block?.pos ?? null);
+      viewer.highlight(block ?? null);
     }
 
     highlightNotes(block?.cell.notes ?? []);
@@ -1090,6 +1091,7 @@ async function start() {
       ? "2D: drag to pan, scroll to zoom"
       : "Drag to orbit, right-drag or shift-drag to pan, scroll to zoom";
   });
+  setUpHoverMenu((style, width) => viewer.setHoverStyle(style, width));
   $("badges").addEventListener("change", showMarks);
   const pointAtNote = (event: PointerEvent) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-note]");

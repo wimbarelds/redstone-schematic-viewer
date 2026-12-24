@@ -44,12 +44,32 @@ function torchBox({ facing }: Record<string, string>): Box {
   return [px(6, 0, 6), px(10, 11, 10)];
 }
 
-/** Measures the models of blocks, as if they were at [0, 0, 0]. */
-export function createMeasure(resources: Resources) {
-  const boxes = new Map<string, Box>();
+/** The edges of a model, each of them once. */
+function linesOf(mesh: Mesh): Line[] {
+  const lines = new Map<string, Line>();
+  for (const quad of mesh.quads) {
+    const corners = quad.vertices().map(({ pos }) => pos.components() as Vec);
+    corners.forEach((from, i) => {
+      const to = corners[(i + 1) % 4];
+      const ends = [from, to].map((p) => p.map((v) => Math.round(v * 1000)).join());
+      if (ends[0] !== ends[1]) lines.set(ends.sort().join("|"), [from, to]);
+    });
+  }
+  return [...lines.values()];
+}
 
-  function measure(id: string, properties: Record<string, string>): Box {
-    if (id.endsWith("torch")) return torchBox(properties);
+interface Model {
+  box: Box;
+  lines: Line[];
+}
+
+/** Measures the models of blocks. */
+export function createMeasure(resources: Resources) {
+  const models = new Map<string, Model>();
+  const boxed = (box: Box) => ({ box, lines: edgesOf(box) });
+
+  function measure(id: string, properties: Record<string, string>): Model {
+    if (id.endsWith("torch")) return boxed(torchBox(properties));
     const state = new BlockState(`minecraft:${id}`, {
       ...fallbackProperties(id),
       ...properties,
@@ -65,7 +85,7 @@ export function createMeasure(resources: Resources) {
     } catch (error) {
       console.warn(`Cannot measure ${id}`, error);
     }
-    if (mesh.isEmpty()) return FULL;
+    if (mesh.isEmpty()) return boxed(FULL);
     const low: Vec = [1, 1, 1];
     const high: Vec = [0, 0, 0];
     for (const quad of mesh.quads)
@@ -75,14 +95,23 @@ export function createMeasure(resources: Resources) {
           low[axis] = Math.min(low[axis], Math.max(0, v));
           high[axis] = Math.max(high[axis], Math.min(1, v));
         });
-    return [low, high];
+    // Dust is made of loose halves, whose edges would run right through it.
+    if (id === "redstone_wire") return boxed([low, high]);
+    return { box: [low, high], lines: linesOf(mesh) };
   }
 
-  return ({ pos, id, properties }: NoteMark["block"]): Box => {
+  function modelOf({ id, properties }: Omit<NoteMark["block"], "pos">) {
     const key = `${id}|${Object.entries(properties).join("|")}`;
-    let box = boxes.get(key);
-    if (!box) boxes.set(key, (box = measure(id, properties)));
-    return box.map((corner) => corner.map((v, axis) => v + pos[axis])) as Box;
+    let model = models.get(key);
+    if (!model) models.set(key, (model = measure(id, properties)));
+    return model;
+  }
+
+  return {
+    box: (block: NoteMark["block"]) =>
+      modelOf(block).box.map((corner) => corner.map((v, axis) => v + block.pos[axis])) as Box,
+    /** The edges of a block's model, as if it were at [0, 0, 0]. */
+    lines: (block: NoteMark["block"]) => modelOf(block).lines,
   };
 }
 
@@ -175,34 +204,37 @@ const FRAGMENT = `
 
 const UNIT_FACES = facesOf(FULL);
 
-/** Triangles for the sides and then the edges of a unit cube: position, other end, side. */
-function cubeVertices() {
-  const sides = UNIT_FACES.flatMap(({ corners: [a, b, c, d] }) =>
-    [a, b, c, a, c, d].flatMap((corner) => [...corner, 0, 0, 0, 0]),
+type Line = [from: Vec, to: Vec];
+
+function edgesOf([low, high]: Box): Line[] {
+  return [0, 1, 2].flatMap((axis) =>
+    [0, 1, 2, 3].map((side): Line => {
+      const from: Vec = [...low];
+      if (side & 1) from[(axis + 1) % 3] = high[(axis + 1) % 3];
+      if (side & 2) from[(axis + 2) % 3] = high[(axis + 2) % 3];
+      const to: Vec = [...from];
+      to[axis] = high[axis];
+      return [from, to];
+    }),
   );
-  const edges: number[] = [];
-  for (let axis = 0; axis < 3; axis++) {
-    for (const [u, v] of [
-      [0, 0],
-      [0, 1],
-      [1, 0],
-      [1, 1],
-    ]) {
-      const from: Vec = [0, 0, 0];
-      from[(axis + 1) % 3] = u;
-      from[(axis + 2) % 3] = v;
-      const to = [...from];
-      to[axis] = 1;
-      // Seen from the other end, left and right trade places.
-      const a = [...from, ...to, 1];
-      const b = [...from, ...to, -1];
-      const c = [...to, ...from, -1];
-      const d = [...to, ...from, 1];
-      edges.push(...a, ...b, ...c, ...c, ...b, ...d);
-    }
-  }
-  return { data: new Float32Array([...sides, ...edges]), sides: 36, edges: 72 };
 }
+
+/** Two triangles for each line: position, other end, side. */
+const lineVertices = (lines: Line[]) =>
+  lines.flatMap(([from, to]) => {
+    // Seen from the other end, left and right trade places.
+    const a = [...from, ...to, 1];
+    const b = [...from, ...to, -1];
+    const c = [...to, ...from, -1];
+    const d = [...to, ...from, 1];
+    return [...a, ...b, ...c, ...c, ...b, ...d];
+  });
+
+const CUBE_SIDES = UNIT_FACES.flatMap(({ corners: [a, b, c, d] }) =>
+  [a, b, c, a, c, d].flatMap((corner) => [...corner, 0, 0, 0, 0]),
+);
+const CUBE_EDGES = lineVertices(edgesOf(FULL));
+const FLOATS = 7;
 
 export interface MarkView {
   projection: mat4;
@@ -213,12 +245,19 @@ export interface MarkView {
   flat: boolean;
 }
 
-/** Draws the frames in a scene that is there already, faint where something is in front of them. */
+/** Draws lines in a scene that is there already, faint where something is in front of them. */
 export function createMarkPainter(gl: WebGLRenderingContext, program: WebGLProgram) {
-  const cube = cubeVertices();
-  const buffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, cube.data, gl.STATIC_DRAW);
+  const makeBuffer = (vertices: number[]) => {
+    const buffer = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+    return { buffer, count: vertices.length / FLOATS };
+  };
+  const sides = makeBuffer(CUBE_SIDES);
+  const edges = makeBuffer(CUBE_EDGES);
+  /** The lines that were drawn last, which are often drawn again. */
+  let shape: { lines: Line[]; drawable: ReturnType<typeof makeBuffer> } | undefined;
+
   const attributes = [
     { at: gl.getAttribLocation(program, "aPos"), size: 3, offset: 0 },
     { at: gl.getAttribLocation(program, "aOther"), size: 3, offset: 12 },
@@ -231,13 +270,9 @@ export function createMarkPainter(gl: WebGLRenderingContext, program: WebGLProgr
     ]),
   );
 
-  return (marks: Array<Pick<NoteMark, "colour" | "strong"> & { box: Box }>, on: MarkView) => {
+  function begin(on: MarkView) {
     gl.useProgram(program);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    for (const { at, size, offset } of attributes) {
-      gl.enableVertexAttribArray(at);
-      gl.vertexAttribPointer(at, size, gl.FLOAT, false, 28, offset);
-    }
+    for (const { at } of attributes) gl.enableVertexAttribArray(at);
     gl.uniformMatrix4fv(uniform.uProj, false, on.projection);
     gl.uniformMatrix4fv(uniform.uView, false, on.view);
     gl.uniform2f(uniform.uViewport, on.width, on.height);
@@ -246,28 +281,65 @@ export function createMarkPainter(gl: WebGLRenderingContext, program: WebGLProgr
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.CULL_FACE);
     gl.depthMask(false);
+  }
 
-    // The strong ones last, so that they end up on top.
-    for (const { box, colour, strong } of [...marks].sort((a, b) => +a.strong - +b.strong)) {
-      const [low, high] = box;
-      const rgb = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255) as Vec;
-      const draw = (alpha: number, first: number, count: number) => {
-        gl.uniform4f(uniform.uColor, ...rgb, alpha);
-        gl.drawArrays(gl.TRIANGLES, first, count);
-      };
-      gl.uniform3f(uniform.uLow, ...low);
-      gl.uniform3f(uniform.uSize, ...(high.map((v, axis) => v - low[axis]) as Vec));
-      gl.uniform1f(uniform.uWidth, (strong ? 3.5 : 2.5) * on.ratio);
-      gl.disable(gl.DEPTH_TEST);
-      draw(strong ? 0.6 : 0.25, cube.sides, cube.edges);
-      gl.enable(gl.DEPTH_TEST);
-      draw(strong ? 0.3 : 0.1, 0, cube.sides);
-      draw(1, cube.sides, cube.edges);
-    }
-
+  function end() {
     for (const { at } of attributes) gl.disableVertexAttribArray(at);
     gl.depthMask(true);
     gl.enable(gl.CULL_FACE);
+  }
+
+  function setBox([low, high]: Box, width: number) {
+    gl.uniform3f(uniform.uLow, ...low);
+    gl.uniform3f(uniform.uSize, ...(high.map((v, axis) => v - low[axis]) as Vec));
+    gl.uniform1f(uniform.uWidth, width);
+  }
+
+  function draw({ buffer, count }: ReturnType<typeof makeBuffer>, colour: string, alpha: number) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    for (const { at, size, offset } of attributes)
+      gl.vertexAttribPointer(at, size, gl.FLOAT, false, FLOATS * 4, offset);
+    const rgb = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255) as Vec;
+    gl.uniform4f(uniform.uColor, ...rgb, alpha);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
+  }
+
+  return {
+    marks(marks: Array<Pick<NoteMark, "colour" | "strong"> & { box: Box }>, on: MarkView) {
+      begin(on);
+      // The strong ones last, so that they end up on top.
+      for (const { box, colour, strong } of [...marks].sort((a, b) => +a.strong - +b.strong)) {
+        setBox(box, (strong ? 3.5 : 2.5) * on.ratio);
+        gl.disable(gl.DEPTH_TEST);
+        draw(edges, colour, strong ? 0.6 : 0.25);
+        gl.enable(gl.DEPTH_TEST);
+        draw(sides, colour, strong ? 0.3 : 0.1);
+        draw(edges, colour, 1);
+      }
+      end();
+    },
+    /** Draws the edges of the block at a position, or these lines within it. */
+    wireframe([x, y, z]: Vec, lines: Line[] | undefined, width: number, on: MarkView) {
+      if (lines && shape?.lines !== lines) {
+        if (shape) gl.deleteBuffer(shape.drawable.buffer);
+        shape = { lines, drawable: makeBuffer(lineVertices(lines)) };
+      }
+      const drawable = lines ? shape!.drawable : edges;
+      begin(on);
+      setBox(
+        [
+          [x, y, z],
+          [x + 1, y + 1, z + 1],
+        ],
+        width * on.ratio,
+      );
+      gl.disable(gl.DEPTH_TEST);
+      // Every line of a detailed model showing through would make it hard to read.
+      draw(drawable, "#ffffff", lines ? 0.12 : 0.25);
+      gl.enable(gl.DEPTH_TEST);
+      draw(drawable, "#ffffff", 1);
+      end();
+    },
   };
 }
 

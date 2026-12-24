@@ -123,6 +123,33 @@
           <button id="angle" type="button">Reset view</button>
           <button id="flat" type="button" aria-pressed="false">2D head-on</button>
           <button id="maximize" type="button">Maximize</button>
+          <button
+            id="hover-button"
+            type="button"
+            title="Choose how the block under the pointer is outlined"
+            popovertarget="hover-menu"
+          >
+            Hover
+          </button>
+          <div id="hover-menu" popover aria-label="Hover style">
+            <label
+              ><input type="radio" name="hover-style" value="block" checked />
+              <span>Block wireframe<small class="muted">The full cube</small></span></label
+            >
+            <label
+              ><input type="radio" name="hover-style" value="model" />
+              <span>Item wireframe<small class="muted">All edges of its model</small></span></label
+            >
+            <label
+              ><input type="radio" name="hover-style" value="silhouette" />
+              <span>Silhouette<small class="muted">Only around the outside</small></span></label
+            >
+            <label class="hover-width"
+              ><span>Thickness</span>
+              <input id="hover-width" type="range" min="1" max="6" step="0.5" value="2" />
+              <output id="hover-width-text" for="hover-width"></output
+            ></label>
+          </div>
           <label><input id="badges" type="checkbox" checked /> Notes</label>
           <label><input id="vt" type="checkbox" /> Vanilla Tweaks</label>
           <a class="muted" href="https://vanillatweaks.net/" target="_blank" rel="noopener"
