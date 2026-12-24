@@ -1,4 +1,5 @@
 // Visual Composer UI: Scene Outliner, Add Component preview modal, and surgical AST Inspector.
+import { escape } from "./elements";
 import type { Vec } from "./blocks";
 import { entries, onCatalogChange, resolveLibraryDocument } from "./catalog";
 import { isItem } from "./items";
@@ -344,7 +345,7 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
         list.push({
           cacheKey: `lib:${entry.path}:${entry.text.length}`,
           title,
-          subtitle: entry.isLocal ? `${entry.path} · local` : entry.path,
+          subtitle: entry.path,
           target: entry.path,
           isLibraryPath: true,
           tags: entry.tags,
@@ -800,7 +801,7 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
     const { inst, idx: instIndex } = selectedEntries[0];
 
     if (inst.astNode.kind !== "insert") {
-      inspectorEl.innerHTML = `<div class="muted empty-hint"><strong>${inst.target}</strong> is a slice block. Add a component from the left panel to convert into a composable <code>build:</code>, or edit the grid directly in Source.</div>`;
+      inspectorEl.innerHTML = `<div class="muted empty-hint"><strong>${escape(inst.target)}</strong> is a slice block. Add a component from the left panel to convert into a composable <code>build:</code>, or edit the grid directly in Source.</div>`;
       return;
     }
 

@@ -27,7 +27,8 @@ export type Filters = Map<string, Set<string>>;
 export const FEATURES = {
   adjustable: "Adjustable",
   narrow: "1 block wide",
-  saved: "Saved in this browser",
+  mine: "Made by you",
+  added: "Added from others",
 };
 
 /** A schematic has one type, category and so on, so choosing two of those means either of them. */
@@ -38,7 +39,8 @@ export function makeItem(entry: Entry, facts: Facts): Item {
   const features: string[] = [];
   if (facts.adjustable) features.push("adjustable");
   if (Math.min(width, depth) === 1) features.push("narrow");
-  if (entry.isLocal) features.push("saved");
+  if (entry.origin === "online" || entry.origin === "browser")
+    features.push(entry.path.startsWith("@") ? "added" : "mine");
   const facets = new Map<string, Set<string>>([
     ["type", new Set([entry.tier])],
     ["tag", new Set(entry.tags)],
@@ -49,7 +51,9 @@ export function makeItem(entry: Entry, facts: Facts): Item {
 
   const attributes = Object.values(entry.attributes).flat();
   const name = `${entry.name} ${entry.variant ?? ""}`.toLowerCase();
-  const text = [name, entry.path, entry.tier, ...entry.tags, ...attributes].join(" ").toLowerCase();
+  const text = [name, entry.path, entry.by, entry.tier, ...entry.tags, ...attributes]
+    .join(" ")
+    .toLowerCase();
   const blocks = facts.blockIds.map((id) => `${id} ${materialName(id)}`).join(" ");
   return { entry, facts, facets, name, text, fullText: `${text} ${blocks.toLowerCase()}` };
 }
@@ -76,13 +80,17 @@ export interface Result {
   rank: number;
 }
 
-/** One result for each family: its best matching variant. */
-export function search(items: Item[], query: string, filters: Filters): Result[] {
+/**
+ * One result for each family: its best matching variant. With `loose`, those without the words are
+ * kept too, at the end.
+ */
+export function search(items: Item[], query: string, filters: Filters, loose = false): Result[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const best = new Map<string, Result>();
   for (const item of items) {
     if (!passes(item, filters)) continue;
-    const found = rank(item, words);
+    let found = rank(item, words);
+    if (found < 0 && loose) found = 3;
     const previous = best.get(item.entry.familyId);
     if (found >= 0 && (!previous || found < previous.rank))
       best.set(item.entry.familyId, { item, rank: found });

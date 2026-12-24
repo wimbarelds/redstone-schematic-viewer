@@ -2,11 +2,20 @@ import "./style.css";
 import { RAILS } from "./carts";
 import { createBrowser } from "./browser";
 import {
-  labelsInUse,
+  addCommunity,
+  addToLocalLibrary,
   entries,
+  findEntry,
+  inLibrary,
+  isShipped,
+  labelsInUse,
+  linkPath,
   onCatalogChange,
+  removeFromLocalLibrary,
   resolveLibraryDocument,
+  savedTexts,
   saveToLocalLibrary,
+  type Entry,
 } from "./catalog";
 import { createComposer } from "./composer";
 import { attachAutocomplete } from "./editor/autocomplete";
@@ -15,11 +24,25 @@ import { FRAMES, frameOf } from "./frames";
 import { enableCopy } from "./help";
 import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
 import { createLayout } from "./layout";
-import { exportLocalLibraryZip, inferSavePath, localSchematicCount } from "./local-library";
+import { confirmButton, element, escape } from "./elements";
+import { exportZip, inferSavePath, normalizeLibPath } from "./local-library";
+import {
+  account,
+  addOnline,
+  finishSignIn,
+  getShared,
+  isOnline,
+  refreshLibrary,
+  removeAdded,
+  removeOnline,
+  saveOnline,
+} from "./online/account";
+import { createAccountDialog } from "./online/dialog";
+import { isPath } from "./online/shared";
 import { holds, listMaterials } from "./materials";
 import { resolveBlocks, type PlacedBlock, type Vec } from "./blocks";
 import { kindOf, type View } from "./parser";
-import { createPicker, describeDocument, familyOf } from "./picker";
+import { createPicker, describeDocument, findPath } from "./picker";
 import { createPreviews } from "./previews";
 import { parseRoute, schematicHash, type Page } from "./route";
 import {
@@ -44,8 +67,6 @@ import { Viewer } from "./viewer";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const source = $<HTMLTextAreaElement>("source");
-
-const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const scalarText = (v: Value): string =>
   typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "";
@@ -410,8 +431,8 @@ async function start() {
   });
   const browser = createBrowser(
     previews,
-    (entry) => picker.selectEntry(entry.path),
-    () => shownPath,
+    (entry) => picker.show(entry),
+    () => picker.shown(),
   );
   $("browse").addEventListener("click", () => browser.open());
 
@@ -469,7 +490,7 @@ async function start() {
     $("materials").innerHTML = materials
       .map(({ id, name, symbols, count }) => {
         const stacks = count > 64 ? `, ${Math.floor(count / 64)} × 64 + ${count % 64}` : "";
-        return `<button type="button" class="entry${count ? "" : " unused"}" data-material="${id}" aria-pressed="${id === selectedMaterial}" title="${id}${stacks}"><img alt="" src="${icon(id)}"><code>${escape(symbols.join(" "))}</code><span>${escape(name)}</span><b>${count.toLocaleString()}</b></button>`;
+        return `<button type="button" class="entry${count ? "" : " unused"}" data-material="${escape(id)}" aria-pressed="${id === selectedMaterial}" title="${escape(id)}${stacks}"><img alt="" src="${icon(id)}"><code>${escape(symbols.join(" "))}</code><span>${escape(name)}</span><b>${count.toLocaleString()}</b></button>`;
       })
       .join("");
   }
@@ -635,9 +656,8 @@ async function start() {
     viewer.draw();
   }
 
-  // The address bar links to the shipped schematic on show, and so does the Viewer tab, which
+  // The address bar links to the schematic on show, and so does the Viewer tab, which
   // keeps the link while the Composer is open.
-  let shownPath: string | undefined;
   function setLink(hash: string) {
     $<HTMLAnchorElement>("nav-viewer").setAttribute("href", hash);
     // Replaced, not pushed: going Back should not reload a schematic over your edits.
@@ -646,27 +666,92 @@ async function start() {
   const unknownLink = (path: string) =>
     ($("info").textContent = `There is no schematic at "${path}".`);
 
-  // Local library export button badge & save dialog
   const exportZipBtn = $<HTMLButtonElement>("export-zip");
   function refreshExportButton() {
-    const count = localSchematicCount();
-    exportZipBtn.textContent = count > 0 ? `Export Local (${count}) .zip` : "Export Local (.zip)";
+    const count = Object.keys(savedTexts()).length;
+    exportZipBtn.textContent = count > 0 ? `Export (${count}) .zip` : "Export (.zip)";
     exportZipBtn.disabled = count === 0;
   }
   refreshExportButton();
   onCatalogChange(refreshExportButton);
+  exportZipBtn.addEventListener("click", () => exportZip(savedTexts()));
 
-  exportZipBtn.addEventListener("click", () => {
-    exportLocalLibraryZip();
-  });
+  const accountDialog = createAccountDialog(() => source.value);
+
+  /** Does something with the library, and says how that went. */
+  async function manage(work: () => unknown, done: string) {
+    $("info").textContent = "…";
+    try {
+      await work();
+      $("info").textContent = done;
+    } catch (error) {
+      $("info").textContent = (error as Error).message;
+    }
+  }
+
+  function placeActions(entry: Entry): HTMLElement[] {
+    const { origin, path, by } = entry;
+    const button = (text: string, onClick: () => unknown, className = "") => {
+      const node = element("button", text, className);
+      node.type = "button";
+      node.addEventListener("click", onClick);
+      return node;
+    };
+    const say = (text: string) => element("span", text, "muted");
+    const copyLink = button("Copy link", () =>
+      manage(
+        () =>
+          navigator.clipboard.writeText(
+            location.origin + location.pathname + schematicHash(linkPath(entry)),
+          ),
+        "The link is copied.",
+      ),
+    );
+
+    if (origin === "shipped") return [];
+    if (origin === "community") {
+      const copy = inLibrary(path);
+      const add = (text: string, done: string) =>
+        button(
+          text,
+          () => manage(() => (account() ? addOnline(path) : addToLocalLibrary(entry)), done),
+          "primary-btn",
+        );
+      return [
+        say(`Shared by ${by}`),
+        ...(!copy
+          ? [add("Add to your library", "Added to your library.")]
+          : copy.text !== entry.text && copy.path.startsWith("@")
+            ? [add("Update your copy", "Your copy is up to date.")]
+            : [say("· in your library")]),
+        copyLink,
+      ];
+    }
+    if (path.startsWith("@")) {
+      const remove = () => (origin === "online" ? removeAdded(path) : removeFromLocalLibrary(path));
+      return [
+        say(`Added from ${by}`),
+        copyLink,
+        button("Remove from your library", () =>
+          manage(remove, "Removed from your library. The text is still here."),
+        ),
+      ];
+    }
+    const remove = () => (origin === "online" ? removeOnline(path) : removeFromLocalLibrary(path));
+    return [
+      say(origin === "online" ? "Yours, online" : "Yours, only in this browser"),
+      ...(origin === "online" ? [copyLink] : []),
+      confirmButton("Delete", "Really delete?", () =>
+        manage(remove, "Deleted. The text is still here, until you open another schematic."),
+      ),
+    ];
+  }
 
   $("new-build").addEventListener("click", () => {
     source.value = NEW_BUILD_TEMPLATE;
     clearViewOptions();
     selectedInstanceIds.clear();
-    shownPath = undefined;
-    picker.release();
-    setLink("#/");
+    picker.move();
     update(true, [0]);
     if (route !== "compose") {
       window.location.hash = "#/compose";
@@ -677,21 +762,78 @@ async function start() {
   const saveDialog = $<HTMLDialogElement>("save-dialog");
   const savePathInput = $<HTMLInputElement>("save-path");
   const saveForm = $<HTMLFormElement>("save-form");
+  const saveNote = $("save-note");
+  const saveConfirm = $<HTMLButtonElement>("save-confirm");
+  const savesOnline = () => account() !== undefined && $<HTMLInputElement>("save-online").checked;
+
+  /** What is wrong with the path in the dialog, if anything. */
+  function pathProblem(path: string): string | undefined {
+    if (path.startsWith("@")) return "Paths that start with @ are for what others made.";
+    if (!savesOnline()) return undefined;
+    if (!isPath(path)) return "The path should look like components/my-clock or builds/my-farm.";
+    if (isShipped(path)) return "A schematic that comes with the app has this path already.";
+    return undefined;
+  }
+
+  function checkSave() {
+    const path = normalizeLibPath(savePathInput.value);
+    const problem = path ? pathProblem(path) : undefined;
+    const known = findEntry(path);
+    const mine =
+      known && (known.origin === "browser" || (savesOnline() && known.origin === "online"));
+    const verb = known?.key === picker.shown()?.key ? "updates" : "replaces";
+    saveNote.textContent = problem ?? (mine ? `This ${verb} your "${known.name}".` : "");
+    saveNote.classList.toggle("error", problem !== undefined);
+    saveConfirm.disabled = !path || problem !== undefined;
+  }
 
   $("save-local").addEventListener("click", () => {
-    savePathInput.value = inferSavePath(source.value);
+    const shown = picker.shown();
+    const mine =
+      shown && !shown.path.startsWith("@") && ["online", "browser"].includes(shown.origin);
+    let path = mine ? shown.path : inferSavePath(source.value);
+    if (account() && isShipped(path)) path += "-2";
+    savePathInput.value = path;
+    $("save-places").hidden = !account();
+    $("save-hint").hidden = account() !== undefined || !isOnline;
+    $<HTMLInputElement>("save-online").checked = true;
+    checkSave();
     saveDialog.showModal();
     savePathInput.select();
+  });
+  saveForm.addEventListener("input", checkSave);
+  $("save-sign-in").addEventListener("click", () => {
+    saveDialog.close();
+    accountDialog.show();
   });
   $("save-cancel").addEventListener("click", () => saveDialog.close());
   saveDialog.addEventListener("click", (event) => {
     if (event.target === saveDialog) saveDialog.close();
   });
-  saveForm.addEventListener("submit", () => {
-    const path = savePathInput.value.trim();
-    if (!path) return;
-    const saved = saveToLocalLibrary(path, source.value);
-    $("info").textContent = `Saved "${saved.path}" to local library.`;
+  saveForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const path = normalizeLibPath(savePathInput.value);
+    if (!path || pathProblem(path)) return checkSave();
+    const online = savesOnline();
+    const text = source.value;
+    saveConfirm.disabled = true;
+    try {
+      if (online) {
+        await saveOnline(path, text);
+        // It would hide the one online.
+        removeFromLocalLibrary(path);
+      } else saveToLocalLibrary(path, text);
+    } catch (error) {
+      saveNote.textContent = (error as Error).message;
+      saveNote.classList.add("error");
+      saveConfirm.disabled = false;
+      return;
+    }
+    saveDialog.close();
+    picker.move(findEntry(path));
+    $("info").textContent = online
+      ? `Saved "${path}" online. The link in the address bar works for everyone.`
+      : `Saved "${path}" in this browser.`;
   });
 
   // Hovering outlines the component's non-air voxel shell (in Composer) or block (in Viewer),
@@ -943,30 +1085,62 @@ async function start() {
   $("info").textContent = hint;
   viewer.enableControls();
   applyRoute(route);
+  const back = await finishSignIn();
   const asked = parseRoute(window.location.hash).path;
-  const found = asked !== undefined && familyOf(asked) !== undefined;
+  const found = asked === undefined ? undefined : await findShared(asked);
   // A visit without a link keeps a clean address until a schematic is picked.
-  let linking = found;
-  const picker = createPicker((entry) => {
-    source.value = entry.text;
-    clearViewOptions();
-    shownPath = entry.path;
-    if (linking) setLink(schematicHash(entry));
-    linking = true;
-    selectedInstanceIds.clear();
-    update(true);
-    viewer.reset();
-  }, asked);
+  let linking = found !== undefined;
+  const picker = createPicker(
+    {
+      onPick(entry) {
+        source.value = entry.text;
+        clearViewOptions();
+        if (linking) setLink(schematicHash(linkPath(entry)));
+        linking = true;
+        selectedInstanceIds.clear();
+        update(true);
+        viewer.reset();
+      },
+      onMove: (entry) => setLink(schematicHash(entry && linkPath(entry))),
+      editorText: () => source.value,
+      actions: placeActions,
+    },
+    found,
+  );
   if (asked !== undefined && !found) {
     setLink("#/");
     unknownLink(asked);
   }
+  if (back?.text !== undefined && back.text !== source.value) {
+    source.value = back.text;
+    update(true);
+  }
+  if (back?.problem) accountDialog.show(back.problem);
+  else if (back && account()) $("info").textContent = `Signed in as ${account()!.user.name}.`;
+  // The library from the last visit is there already, so a server that is away does no harm.
+  else if (account()) refreshLibrary().catch(console.warn);
 
-  window.addEventListener("hashchange", () => {
-    const { view, path } = parseRoute(window.location.hash);
+  /** Finds what a link leads to, which may be something that somebody else shares. */
+  async function findShared(path: string): Promise<Entry | undefined> {
+    const known = findPath(path);
+    if (known || !isOnline || !path.startsWith("@")) return known;
+    try {
+      return addCommunity(await getShared(path))[0];
+    } catch (error) {
+      console.warn(error);
+      return undefined;
+    }
+  }
+
+  window.addEventListener("hashchange", async () => {
+    const { hash } = window.location;
+    const { view, path } = parseRoute(hash);
     applyRoute(view);
-    if (path === undefined || path === shownPath) return;
-    if (familyOf(path)) return picker.selectEntry(path);
+    const shown = picker.shown();
+    if (path === undefined || (shown && path === linkPath(shown))) return;
+    const entry = await findShared(path);
+    if (hash !== window.location.hash) return;
+    if (entry) return picker.show(entry);
     history.replaceState(null, "", $<HTMLAnchorElement>("nav-viewer").getAttribute("href"));
     unknownLink(path);
   });

@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
-import { entries } from "./catalog";
+import { entries, linkPath } from "./catalog";
 import { parseRoute, schematicHash } from "./route";
 
 describe("routes", () => {
   it("links to every shipped schematic", () => {
     for (const entry of entries) {
-      expect(parseRoute(schematicHash(entry))).toEqual({ view: "viewer", path: entry.path });
+      expect(parseRoute(schematicHash(linkPath(entry)))).toEqual({
+        view: "viewer",
+        path: entry.path,
+      });
     }
   });
 
@@ -20,6 +23,8 @@ describe("routes", () => {
   });
 
   it("gives a browser-saved schematic no link", () => {
-    expect(schematicHash({ path: "builds/mine", isLocal: true })).toBe("#/");
+    expect(schematicHash(linkPath({ ...entries[0], path: "builds/mine", origin: "browser" }))).toBe(
+      "#/",
+    );
   });
 });

@@ -37,6 +37,7 @@ import {
 import { applyTransforms } from "./transforms";
 import {
   MAX_BLOCKS,
+  MAX_INSERTS,
   keyOf,
   shiftAabb,
   unionAabbs,
@@ -69,6 +70,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
   const errors: Diagnostic[] = [...doc.errors];
   const warnings: Diagnostic[] = [...doc.warnings];
   let instanceCounter = 0;
+  let insertCount = 0;
 
   const composeInternal = (
     curDoc: DocumentNode,
@@ -1059,6 +1061,12 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           scope = callerScope;
         }
       };
+
+      if (++insertCount > MAX_INSERTS) {
+        if (insertCount === MAX_INSERTS + 1)
+          errors.push({ message: `There are more than ${MAX_INSERTS} inserts in all.`, span });
+        return null;
+      }
 
       // 1. Local named slice
       const localSlice = scope.slices.get(targetName);

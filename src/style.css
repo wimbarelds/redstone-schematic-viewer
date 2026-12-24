@@ -363,7 +363,11 @@ h2 {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+.segments[hidden] {
+  display: none;
+}
 .segments button {
+  cursor: pointer;
   border: 0;
   border-radius: 0;
 }
@@ -1284,6 +1288,20 @@ button[aria-pressed="true"] {
     border: 0;
     border-radius: 0;
   }
+  .browse-shell > header {
+    gap: 10px;
+  }
+  #browse-close {
+    order: 3;
+    margin-left: auto;
+  }
+  #browse-search {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .browse-sort {
+    order: 2;
+  }
   .browse-shell {
     grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
   }
@@ -1692,7 +1710,8 @@ button[aria-pressed="true"] {
   font-weight: 700;
   cursor: pointer;
 }
-#save-dialog {
+#save-dialog,
+#account-dialog {
   width: min(440px, 100% - 32px);
   background: var(--panel);
   color: var(--text);
@@ -1701,12 +1720,68 @@ button[aria-pressed="true"] {
   padding: 16px 20px;
   box-shadow: 0 8px 32px #000a;
 }
-#save-dialog::backdrop {
+#save-dialog::backdrop,
+#account-dialog::backdrop {
   background: #0009;
 }
-#save-dialog h2 {
+#save-dialog h2,
+#account-dialog h2 {
   margin: 0 0 6px;
   font-size: 16px;
+}
+.save-places {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+}
+.save-places[hidden] {
+  display: none;
+}
+.save-note {
+  min-height: 1.4em;
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.save-note.error {
+  color: #ef5350;
+}
+#account-dialog p {
+  font-size: 13px;
+}
+.account-choices {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+.account-choices button {
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.schematic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.schematic-actions[hidden] {
+  display: none;
+}
+.schematic-actions button {
+  padding: 2px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.load-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+  padding: 6px 20px;
+  cursor: pointer;
 }
 .save-field {
   display: grid;

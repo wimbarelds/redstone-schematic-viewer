@@ -13,7 +13,7 @@ const item = (path: string, tags: string, rest: Partial<Entry & Facts> = {}) =>
       tier: "component",
       attributes: {},
       text: "",
-      isLocal: false,
+      origin: "shipped",
       tags: readTags(tags),
       ...rest,
     },

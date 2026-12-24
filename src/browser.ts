@@ -8,9 +8,18 @@ import {
   type Item,
   type Result,
 } from "./browse-filter";
-import { families, onCatalogChange, TIER_LABELS, TIERS, type Entry } from "./catalog";
+import {
+  addCommunity,
+  families,
+  inLibrary,
+  onCatalogChange,
+  TIER_LABELS,
+  TIERS,
+  type Entry,
+} from "./catalog";
 import { element } from "./elements";
 import { materialName } from "./materials";
+import { account, isOnline, listShared } from "./online/account";
 import { createLazyPictures, type Previews } from "./previews";
 import { ATTRIBUTES, attributeLabel, attributeTitle, LAYOUTS, type Attribute } from "./tags";
 
@@ -34,7 +43,7 @@ export interface Browser {
 export function createBrowser(
   previews: Previews,
   onOpen: (entry: Entry) => void,
-  shownPath: () => string | undefined,
+  shown: () => Entry | undefined,
 ): Browser {
   const dialog = $<HTMLDialogElement>("browse-dialog");
   const searchBox = $<HTMLInputElement>("browse-search");
@@ -46,9 +55,81 @@ export function createBrowser(
   const grid = $("browse-grid");
   const pictures = createLazyPictures(grid);
 
+  const tabs = $("browse-tabs");
+  tabs.hidden = !isOnline;
+
   let items: Item[] | undefined;
+  const itemCache = new WeakMap<Entry, Item>();
+  /** What everyone shares, as far as it is loaded, for the words that were searched for. */
+  let community: { query: string; entries: Entry[]; next?: string } | undefined;
+  let place: "library" | "community" = "library";
+  let status = "";
+  let request = 0;
+  let timer = 0;
   let results: Result[] = [];
   const filters: Filters = new Map();
+
+  const query = () => searchBox.value.trim();
+  /** Whether the server has done the searching, which also looks at notes and the like. */
+  const searched = () => place === "community" && community?.query === query();
+
+  async function load(more = false) {
+    const mine = ++request;
+    const words = query();
+    status = "Loading…";
+    refresh();
+    try {
+      const page = await listShared(words, more ? community?.next : "");
+      if (mine !== request) return;
+      const known = more ? (community?.entries ?? []) : [];
+      community = {
+        query: words,
+        entries: [...new Set([...known, ...addCommunity(page)])],
+        next: page.next,
+      };
+      status = "";
+    } catch (error) {
+      if (mine !== request) return;
+      status = (error as Error).message;
+    }
+    items = undefined;
+    refresh();
+  }
+
+  function setPlace(next: typeof place) {
+    place = next;
+    // When something was saved is only known of what is shared.
+    const newest = sort.querySelector<HTMLOptionElement>('[value="new"]')!;
+    newest.hidden = place === "library";
+    if (sort.value === (newest.hidden ? "new" : "name"))
+      sort.value = newest.hidden ? "name" : "new";
+    for (const tab of tabs.querySelectorAll("button"))
+      tab.ariaPressed = String(tab.dataset.place === place);
+    items = undefined;
+    request++;
+    status = "";
+    if (place === "community") void load();
+    else refresh();
+  }
+
+  function readItems(): Item[] {
+    const from =
+      place === "community"
+        ? (community?.entries ?? [])
+        : // In the order of each family, so that its standard variant comes first.
+          families.flatMap(({ variants }) => variants);
+    return from.flatMap((entry) => {
+      try {
+        const item = itemCache.get(entry) ?? makeItem(entry, previews.factsOf(entry));
+        itemCache.set(entry, item);
+        return [item];
+      } catch (error) {
+        // One that cannot be read should not take the others down.
+        console.error(entry.path, error);
+        return [];
+      }
+    });
+  }
 
   function toggle(group: string, value: string) {
     const values = filters.get(group) ?? new Set();
@@ -73,6 +154,7 @@ export function createBrowser(
   }
 
   function renderFacets(all: Item[]) {
+    const words = searched() ? "" : searchBox.value;
     const groups: Array<[group: string, title: string, order?: readonly string[]]> = [
       ["type", "Type", TIERS],
       ...ATTRIBUTES.map((name): [string, string, string[]?] => [
@@ -87,7 +169,7 @@ export function createBrowser(
     const focused = (document.activeElement as HTMLElement | null)?.dataset.facet;
     facets.replaceChildren(
       ...groups.flatMap(([group, title, order]) => {
-        const values = facetCounts(all, searchBox.value, filters, group);
+        const values = facetCounts(all, words, filters, group);
         if (!values.length) return [];
         if (order) values.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
         const section = element("div", "", "facet-group");
@@ -103,7 +185,7 @@ export function createBrowser(
       facets.querySelector<HTMLElement>(`[data-facet="${CSS.escape(focused)}"]`)?.focus();
 
     $("browse-blocks").replaceChildren(
-      ...facetCounts(all, searchBox.value, filters, "block").map(([id]) => {
+      ...facetCounts(all, words, filters, "block").map(([id]) => {
         const option = element("option");
         option.value = materialName(id);
         return option;
@@ -125,10 +207,12 @@ export function createBrowser(
     reset.type = "button";
     reset.addEventListener("click", () => {
       clear();
-      refresh();
+      searchChanged();
       searchBox.focus();
     });
-    const count = element("span", `${results.length} of ${families.length} schematics`, "muted");
+    const total = new Set(items?.map(({ entry }) => entry.familyId)).size;
+    const text = `${results.length} of ${total}${community?.next && place === "community" ? "+" : ""} schematics`;
+    const count = element("span", status || text, "muted");
     count.role = "status";
     chosen.replaceChildren(count, ...chips, ...(chips.length || searchBox.value ? [reset] : []));
   }
@@ -136,20 +220,24 @@ export function createBrowser(
   function tile({ item: { entry, facts } }: Result) {
     const button = element("button", "", "add-tile browse-tile");
     button.type = "button";
-    if (entry.path === shownPath()) {
+    if (entry.key === shown()?.key) {
       button.classList.add("selected");
       button.ariaCurrent = "true";
     }
     const box = element("div", "", "add-tile-thumb");
     pictures.add(box, () => previews.thumbnail(entry));
 
-    const variants = families.find(({ id }) => id === entry.familyId)!.variants.length;
+    const variants = items!.filter((item) => item.entry.familyId === entry.familyId).length;
     const details = element("span", "", "browse-tile-details");
     for (const category of entry.attributes.category ?? [])
       details.append(element("span", attributeLabel("category", category)));
     details.append(element("span", facts.size.join("×"), "muted"));
     if (variants > 1) details.append(element("span", `${variants} variants`, "variant-count"));
-    if (entry.isLocal) details.append(element("span", "local", "local-pill"));
+    if (entry.by) details.append(element("span", `by ${entry.by}`));
+    if (place === "community" && inLibrary(entry.path))
+      details.append(element("span", "in your library", "local-pill"));
+    if (entry.origin === "browser" && account())
+      details.append(element("span", "only in this browser", "local-pill"));
     button.append(
       box,
       element("span", entry.name, "add-tile-name"),
@@ -163,33 +251,55 @@ export function createBrowser(
   function choose(entry: Entry) {
     dialog.close();
     // Opening it again would only throw away any edits.
-    if (entry.path !== shownPath()) onOpen(entry);
+    if (entry.key !== shown()?.key) onOpen(entry);
   }
 
   function refresh() {
     if (!dialog.open) return;
-    // In the order of each family, so that its standard variant comes first.
-    items ??= families.flatMap(({ variants }) =>
-      variants.map((entry) => makeItem(entry, previews.factsOf(entry))),
-    );
+    items ??= readItems();
     const bySize = { small: 1, large: -1 }[sort.value] ?? 0;
-    results = search(items, searchBox.value, filters).sort(
+    results = search(items, searchBox.value, filters, searched()).sort(
       (a, b) =>
         a.rank - b.rank ||
         bySize * (a.item.facts.count - b.item.facts.count) ||
-        a.item.entry.name.localeCompare(b.item.entry.name),
+        (sort.value === "new" ? 0 : a.item.entry.name.localeCompare(b.item.entry.name)),
     );
     pictures.stop();
     grid.replaceChildren(
-      ...(results.length
-        ? results.map(tile)
-        : [element("p", "No schematics match. Remove a filter or search for less.", "muted")]),
+      ...results.map(tile),
+      ...(results.length || status
+        ? []
+        : [
+            element(
+              "p",
+              items.length || searchBox.value
+                ? "No schematics match. Remove a filter or search for less."
+                : "Nobody has shared anything yet. What you save online shows up here.",
+              "muted",
+            ),
+          ]),
+      ...(place === "community" && community?.next && !status ? [moreButton()] : []),
     );
     renderFacets(items);
     renderChosen();
   }
 
-  searchBox.addEventListener("input", refresh);
+  function moreButton() {
+    const more = element("button", "Load more", "load-more");
+    more.type = "button";
+    more.addEventListener("click", () => load(true));
+    return more;
+  }
+
+  function searchChanged() {
+    refresh();
+    clearTimeout(timer);
+    if (place === "community") timer = window.setTimeout(() => load(), 300);
+  }
+
+  for (const tab of tabs.querySelectorAll("button"))
+    tab.addEventListener("click", () => setPlace(tab.dataset.place as typeof place));
+  searchBox.addEventListener("input", searchChanged);
   searchBox.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || !results.length) return;
     event.preventDefault();
@@ -233,7 +343,8 @@ export function createBrowser(
       // On a small screen the filters would push the results out of view.
       panel.open = !window.matchMedia("(max-width: 800px)").matches;
       dialog.showModal();
-      refresh();
+      // Tags in the source panel lead to your own library first.
+      setPlace(only ? "library" : place);
       searchBox.focus();
       searchBox.select();
     },

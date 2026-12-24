@@ -1,7 +1,7 @@
 // Pictures of schematics, and what can be told from their blocks.
 import { resolveBlocks, type PlacedBlock, type Vec } from "./blocks";
 import type { Facts } from "./browse-filter";
-import { resolveLibraryDocument, type Entry } from "./catalog";
+import { documentOf, resolveLibraryDocument, type Entry } from "./catalog";
 import { frameOf } from "./frames";
 import { isItem } from "./items";
 import { listMaterials } from "./materials";
@@ -64,7 +64,7 @@ export function createPreviews(cb: PreviewCallbacks) {
     factsOf(entry: Entry): Facts {
       let known = facts.get(entry);
       if (!known) {
-        const doc = resolveLibraryDocument(entry.path, isBlock)!;
+        const doc = documentOf(entry, isBlock);
         const { size, cells } = compose(doc);
         const materials = listMaterials(
           cells.map(({ cell }) => cell),
@@ -84,8 +84,7 @@ export function createPreviews(cb: PreviewCallbacks) {
     thumbnail(entry: Entry): string | null {
       const known = thumbnails.get(entry);
       if (known) return known;
-      const doc = resolveLibraryDocument(entry.path, isBlock);
-      const scene = doc && sceneFor(doc);
+      const scene = sceneFor(documentOf(entry, isBlock));
       if (!scene) return null;
       const url = cb.render(scene, 320, 240);
       thumbnails.set(entry, url);

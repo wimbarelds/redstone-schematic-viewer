@@ -2,8 +2,8 @@
 import {
   currentPath,
   families,
+  findEntry,
   onCatalogChange,
-  removeFromLocalLibrary,
   TIER_LABELS,
   type Entry,
   type Family,
@@ -17,85 +17,79 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 /** Opened by a visit without a link, as a small example of what the app does. */
 const FIRST = "components/comparator-pulse-extender";
 
-export interface PickerHandle {
-  selectEntry(path: string): void;
-  /** Lets go of the schematic, when another text takes its place. */
-  release(): void;
+export interface PickerCallbacks {
+  /** Shows an entry, in place of what is in the editor. */
+  onPick(entry: Entry): void;
+  /** The entry on show has changed places, or is gone, while its text stays in the editor. */
+  onMove(entry?: Entry): void;
+  editorText(): string;
+  /** What can be done with the entry, such as deleting it. */
+  actions(entry: Entry): HTMLElement[];
 }
 
-/** The family behind a path, which may name the family itself or one of its variants. */
-export const familyOf = (path: string) => {
-  const now = currentPath(path);
-  return families.find((f) => f.id === now || f.variants.some((v) => v.path === now));
-};
+export type Picker = ReturnType<typeof createPicker>;
 
-const entryAt = (family: Family, path?: string) =>
-  family.variants.find((v) => path !== undefined && v.path === currentPath(path)) ??
-  family.variants[0];
-
-/** `initialPath` is the schematic to open with. */
-export function createPicker(onPick: (entry: Entry) => void, initialPath = FIRST): PickerHandle {
+/** Starts with `first`, or else with the example. */
+export function createPicker(cb: PickerCallbacks, first = findEntry(FIRST)!) {
   const variantsBar = $("variants");
-  let family: Family | undefined;
+  const actionsBar = $("schematic-actions");
   let entry: Entry | undefined;
 
-  function renderVariants() {
-    const items: HTMLElement[] = [];
-    if (family && family.variants.length > 1) {
-      const choices = element("div", "", "segments");
-      choices.role = "group";
-      choices.ariaLabel = "Variant";
-      for (const variant of family.variants) {
-        const button = element("button", variant.variant ?? variant.name);
-        button.type = "button";
-        button.ariaPressed = String(variant.key === entry?.key);
-        button.addEventListener("click", () => show(variant.path));
-        choices.append(button);
-      }
-      items.push(element("span", "Variant", "muted"), choices);
+  function render() {
+    const family: Family | undefined =
+      entry?.origin === "community" ? undefined : families.find(({ id }) => id === entry?.familyId);
+    const choices = element("div", "", "segments");
+    choices.role = "group";
+    choices.ariaLabel = "Variant";
+    for (const variant of family?.variants ?? []) {
+      const button = element("button", variant.variant ?? variant.name);
+      button.type = "button";
+      button.ariaPressed = String(variant.key === entry?.key);
+      button.addEventListener("click", () => show(variant));
+      choices.append(button);
     }
-    if (entry?.isLocal) {
-      const { path } = entry;
-      const remove = element("button", "Delete local", "danger-btn");
-      remove.type = "button";
-      remove.title = `Remove "${path}" from browser storage`;
-      remove.addEventListener("click", () => removeFromLocalLibrary(path));
-      items.push(remove);
-    }
-    variantsBar.hidden = !items.length;
-    variantsBar.replaceChildren(...items);
+    variantsBar.hidden = choices.childElementCount < 2;
+    variantsBar.replaceChildren(element("span", "Variant", "muted"), choices);
+
+    const actions = entry ? cb.actions(entry) : [];
+    actionsBar.hidden = !actions.length;
+    actionsBar.replaceChildren(...actions);
   }
 
-  function show(path: string) {
-    family = familyOf(path) ?? families[0];
-    entry = entryAt(family, path);
-    renderVariants();
-    onPick(entry);
+  function show(next: Entry) {
+    entry = next;
+    render();
+    cb.onPick(entry);
+  }
+
+  function move(next?: Entry) {
+    entry = next;
+    render();
+    cb.onMove(entry);
   }
 
   onCatalogChange(() => {
     if (!entry) return;
-    // The catalog was rebuilt, so find the same schematic in it, unless it was deleted.
-    const { path } = entry;
-    const next = familyOf(path);
-    if (!next) return show(FIRST);
-    family = next;
-    entry = entryAt(next, path);
-    renderVariants();
-    if (entry.path !== path) onPick(entry);
+    const next = findEntry(entry.path);
+    const untouched = cb.editorText() === entry.text;
+    // Changed from elsewhere, such as another device.
+    if (next && untouched && next.text !== entry.text) show(next);
+    else move(next);
   });
 
-  show(initialPath);
+  show(first);
 
   return {
-    selectEntry(path) {
-      if (familyOf(path)) show(path);
-    },
-    release() {
-      family = entry = undefined;
-      renderVariants();
-    },
+    show,
+    move,
+    shown: () => entry,
   };
+}
+
+/** The entry at a path, which may also name a family: that gives its first variant. */
+export function findPath(path: string): Entry | undefined {
+  const now = currentPath(path);
+  return families.find(({ id }) => id === now)?.variants[0] ?? findEntry(path);
 }
 
 /** Describes the text as it is now, edits included. `onLabel` is called with a clicked tag. */

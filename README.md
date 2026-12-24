@@ -31,15 +31,55 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
 - **Composer:** place components and single blocks with **Add Component**, then move, rotate, flip,
   repeat or group them. With items selected, the arrow keys move them in the horizontal plane, Page Up and
   Page Down move them up and down (hold Shift for 5 blocks), Delete removes them and Escape clears the selection.
-- **Local library:** **Save to Library** keeps a schematic in this browser's storage, and **Export Local**
-  downloads all of them as a zip. Unsaved edits are lost when you pick another schematic, and saving under an
-  existing name replaces it.
+- **Your library:** **Save to Library** keeps a schematic online if you are signed in, and otherwise in this
+  browser. **Export** downloads all that you saved or added as a zip. Unsaved edits are lost when you pick another
+  schematic, and saving under an existing name replaces it.
+- **Community:** everything saved online is public, and shows up under **Community** when browsing. **Add to your
+  library** makes a copy, along with the parts it uses, so your builds stay as they are when the original changes.
 - **Vanilla Tweaks:** the checkbox switches to the packed textures. To rebuild them from a downloaded pack, run
   `scripts/vanilla-tweaks.ps1 -ZipPath <pack.zip>` from the repository root.
 
 ## Links
 
-The address bar links to the schematic on show, for example `#/builds/multi-level-selection-panel` or `#/components/shulker-loader/chest-output`. Only schematics that ship with the app have links; ones saved in your browser do not, and edits are not part of the link.
+The address bar links to the schematic on show, for example `#/builds/multi-level-selection-panel` or `#/components/shulker-loader/chest-output`. What is saved online has the name of its owner in front, as in `#/@etho/components/clock`. Schematics saved in your browser have no link, and edits are not part of the link.
+
+## Server
+
+Accounts and shared schematics need a small server, in `server/`: a [Cloudflare Worker](https://developers.cloudflare.com/workers/)
+with a [D1](https://developers.cloudflare.com/d1/) (SQLite) database. Without it the app still works, saving in the browser only.
+
+To run it on your own computer, next to `vp dev`:
+
+    vp run server   # http://localhost:8787, with test accounts to sign in as
+
+### Putting it online
+
+1. Make a free [Cloudflare](https://dash.cloudflare.com/sign-up) account, then sign in and make the database:
+
+       pnpm wrangler login
+       pnpm wrangler d1 create redstone-schematics
+
+   Put the `database_id` it prints in `server/wrangler.jsonc`, and check that `SITES` there is the address of the app.
+
+2. Make the tables, and publish the server. The address it prints is needed below.
+
+       pnpm wrangler d1 migrations apply DB --remote -c server/wrangler.jsonc
+       pnpm wrangler deploy -c server/wrangler.jsonc
+
+3. Register the app with [Discord](https://discord.com/developers/applications) (under OAuth2) and
+   [GitHub](https://github.com/settings/developers) (as an OAuth app), with these addresses to return to:
+   `<server>/auth/discord/callback` and `<server>/auth/github/callback`. Either one will do on its own.
+4. Store the id and secret that each of them gives. Every command asks for the value:
+
+       pnpm wrangler secret put DISCORD_ID -c server/wrangler.jsonc
+       pnpm wrangler secret put DISCORD_SECRET -c server/wrangler.jsonc
+       pnpm wrangler secret put GITHUB_ID -c server/wrangler.jsonc
+       pnpm wrangler secret put GITHUB_SECRET -c server/wrangler.jsonc
+
+5. In the GitHub repository, under Settings → Secrets and variables → Actions → Variables, set `API_URL` to the address
+   of the server. The next deployment of the app uses it.
+
+To download everything that is stored: `pnpm wrangler d1 export DB --remote --output backup.sql -c server/wrangler.jsonc`.
 
 ## Format (v2)
 
