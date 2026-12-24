@@ -187,12 +187,8 @@ body:is([data-route="viewer"], .maximized) #stage-panel {
   body[data-route="viewer"] #stage {
     order: -1;
     flex: none;
-    height: 75cqh;
+    height: 80cqh;
     min-height: 180px;
-    margin-bottom: 8px;
-  }
-  body[data-route="viewer"] #controls {
-    display: none;
   }
   #divider {
     order: -1;
@@ -314,19 +310,14 @@ h2 {
   border-radius: 4px;
   padding: 2px 6px;
 }
-.params-bar {
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
-}
-#controls {
-  flex-basis: 100%;
+#params-bar {
+  margin: 0;
+  padding: 8px 12px;
 }
 #settings-button {
   display: grid;
-  margin-left: auto;
-  padding: 4px 6px;
 }
-#settings-button svg {
+#view-buttons svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
@@ -424,10 +415,9 @@ h2 {
   display: none;
 }
 #layer-text {
-  min-width: 13ch;
   font-variant-numeric: tabular-nums;
 }
-.params-bar[hidden] {
+.bar[hidden] {
   display: none;
 }
 .param-control {
@@ -927,7 +917,112 @@ button:disabled {
   min-height: 320px;
   overflow: hidden;
   background: #2b3138;
-  border-radius: 4px;
+}
+/* The controls are on top of the scene, like those of a map. */
+#stage-panel {
+  padding: 0;
+  overflow: hidden;
+}
+#view-buttons {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  gap: 10px;
+}
+.button-stack {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px #0006;
+}
+.button-stack button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-weight: 600;
+}
+.button-stack button + button {
+  border-top: 1px solid var(--line);
+}
+.button-stack svg {
+  width: 20px;
+  height: 20px;
+}
+#stage button:not([aria-pressed="true"], :disabled):hover {
+  background: #383b41;
+}
+#collapse {
+  position: absolute;
+  top: calc(50% - 24px);
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 48px;
+  padding: 0;
+  border-left: 0;
+  border-radius: 0 6px 6px 0;
+  box-shadow: 0 2px 8px #0006;
+}
+#collapse::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 3px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  rotate: 45deg;
+}
+body.panel-collapsed #collapse::before {
+  margin-left: -3px;
+  rotate: 225deg;
+}
+#layers-bar {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  gap: 8px;
+  max-width: calc(100% - 20px);
+  margin: 0;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #0006;
+}
+#layer-text {
+  padding-right: 6px;
+}
+/* Phones. */
+@container (max-width: 480px) {
+  #view-buttons,
+  .button-stack {
+    grid-auto-flow: column;
+  }
+  .button-stack button + button {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  #stage > #block-hud {
+    top: 54px;
+    left: 28px;
+  }
+  #layers-bar :is(.wide, #layer-text) {
+    display: none;
+  }
+  #layer-modes button {
+    text-transform: capitalize;
+  }
+}
+/* The mouse cannot reach these then. */
+#stage.flying :is(#layers-bar, #collapse) {
+  display: none;
 }
 #canvas {
   display: block;
@@ -975,13 +1070,19 @@ button:disabled {
 /* Out of the way of the block details. */
 @container (max-width: 700px) {
   #flight-escape {
-    right: 12px;
+    right: 58px;
     left: auto;
     translate: none;
   }
 }
 #flight-hint {
   font-size: 16px;
+  text-align: center;
+}
+#flight-hint small {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
 }
 #flight-speed {
   bottom: 76px;
@@ -1026,7 +1127,10 @@ button:disabled {
   opacity: 0.55;
 }
 #info {
-  margin-top: 8px;
+  padding: 8px 12px;
+}
+#stage-panel > #messages:not(:empty) {
+  padding: 0 12px 8px;
 }
 #info:empty {
   display: none;

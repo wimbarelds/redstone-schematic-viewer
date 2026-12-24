@@ -41,9 +41,9 @@ export function setUpSettings({ onHoverStyle, onNotes }: SettingsCallbacks) {
   });
   panel.addEventListener("beforetoggle", (event) => {
     if ((event as ToggleEvent).newState !== "open") return;
-    const { right, bottom } = button.getBoundingClientRect();
-    panel.style.top = `${bottom + 6}px`;
-    panel.style.right = `${document.documentElement.clientWidth - right}px`;
+    const { left, top } = button.getBoundingClientRect();
+    panel.style.top = `${top}px`;
+    panel.style.right = `${document.documentElement.clientWidth - left + 8}px`;
   });
   applyHover();
 }

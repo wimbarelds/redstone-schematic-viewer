@@ -120,11 +120,13 @@ export function createLayout(onChange: () => void, escapeTaken: () => boolean): 
 
   function refresh() {
     const collapsed = body.classList.contains("panel-collapsed");
-    collapse.textContent = collapsed ? "Show source" : "Hide source";
+    collapse.title = collapse.ariaLabel = collapsed ? "Show source" : "Hide source";
     collapse.ariaExpanded = String(!collapsed);
     const maximized = body.classList.contains("maximized");
-    maximize.textContent = maximized ? "Restore" : "Maximize";
-    maximize.title = maximized ? "Back to the normal layout (Escape)" : "Fill the window";
+    maximize.ariaPressed = String(maximized);
+    maximize.title = maximize.ariaLabel = maximized
+      ? "Back to the normal layout (Escape)"
+      : "Fill the window";
     describeDividers();
   }
 

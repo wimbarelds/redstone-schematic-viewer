@@ -1115,15 +1115,20 @@ async function start() {
   $("format-compose").addEventListener("click", doFormat);
 
   $("angle").addEventListener("click", () => viewer.reset());
+  const stageClasses = $("stage").classList;
   function describeCamera() {
     $("flat").ariaPressed = String(viewer.flat);
     $("fly").ariaPressed = String(viewer.flying);
     $("flight").hidden = !viewer.flying;
-    $("controls").textContent = viewer.flying
-      ? "WASD to move, Space and Shift for up and down, scroll for speed"
-      : viewer.flat
-        ? "2D: drag to pan, scroll to zoom"
-        : "Drag to orbit, right-drag or shift-drag to pan, scroll to zoom";
+    stageClasses.toggle("flying", viewer.flying);
+    if (viewer.flying || window.matchMedia("(hover: none)").matches) return;
+    // Until a block takes its place.
+    const moves = viewer.flat ? ["Drag to pan"] : ["Drag to orbit", "Shift + drag to pan"];
+    const lines = ["Point at a block for details", ...moves, "Scroll to zoom"];
+    showHud(
+      $("block-hud"),
+      lines.map((value) => ({ value })),
+    );
   }
   $("flat").addEventListener("click", () => {
     viewer.setFlat(!viewer.flat);
@@ -1197,7 +1202,7 @@ async function start() {
   });
 
   $("info").textContent = "";
-  showHud($("block-hud"), [{ value: "Point at a block for details" }]);
+  describeCamera();
   viewer.enableControls();
   applyRoute(route);
   const back = await finishSignIn();
