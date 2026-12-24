@@ -65,13 +65,12 @@ body[data-route="viewer"] main {
       100% - 376px
     ) 16px minmax(0, 1fr);
 }
-body[data-route="viewer"] main > section {
+body[data-route="viewer"] section {
   overflow-y: auto;
 }
 #viewer-left,
 #viewer-source-slot,
-body[data-route="viewer"] #stage-panel,
-body.maximized #stage-panel {
+body:is([data-route="viewer"], .maximized) :is(#stage-column, #stage-panel) {
   display: flex;
   flex-direction: column;
 }
@@ -89,24 +88,50 @@ body.maximized #stage-panel {
   resize: none;
 }
 body[data-route="viewer"] #stage {
-  flex: 1 0 62%;
-  min-height: 240px;
+  flex: 1 0 200px;
+  min-height: 200px;
 }
-#divider {
+#stage-column {
+  min-width: 0;
+  min-height: 0;
+}
+body:is([data-route="viewer"], .maximized) #stage-panel {
+  flex: 1 1 0;
+  min-height: 0;
+}
+/* Notes and materials are docked below the scene: as high as they need to be, or as someone made them. */
+#details {
+  flex: none;
+  height: var(--details-height, auto);
+  min-height: 48px;
+  max-height: min(100% - 376px, var(--details-height, 38%));
+}
+#stage-panel > #messages {
+  max-height: 25vh;
+  overflow-y: auto;
+}
+#details-divider {
+  flex: 0 0 16px;
+  cursor: row-resize;
+}
+#details-divider::after {
+  inset: 6px calc(50% - 20px);
+}
+.divider {
   position: relative;
   border-radius: 4px;
   cursor: col-resize;
   touch-action: none;
 }
-#divider::after {
+.divider::after {
   content: "";
   position: absolute;
   inset: calc(50% - 20px) 6px;
   border-radius: 2px;
   background: var(--line);
 }
-#divider:hover::after,
-#divider:active::after {
+.divider:hover::after,
+.divider:active::after {
   background: var(--accent);
 }
 @media (max-width: 800px) {
@@ -117,13 +142,29 @@ body[data-route="viewer"] #stage {
       minmax(0, 1fr) 16px clamp(120px, var(--panel-height, 45%), 100% - 216px)
       / minmax(0, 1fr);
   }
-  body[data-route="viewer"] #stage-panel {
+  body[data-route="viewer"] #stage-column {
     order: -2;
+    overflow-y: auto;
+    container-type: size;
+  }
+  /* There is no room for a third panel, so these scroll along with the scene. */
+  body[data-route="viewer"] #stage-panel {
+    flex: none;
+    overflow: visible;
+  }
+  #details {
+    height: auto;
+    max-height: none;
+    margin-top: 8px;
+  }
+  #details-divider {
+    display: none;
   }
   /* The scene comes before its controls, which would otherwise fill the pane. */
   body[data-route="viewer"] #stage {
     order: -1;
-    flex-basis: 75%;
+    flex: none;
+    height: 75cqh;
     min-height: 180px;
     margin-bottom: 8px;
   }
@@ -143,7 +184,7 @@ body.maximized[data-route] main {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 body.panel-collapsed :is(#viewer-left, #divider),
-body.maximized :is(.topbar, #divider, main > section:not(#stage-panel)) {
+body.maximized :is(.topbar, .divider, #details, main > section) {
   display: none;
 }
 body.maximized[data-route] main {
@@ -152,7 +193,8 @@ body.maximized[data-route] main {
   padding: 0;
   align-items: stretch;
 }
-body.maximized #stage-panel {
+body.maximized[data-route] #stage-panel {
+  flex: 1;
   border: 0;
   border-radius: 0;
   overflow-y: auto;
@@ -161,7 +203,7 @@ body.maximized[data-route] #stage {
   flex: 1 0 240px;
   height: auto;
 }
-body.maximized :is(#stage-panel > h2, #materials, #notes, #collapse) {
+body.maximized #collapse {
   display: none;
 }
 
@@ -255,8 +297,20 @@ h2 {
 #controls {
   flex-basis: 100%;
 }
-#hover-menu {
+#settings-button {
+  display: grid;
+  margin-left: auto;
+  padding: 4px 6px;
+}
+#settings-button svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+#settings {
   position: fixed;
+  inset: auto;
   width: 260px;
   margin: 0;
   padding: 8px;
@@ -266,7 +320,7 @@ h2 {
   border-radius: 8px;
   box-shadow: 0 8px 32px #000a;
 }
-#hover-menu label {
+#settings label {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -274,42 +328,76 @@ h2 {
   border-radius: 4px;
   cursor: pointer;
 }
-#hover-menu label:hover {
+#settings label:hover {
   background: #ffffff0f;
 }
-#hover-menu input {
+#settings input {
   margin: 0;
   accent-color: var(--accent);
 }
-#hover-menu small {
-  display: block;
-}
-#hover-menu .hover-width {
-  margin-top: 4px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-}
-.hover-width input {
+#settings [type="range"] {
   flex: 1;
   min-width: 0;
 }
-.hover-width output {
+#settings output {
   min-width: 5ch;
   text-align: right;
 }
+#settings small {
+  display: block;
+}
+#settings a {
+  color: inherit;
+}
+#hover-settings {
+  min-width: 0;
+  margin: 8px 0 0;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+#hover-settings legend {
+  float: left;
+  width: 100%;
+  padding: 0 6px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+#hover-settings legend + label {
+  clear: both;
+}
 @media (hover: none) {
-  #hover-button {
+  #hover-settings {
     display: none;
   }
 }
-.layer-control {
-  flex: 0 1 340px;
+.stepper {
+  display: flex;
 }
-.layer-control input {
-  flex: 1;
-  min-width: 80px;
-  accent-color: var(--accent);
+.stepper[hidden] {
+  display: none;
+}
+.stepper button {
+  width: 30px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+.stepper button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.stepper button:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.bar .stepper input {
+  width: 48px;
+  border-width: 1px 0;
+  border-radius: 0;
+  text-align: center;
+  appearance: textfield;
+}
+.stepper input::-webkit-inner-spin-button {
+  display: none;
 }
 #layer-text {
   min-width: 13ch;
@@ -898,7 +986,21 @@ button {
 .quick-fix-btn:hover {
   background: #569cd640;
 }
+#notes-title {
+  margin-top: 0;
+}
+#materials-section summary {
+  width: fit-content;
+  cursor: pointer;
+}
+#materials-section h2 {
+  display: inline;
+}
+#notes:not(:empty) + #materials-section {
+  margin-top: 14px;
+}
 #materials {
+  margin-top: 8px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 1px;

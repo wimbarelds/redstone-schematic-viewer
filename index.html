@@ -108,76 +108,122 @@
       </section>
       <div
         id="divider"
-        class="viewer-only"
+        class="divider viewer-only"
         role="separator"
         tabindex="0"
         aria-controls="viewer-left"
         aria-label="Resize the source panel"
         title="Drag to resize, double-click to reset"
       ></div>
-      <section id="stage-panel">
-        <div class="bar">
-          <button id="collapse" class="viewer-only" type="button" aria-controls="viewer-left">
-            Hide source
-          </button>
-          <button id="angle" type="button">Reset view</button>
-          <button id="flat" type="button" aria-pressed="false">2D head-on</button>
-          <button id="maximize" type="button">Maximize</button>
-          <button
-            id="hover-button"
-            type="button"
-            title="Choose how the block under the pointer is outlined"
-            popovertarget="hover-menu"
-          >
-            Hover
-          </button>
-          <div id="hover-menu" popover aria-label="Hover style">
-            <label
-              ><input type="radio" name="hover-style" value="block" checked />
-              <span>Block wireframe<small class="muted">The full cube</small></span></label
+      <div id="stage-column">
+        <section id="stage-panel">
+          <div class="bar">
+            <button id="collapse" class="viewer-only" type="button" aria-controls="viewer-left">
+              Hide source
+            </button>
+            <button id="angle" type="button">Reset view</button>
+            <button id="flat" type="button" aria-pressed="false">2D head-on</button>
+            <button id="maximize" type="button">Maximize</button>
+            <button
+              id="settings-button"
+              type="button"
+              title="Settings"
+              aria-label="Settings"
+              popovertarget="settings"
             >
-            <label
-              ><input type="radio" name="hover-style" value="model" />
-              <span>Item wireframe<small class="muted">All edges of its model</small></span></label
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                <path
+                  d="M10.300 3h3.400l.5 2.600 1.500.9 2.500-.9 1.700 2.900-2 1.700v1.700l2 1.700-1.700 2.900-2.500-.9-1.500.9-.5 2.600h-3.400l-.5-2.600-1.500-.9-2.500.9-1.700-2.900 2-1.700v-1.700l-2-1.700 1.700-2.900 2.500.9 1.500-.9z"
+                />
+                <circle cx="12" cy="11.1" r="3" />
+              </svg>
+            </button>
+            <div id="settings" popover role="dialog" aria-label="Settings">
+              <label
+                ><input id="badges" type="checkbox" checked />
+                <span>Notes<small class="muted">Frames and numbers on blocks</small></span></label
+              >
+              <label
+                ><input id="vt" type="checkbox" />
+                <span
+                  >Vanilla Tweaks<small class="muted"
+                    >Textures by
+                    <a href="https://vanillatweaks.net/" target="_blank" rel="noopener"
+                      >vanillatweaks.net</a
+                    ></small
+                  ></span
+                ></label
+              >
+              <fieldset id="hover-settings">
+                <legend>Block under the pointer</legend>
+                <label
+                  ><input type="radio" name="hover-style" value="block" checked />
+                  <span>Block wireframe<small class="muted">The full cube</small></span></label
+                >
+                <label
+                  ><input type="radio" name="hover-style" value="model" />
+                  <span
+                    >Item wireframe<small class="muted">All edges of its model</small></span
+                  ></label
+                >
+                <label
+                  ><input type="radio" name="hover-style" value="silhouette" />
+                  <span>Silhouette<small class="muted">Only around the outside</small></span></label
+                >
+                <label
+                  ><span>Thickness</span>
+                  <input id="hover-width" type="range" min="1" max="6" step="0.5" value="2" />
+                  <output id="hover-width-text" for="hover-width"></output
+                ></label>
+              </fieldset>
+            </div>
+            <span id="controls" class="muted"
+              >Drag to orbit, right-drag or shift-drag to pan, scroll to zoom</span
             >
-            <label
-              ><input type="radio" name="hover-style" value="silhouette" />
-              <span>Silhouette<small class="muted">Only around the outside</small></span></label
-            >
-            <label class="hover-width"
-              ><span>Thickness</span>
-              <input id="hover-width" type="range" min="1" max="6" step="0.5" value="2" />
-              <output id="hover-width-text" for="hover-width"></output
-            ></label>
           </div>
-          <label><input id="badges" type="checkbox" checked /> Notes</label>
-          <label><input id="vt" type="checkbox" /> Vanilla Tweaks</label>
-          <a class="muted" href="https://vanillatweaks.net/" target="_blank" rel="noopener"
-            >Credits: Vanilla Tweaks</a
-          >
-          <span id="controls" class="muted"
-            >Drag to orbit, right-drag or shift-drag to pan, scroll to zoom</span
-          >
-        </div>
-        <div id="params-bar" class="bar params-bar" hidden></div>
-        <div id="layers-bar" class="bar params-bar viewer-only" hidden>
-          <label class="param-control layer-control"
-            ><span>Layers</span> <input id="layer" type="range" min="1" step="1"
-          /></label>
-          <output id="layer-text" for="layer"></output>
-          <label><input id="layer-only" type="checkbox" /> Only this layer</label>
-        </div>
-        <div id="stage">
-          <canvas id="canvas" tabindex="0"></canvas>
-          <div id="overlay"></div>
-        </div>
-        <div id="info" class="muted">Loading block models…</div>
-        <div id="messages" role="status"></div>
-        <h2 id="notes-title" class="viewer-only">Notes</h2>
-        <div id="notes" class="viewer-only"></div>
-        <h2 class="viewer-only">Materials <span id="materials-total" class="muted"></span></h2>
-        <div id="materials" class="viewer-only"></div>
-      </section>
+          <div id="params-bar" class="bar params-bar" hidden></div>
+          <div id="layers-bar" class="bar params-bar viewer-only" hidden>
+            <div id="layer-modes" class="segments" role="group" aria-label="Which layers to show">
+              <button type="button" data-mode="all">All layers</button>
+              <button type="button" data-mode="single">Single layer</button>
+              <button type="button" data-mode="above">Layers above</button>
+              <button type="button" data-mode="below">Layers below</button>
+            </div>
+            <div id="layer-stepper" class="stepper" hidden>
+              <button id="layer-down" type="button" aria-label="One layer down">−</button>
+              <input id="layer" type="number" min="1" step="1" aria-label="Layer" />
+              <button id="layer-up" type="button" aria-label="One layer up">+</button>
+            </div>
+            <output id="layer-text" class="muted" for="layer"></output>
+          </div>
+          <div id="stage">
+            <canvas id="canvas" tabindex="0"></canvas>
+            <div id="overlay"></div>
+          </div>
+          <div id="info" class="muted">Loading block models…</div>
+          <div id="messages" role="status"></div>
+        </section>
+        <div
+          id="details-divider"
+          class="divider viewer-only"
+          role="separator"
+          tabindex="0"
+          aria-controls="details"
+          aria-label="Resize the notes and materials"
+          title="Drag to resize, double-click to reset"
+        ></div>
+        <section id="details" class="viewer-only" aria-label="Notes and materials">
+          <h2 id="notes-title">Notes</h2>
+          <div id="notes"></div>
+          <details id="materials-section">
+            <summary>
+              <h2>Materials</h2>
+              <span id="materials-total" class="muted"></span>
+            </summary>
+            <div id="materials"></div>
+          </details>
+        </section>
+      </div>
       <section id="composer-right" class="compose-only">
         <div class="panel-head">
           <h1>Inspector</h1>

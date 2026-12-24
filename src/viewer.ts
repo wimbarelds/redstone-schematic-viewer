@@ -932,13 +932,13 @@ export class Viewer {
     this.setOutlineBatch("select", key, blocks, color, thickness);
   }
 
-  /** Index of the front-most of these blocks under a canvas point, or -1. */
-  pick(x: number, y: number, positions: Vec[]) {
+  /** The front-most of these blocks under a canvas point, going by the shape of its model. */
+  pick<T extends OutlineBlock>(x: number, y: number, blocks: T[]): T | undefined {
     const { clientWidth: width, clientHeight: height } = this.canvas;
     const flat = this.orthographic;
     const scale = (flat ? this.halfHeight : Math.tan(FOV / 2)) / (height / 2);
     const inverse = mat4.invert(mat4.create(), this.matrix);
-    if (!inverse) return -1;
+    if (!inverse) return undefined;
     const right = (x - width / 2) * scale;
     const up = (height / 2 - y) * scale;
     // Rays fan out from the eye in 3D, and run parallel in 2D.
@@ -946,22 +946,15 @@ export class Viewer {
     const origin = vec3.transformMat4(vec3.create(), eye, inverse);
     const through = [right, up, -1] as Vec;
     const target = vec3.transformMat4(vec3.create(), through, inverse);
-    const ray = vec3.subtract(vec3.create(), target, origin);
+    const from = [...origin] as Vec;
+    const ray = [...vec3.subtract(vec3.create(), target, origin)] as Vec;
 
-    let best = -1;
-    let bestEnter = Infinity;
-    positions.forEach((pos, index) => {
-      // Slab test against the block's unit cube.
-      let enter = 0;
-      let leave = Infinity;
-      for (let axis = 0; axis < 3; axis++) {
-        const a = (pos[axis] - origin[axis]) / ray[axis];
-        const b = (pos[axis] + 1 - origin[axis]) / ray[axis];
-        enter = Math.max(enter, Math.min(a, b));
-        leave = Math.min(leave, Math.max(a, b));
-      }
-      if (enter <= leave && enter < bestEnter) [best, bestEnter] = [index, enter];
-    });
+    let best: T | undefined;
+    let nearest = Infinity;
+    for (const block of blocks) {
+      const at = this.measure.hit(from, ray, block);
+      if (at !== undefined && at < nearest) [best, nearest] = [block, at];
+    }
     return best;
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { facesOf, isCovered, noteColour, type Box } from "./note-marks";
+import { facesOf, hitBox, hitSide, isCovered, noteColour, type Box } from "./note-marks";
 
 const cube = (x: number): Box => [
   [x, 0, 0],
@@ -20,5 +20,15 @@ describe("note marks", () => {
     // Behind the block it is on, and blocks behind the eye.
     expect(isCovered([-5, 0.5, 0.5], side.centre, [cube(0)])).toBe(true);
     expect(isCovered([5, 0.5, 0.5], side.centre, [cube(6)])).toBe(false);
+  });
+
+  it("finds where a ray meets a box or a side of a model", () => {
+    expect(hitBox([-2, 0.5, 0.5], [1, 0, 0], cube(0))).toBe(2);
+    expect(hitBox([-2, 1.5, 0.5], [1, 0, 0], cube(0))).toBeUndefined();
+    expect(hitBox([3, 0.5, 0.5], [1, 0, 0], cube(0))).toBeUndefined();
+    const { corners } = facesOf(cube(0))[0];
+    for (const z of [0.2, 0.8]) expect(hitSide([-2, 0.4, z], [1, 0, 0], corners)).toBe(2);
+    expect(hitSide([-2, 0.4, 1.2], [1, 0, 0], corners)).toBeUndefined();
+    expect(hitSide([2, 0.4, 0.5], [1, 0, 0], corners)).toBeUndefined();
   });
 });

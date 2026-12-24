@@ -23,7 +23,6 @@ import { createCanvasEditor, type EditorDiagnostic } from "./editor/canvas-edito
 import { FRAMES, frameOf } from "./frames";
 import { enableCopy } from "./help";
 import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
-import { setUpHoverMenu } from "./hover-menu";
 import { createLayout } from "./layout";
 import { confirmButton, element, escape } from "./elements";
 import { exportZip, inferSavePath, normalizeLibPath } from "./local-library";
@@ -56,6 +55,7 @@ import {
   loadVanillaTweaksResources,
   type ResourcePack,
 } from "./resources";
+import { setUpSettings } from "./settings";
 import { createTooltip } from "./tooltip";
 import type { Diagnostic, DocumentNode, InsertNode } from "./v2/ast";
 import { deleteBuildItems, nudgeInserts } from "./v2/ast-edit";
@@ -104,6 +104,8 @@ function inferView(doc: DocumentNode, size: Vec): View {
   return "side";
 }
 
+type LayerMode = "all" | "single" | "above" | "below";
+
 async function start() {
   const vtToggle = $<HTMLInputElement>("vt");
   const wantVt = localStorage.getItem("vanilla-tweaks") === "1";
@@ -128,11 +130,13 @@ async function start() {
   let scene: ComposedScene;
   let currentView: View = "side";
   let allBlocks: PlacedBlock[] = [];
-  /** The blocks on show, which the layer slider can limit. */
+  /** The blocks on show: all of them, or those of the chosen layers. */
   let blocks: PlacedBlock[] = [];
-  /** The highest layer on show, counted from 1, or null for all of them. */
-  let layer: number | null = null;
-  let onlyLayer = false;
+  let layerMode: LayerMode = "all";
+  /** The layer that was chosen, counted from 1. The modes that show several include it. */
+  let layer = 1;
+  const layerModes = [...$("layer-modes").querySelectorAll("button")];
+  const layerInput = $<HTMLInputElement>("layer");
   let selectedMaterial: string | undefined;
   let blocksByInstance = new Map<string, PlacedBlock[]>();
   let selectedInstanceIds = new Set<string>();
@@ -475,25 +479,31 @@ async function start() {
     resetPreviewCamera: () => previewViewer.resetFramed(),
   });
 
-  const inLayers = ([, y]: Vec) =>
-    route !== "viewer" || layer === null || (onlyLayer ? y === layer - 1 : y < layer);
+  const inLayers = ([, y]: Vec) => {
+    if (route !== "viewer" || layerMode === "all") return true;
+    if (layerMode === "above") return y >= layer - 1;
+    return layerMode === "below" ? y < layer : y === layer - 1;
+  };
 
   /** Puts the blocks of the chosen layers on show, and lists what they take to build. */
   function showLayers() {
     const height = scene.size[1];
-    if (layer !== null) layer = Math.min(layer, height);
-    if (layer === height && !onlyLayer) layer = null;
-    const top = layer ?? height;
+    layer = Math.max(1, Math.min(layer, height));
 
     $("layers-bar").hidden = height < 2;
-    const slider = $<HTMLInputElement>("layer");
-    slider.max = String(height);
-    slider.value = String(top);
-    $<HTMLInputElement>("layer-only").checked = onlyLayer;
-    const which =
-      layer === null ? "All" : onlyLayer || top === 1 ? `Layer ${top} of` : `Layers 1–${top} of`;
-    const text = `${which} ${height}${layer === null ? " layers" : ""}`;
-    $("layer-text").textContent = slider.ariaValueText = text;
+    for (const button of layerModes) button.ariaPressed = String(button.dataset.mode === layerMode);
+    $("layer-stepper").hidden = layerMode === "all";
+    layerInput.max = String(height);
+    layerInput.value = String(layer);
+    $<HTMLButtonElement>("layer-down").disabled = layer === 1;
+    $<HTMLButtonElement>("layer-up").disabled = layer === height;
+    const [from, to] = [layerMode === "above" ? layer : 1, layerMode === "below" ? layer : height];
+    $("layer-text").textContent =
+      layerMode === "all"
+        ? `${height} layers`
+        : layerMode === "single" || from === to
+          ? `of ${height}`
+          : `Shows ${from}–${to} of ${height}`;
 
     tooltip.hide();
     blocks = allBlocks.filter((b) => inLayers(b.pos));
@@ -510,7 +520,7 @@ async function start() {
     if (!materials.some(({ id }) => id === selectedMaterial)) selectedMaterial = undefined;
     const total = materials.reduce((sum, { count }) => sum + count, 0);
     $("materials-total").textContent =
-      `${total.toLocaleString()} ${layer === null ? "in total" : onlyLayer ? "in this layer" : "in these layers"}`;
+      `${total.toLocaleString()} ${layerMode === "all" ? "in total" : layerMode === "single" ? "in this layer" : "in these layers"}`;
     $("materials").innerHTML = materials
       .map(({ id, name, symbols, count }) => {
         const stacks = count > 64 ? `, ${Math.floor(count / 64)} × 64 + ${count % 64}` : "";
@@ -528,20 +538,40 @@ async function start() {
       node.ariaPressed = String(node.dataset.material === selectedMaterial);
     updateSelectedOutline();
   });
-  $("layer").addEventListener("input", () => {
-    layer = Number($<HTMLInputElement>("layer").value);
-    showLayers();
+  const materialsSection = $<HTMLDetailsElement>("materials-section");
+  materialsSection.open = localStorage.getItem("materials-open") === "1";
+  materialsSection.addEventListener("toggle", () => {
+    localStorage.setItem("materials-open", materialsSection.open ? "1" : "0");
+    if (materialsSection.open || !selectedMaterial) return;
+    // An outline would be hard to get rid of with its material out of sight.
+    selectedMaterial = undefined;
+    renderMaterials();
+    updateSelectedOutline();
   });
-  $("layer-only").addEventListener("change", () => {
-    onlyLayer = $<HTMLInputElement>("layer-only").checked;
-    layer ??= scene.size[1];
+  for (const button of layerModes)
+    button.addEventListener("click", () => {
+      layerMode = button.dataset.mode as LayerMode;
+      showLayers();
+    });
+  const goToLayer = (next: number) => {
+    layer = next;
     showLayers();
+  };
+  $("layer-down").addEventListener("click", () => goToLayer(layer - 1));
+  $("layer-up").addEventListener("click", () => goToLayer(layer + 1));
+  layerInput.addEventListener("input", () => {
+    const next = layerInput.valueAsNumber;
+    // Not while the number is still being typed.
+    if (Number.isInteger(next) && next >= 1 && next <= scene.size[1]) goToLayer(next);
   });
+  layerInput.addEventListener("change", () =>
+    goToLayer(Math.round(layerInput.valueAsNumber) || layer),
+  );
 
   /** Starts a newly opened schematic with everything on show. */
   function clearViewOptions() {
-    layer = null;
-    onlyLayer = false;
+    layerMode = "all";
+    layer = 1;
     selectedMaterial = undefined;
   }
 
@@ -896,8 +926,7 @@ async function start() {
     downPos = null;
     if (dist >= 5) return;
 
-    const positions = blocks.map((block) => block.pos);
-    const block = blocks[viewer.pick(event.offsetX, event.offsetY, positions)];
+    const block = viewer.pick(event.offsetX, event.offsetY, blocks);
 
     if (route === "compose") {
       selectInstance(block?.instanceId ?? null, event.shiftKey);
@@ -930,8 +959,7 @@ async function start() {
 
   canvas.addEventListener("pointermove", (event) => {
     if (event.buttons) return tooltip.hide();
-    const positions = blocks.map((block) => block.pos);
-    const block = blocks[viewer.pick(event.offsetX, event.offsetY, positions)];
+    const block = viewer.pick(event.offsetX, event.offsetY, blocks);
 
     if (route === "compose") {
       const instId = block?.instanceId ?? "";
@@ -1091,8 +1119,10 @@ async function start() {
       ? "2D: drag to pan, scroll to zoom"
       : "Drag to orbit, right-drag or shift-drag to pan, scroll to zoom";
   });
-  setUpHoverMenu((style, width) => viewer.setHoverStyle(style, width));
-  $("badges").addEventListener("change", showMarks);
+  setUpSettings({
+    onHoverStyle: (style, width) => viewer.setHoverStyle(style, width),
+    onNotes: showMarks,
+  });
   const pointAtNote = (event: PointerEvent) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-note]");
     const note = event.type === "pointerleave" || !row ? undefined : Number(row.dataset.note);

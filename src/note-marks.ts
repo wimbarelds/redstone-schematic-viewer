@@ -61,12 +61,77 @@ function linesOf(mesh: Mesh): Line[] {
 interface Model {
   box: Box;
   lines: Line[];
+  /** What the pointer can hit: boxes, and sides of the model by their corners. */
+  boxes: Box[];
+  sides: Vec[][];
+}
+
+const AROUND: Box = [
+  [-1, -1, -1],
+  [2, 2, 2],
+];
+/** Things flatter than this are made thicker for the pointer, or it would never hit them side-on. */
+const FLAT = 1.5 / 16;
+
+function boundsOf(points: Vec[], pad = 0): Box {
+  const along = (pick: (...values: number[]) => number, by: number) =>
+    [0, 1, 2].map((axis) => pick(...points.map((point) => point[axis])) + by) as Vec;
+  return [along(Math.min, -pad), along(Math.max, pad)];
+}
+
+/** How far along a ray it enters a box, if it does. */
+export function hitBox(from: Vec, ray: Vec, [low, high]: Box): number | undefined {
+  let enter = 0;
+  let leave = Infinity;
+  for (let axis = 0; axis < 3; axis++) {
+    if (Math.abs(ray[axis]) < 1e-12) {
+      if (from[axis] < low[axis] || from[axis] > high[axis]) return undefined;
+      continue;
+    }
+    const a = (low[axis] - from[axis]) / ray[axis];
+    const b = (high[axis] - from[axis]) / ray[axis];
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+  }
+  return enter <= leave ? enter : undefined;
+}
+
+const minus = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec, b: Vec): Vec => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+
+/** How far along a ray it goes through a side with these four corners, if it does. */
+export function hitSide(from: Vec, ray: Vec, [a, b, c, d]: Vec[]): number | undefined {
+  const triangle = (p: Vec, q: Vec, r: Vec) => {
+    const [first, second] = [minus(q, p), minus(r, p)];
+    const across = cross(ray, second);
+    const size = dot(first, across);
+    if (Math.abs(size) < 1e-12) return undefined;
+    const start = minus(from, p);
+    const u = dot(start, across) / size;
+    const other = cross(start, first);
+    const v = dot(ray, other) / size;
+    const at = dot(second, other) / size;
+    return u >= 0 && v >= 0 && u + v <= 1 && at >= 0 ? at : undefined;
+  };
+  return triangle(a, b, c) ?? triangle(a, c, d);
 }
 
 /** Measures the models of blocks. */
 export function createMeasure(resources: Resources) {
   const models = new Map<string, Model>();
-  const boxed = (box: Box) => ({ box, lines: edgesOf(box) });
+  /** Saves putting the properties together for every block whenever the pointer moves. */
+  const modelOfBlock = new WeakMap<NoteMark["block"], Model>();
+  const boxed = (box: Box, boxes = [box]): Model => ({
+    box,
+    lines: edgesOf(box),
+    boxes,
+    sides: [],
+  });
 
   function measure(id: string, properties: Record<string, string>): Model {
     if (id.endsWith("torch")) return boxed(torchBox(properties));
@@ -96,14 +161,23 @@ export function createMeasure(resources: Resources) {
           high[axis] = Math.max(high[axis], Math.min(1, v));
         });
     // Dust is made of loose halves, whose edges would run right through it.
-    if (id === "redstone_wire") return boxed([low, high]);
-    return { box: [low, high], lines: linesOf(mesh) };
+    const sides = mesh.quads.map((quad) =>
+      quad.vertices().map(({ pos }) => pos.components() as Vec),
+    );
+    const thick = () => sides.map((side) => boundsOf(side, FLAT / 2));
+    if (id === "redstone_wire") return boxed([low, high], thick());
+    const isFlat = high.some((v, axis) => v - low[axis] < FLAT);
+    return { box: [low, high], lines: linesOf(mesh), boxes: isFlat ? thick() : [], sides };
   }
 
-  function modelOf({ id, properties }: Omit<NoteMark["block"], "pos">) {
+  function modelOf(block: NoteMark["block"]) {
+    const known = modelOfBlock.get(block);
+    if (known) return known;
+    const { id, properties } = block;
     const key = `${id}|${Object.entries(properties).join("|")}`;
     let model = models.get(key);
     if (!model) models.set(key, (model = measure(id, properties)));
+    modelOfBlock.set(block, model);
     return model;
   }
 
@@ -112,6 +186,20 @@ export function createMeasure(resources: Resources) {
       modelOf(block).box.map((corner) => corner.map((v, axis) => v + block.pos[axis])) as Box,
     /** The edges of a block's model, as if it were at [0, 0, 0]. */
     lines: (block: NoteMark["block"]) => modelOf(block).lines,
+    /** How far along a ray it meets the model of a block, if it does. */
+    hit(from: Vec, ray: Vec, block: NoteMark["block"]): number | undefined {
+      const { boxes, sides } = modelOf(block);
+      const start = minus(from, block.pos);
+      let nearest: number | undefined;
+      const take = (at: number | undefined) => {
+        if (at !== undefined && at < (nearest ?? Infinity)) nearest = at;
+      };
+      for (const box of boxes) take(hitBox(start, ray, box));
+      // Models reach a little past their own block at most, so most of them can be skipped.
+      if (sides.length && hitBox(start, ray, AROUND) !== undefined)
+        for (const side of sides) take(hitSide(start, ray, side));
+      return nearest;
+    },
   };
 }
 
