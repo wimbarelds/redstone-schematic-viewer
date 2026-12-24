@@ -23,6 +23,7 @@ import { createCanvasEditor, type EditorDiagnostic } from "./editor/canvas-edito
 import { FRAMES, frameOf } from "./frames";
 import { enableCopy } from "./help";
 import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
+import { describeBlock, showHud } from "./block-hud";
 import { createFlight } from "./flight";
 import { createLayout } from "./layout";
 import { confirmButton, element, escape } from "./elements";
@@ -916,7 +917,6 @@ async function start() {
 
   // Hovering outlines the component's non-air voxel shell (in Composer) or block (in Viewer),
   // and clicking in Composer selects the owning component!
-  const hint = "Hover over a block for details.";
   const canvas = $("canvas");
   let downPos: [number, number] | null = null;
 
@@ -991,25 +991,8 @@ async function start() {
     highlightNotes(block?.cell.notes ?? []);
     if (block) showNotes(block, at);
     else tooltip.hide();
-    if (!block) return void ($("info").textContent = hint);
-
-    const state = Object.entries(block.properties)
-      .map(([k, v]) => `${k}=${v}`)
-      .join(", ");
-    const inst = block.instanceId
-      ? scene.instances.find((i) => i.id === block.instanceId)
-      : undefined;
-    const owner = route === "compose" && inst ? `[${inst.target}] ` : "";
-    const notes = block.cell.notes
-      .map((n) => {
-        const note = scene.notes.get(n);
-        return ` · note ${n}: ${note ? note.text : "(not described)"}`;
-      })
-      .join("");
-    const line = document.createElement("div");
-    line.className = "block-line";
-    line.textContent = `${owner}${block.cell.token} → ${block.id}${state ? ` [${state}]` : ""}${notes}`;
-    $("info").replaceChildren(line);
+    const inst = route === "compose" && scene.instances.find(({ id }) => id === block?.instanceId);
+    showHud($("block-hud"), block ? describeBlock(block, inst ? inst.target : undefined) : []);
   }
 
   canvas.addEventListener("wheel", tooltip.hide, { passive: true });
@@ -1018,7 +1001,9 @@ async function start() {
     tooltip.hide();
     viewer.highlight(null);
     highlightNotes([]);
-    $("info").textContent = hint;
+    showHud($("block-hud"), []);
+    // Whatever it said has been read by now.
+    $("info").textContent = "";
   });
 
   // Composer keyboard shortcuts: Arrow keys (camera-aligned XZ), PageUp/PageDown (Y), Delete, Escape.
@@ -1135,7 +1120,7 @@ async function start() {
     $("fly").ariaPressed = String(viewer.flying);
     $("flight").hidden = !viewer.flying;
     $("controls").textContent = viewer.flying
-      ? "Mouse to look, WASD to move, Space and Shift for up and down, scroll for speed, Escape to stop"
+      ? "WASD to move, Space and Shift for up and down, scroll for speed"
       : viewer.flat
         ? "2D: drag to pan, scroll to zoom"
         : "Drag to orbit, right-drag or shift-drag to pan, scroll to zoom";
@@ -1211,7 +1196,8 @@ async function start() {
     }
   });
 
-  $("info").textContent = hint;
+  $("info").textContent = "";
+  showHud($("block-hud"), [{ value: "Point at a block for details" }]);
   viewer.enableControls();
   applyRoute(route);
   const back = await finishSignIn();

@@ -922,6 +922,7 @@ button:disabled {
 }
 #stage {
   position: relative;
+  container-type: inline-size;
   height: 62vh;
   min-height: 320px;
   overflow: hidden;
@@ -971,6 +972,14 @@ button:disabled {
   bottom: auto;
   padding: 5px 10px;
 }
+/* Out of the way of the block details. */
+@container (max-width: 700px) {
+  #flight-escape {
+    right: 12px;
+    left: auto;
+    translate: none;
+  }
+}
 #flight-hint {
   font-size: 16px;
 }
@@ -1019,16 +1028,39 @@ button:disabled {
 #info {
   margin-top: 8px;
 }
-/* A second line would resize the scene under the pointer. */
-.block-line {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+#info:empty {
+  display: none;
 }
-@media (hover: none) {
-  .block-line {
-    white-space: normal;
-  }
+/* Coloured like the text in Minecraft. */
+#block-hud {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  color: #fff;
+  font:
+    13px/18px Consolas,
+    monospace;
+  pointer-events: none;
+}
+#block-hud div {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0 5px;
+  background: #000000a0;
+  overflow-wrap: anywhere;
+}
+#block-hud .true {
+  color: #5f5;
+}
+#block-hud .false {
+  color: #f55;
+}
+#block-hud .number {
+  color: #5ff;
+}
+#block-hud .direction {
+  color: #fa0;
 }
 #messages > * {
   padding: 4px 8px;

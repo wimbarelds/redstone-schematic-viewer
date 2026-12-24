@@ -25,7 +25,7 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
 
 - **Browse:** search the library by name, category, tag, author or block, with filters for each of them.
   Picking a schematic opens it in the Viewer.
-- **Viewer:** Hover a block for its state and notes,
+- **Viewer:** Hover a block for its state, in the corner of the scene, and its notes,
   or edit the source beside the view, with completion and highlighting. Drag the divider to resize the source
   panel, or hide it; **Maximize** fills the window with the scene.
   **Fly** moves you through the build like a spectator in Minecraft: look with the mouse, move with WASD, Space and
