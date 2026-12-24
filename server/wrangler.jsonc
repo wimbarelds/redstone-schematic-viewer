@@ -8,8 +8,8 @@
     {
       "binding": "DB",
       "database_name": "redstone-schematics",
-      // Filled in when the database is made, see README.md.
-      "database_id": "local",
+      // Which database, not a secret: only its owner can reach it. See README.md to make your own.
+      "database_id": "010cd404-bb69-4783-a0e9-ab1d502dc67b",
       "migrations_dir": "migrations",
     },
   ],
