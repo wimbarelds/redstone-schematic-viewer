@@ -1,4 +1,5 @@
 // Context-aware autocomplete engine for v2 text schematics.
+import { ATTRIBUTES, LAYOUTS, type Attribute } from "../tags";
 import { CARTS, RAILS } from "../carts";
 import { FRAMES } from "../frames";
 import { kindOf } from "../parser";
@@ -40,6 +41,8 @@ export interface CompletionContext {
   blockProps: (blockId: string) => Map<string, string[]>;
   blockSchema?: (blockId: string) => BlockstateSchema;
   libraryEntries: () => Array<{ path: string; name: string; tier: string; variant?: string }>;
+  /** The tags or attribute values in use, the most common first. */
+  libraryLabels?: (name: "tags" | Attribute) => string[];
   resolveLibraryParams?: (path: string) => string[];
   /** True when user explicitly invoked completion (Ctrl+Space). */
   explicit?: boolean;
@@ -72,15 +75,12 @@ export interface SliceCellCompletion {
 }
 
 const TOP_LEVEL_ITEMS: CompletionItem[] = [
-  { label: "tier:", insertText: "tier: ", detail: "component | module | build", kind: "keyword" },
+  { label: "tier:", insertText: "tier: ", detail: "component | build", kind: "keyword" },
   { label: "variant:", insertText: "variant: ", detail: "variant label", kind: "keyword" },
-  { label: "tags:", insertText: "tags: ", detail: "comma-separated tags", kind: "keyword" },
-  {
-    label: "complexity:",
-    insertText: "complexity: ",
-    detail: "easy | medium | hard",
-    kind: "keyword",
-  },
+  { label: "tags:", insertText: "tags: ", detail: "any words to find it by", kind: "keyword" },
+  { label: "category:", insertText: "category: ", detail: "what it is for", kind: "keyword" },
+  { label: "layout:", insertText: "layout: ", detail: LAYOUTS.join(" | "), kind: "keyword" },
+  { label: "author:", insertText: "author: ", detail: "who designed it", kind: "keyword" },
   {
     label: "imports:",
     insertText: "imports:\n  ",
@@ -391,7 +391,7 @@ function detectSectionAt(
           const nameMatch = trimmed.match(/^subcomponent\s+"([^"]+)"/i);
           subcomponentName = nameMatch?.[1];
         } else if (kw === "build") section = "build";
-        else if (kw === "tier" || kw === "variant" || kw === "tags" || kw === "complexity") {
+        else if (["tier", "variant", "tags", ...ATTRIBUTES].includes(kw)) {
           section = "top";
         }
       } else if (section === "subcomponent") {
@@ -685,7 +685,7 @@ export function getCompletions(
   // Never auto-pop inside comments
   if (trimmedBefore.startsWith("#")) return null;
 
-  // 1. Header value completion (`tier: ...`, `complexity: ...`)
+  // 1. Header value completion (`tier: ...`, `tags: ...`)
   if (indent === 0) {
     const tierMatch = lineBefore.match(/^tier:\s*([a-z-]*)$/i);
     if (tierMatch) {
@@ -695,13 +695,7 @@ export function getCompletions(
           {
             label: "component",
             insertText: "component",
-            detail: "small building block",
-            kind: "value",
-          },
-          {
-            label: "module",
-            insertText: "module",
-            detail: "functional sub-assembly",
+            detail: "reusable circuit",
             kind: "value",
           },
           { label: "build", insertText: "build", detail: "complete contraption", kind: "value" },
@@ -710,15 +704,16 @@ export function getCompletions(
       );
       return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
     }
-    const compMatch = lineBefore.match(/^complexity:\s*([a-z-]*)$/i);
-    if (compMatch) {
-      const q = compMatch[1]!;
+    const labelMatch = lineBefore.match(/^(tags|category|layout|author):((?:[^,]*,)*)\s*([^,]*)$/i);
+    if (labelMatch) {
+      const name = labelMatch[1]!.toLowerCase() as "tags" | Attribute;
+      const q = labelMatch[3]!;
+      const used = labelMatch[2]!.split(",").map((label) => label.trim().toLowerCase());
+      const labels = name === "layout" ? LAYOUTS : (ctx.libraryLabels?.(name) ?? []);
       const items = rankAndFilter(
-        [
-          { label: "easy", insertText: "easy", kind: "value" },
-          { label: "medium", insertText: "medium", kind: "value" },
-          { label: "hard", insertText: "hard", kind: "value" },
-        ],
+        labels
+          .filter((label) => !used.includes(label.toLowerCase()))
+          .map((label) => ({ label, insertText: label, kind: "value" as const })),
         q,
       );
       return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;

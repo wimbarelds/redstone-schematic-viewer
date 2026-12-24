@@ -1,5 +1,6 @@
 // Semantic syntax tokenizer for v2 text schematics.
 // Emits sorted, non-overlapping [from, to, cls] typed arrays matching the canvas editor contract.
+import { ATTRIBUTES } from "../tags";
 import { BLOCK_ALIASES } from "./parser";
 import type { DocumentNode } from "./ast";
 
@@ -88,7 +89,7 @@ const BUILTIN_VARS = new Set([
   "repeat-index-z",
 ]);
 
-const HEADER_KEYWORDS = new Set(["tier", "variant", "tags", "complexity"]);
+const HEADER_KEYWORDS = new Set(["tier", "variant", ...ATTRIBUTES, "tags"]);
 const SECTION_KEYWORDS = new Set(["imports", "params", "derived", "legend", "notes"]);
 
 const isWs = (ch: string) => ch === " " || ch === "\t" || ch === "\r";
@@ -545,7 +546,7 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
           let valStart = restStart + 1;
           while (valStart < codeEnd && isWs(source[valStart]!)) valStart++;
           if (valStart < codeEnd) {
-            push(valStart, codeEnd, kw === "tier" || kw === "complexity" ? "string" : "string");
+            push(valStart, codeEnd, "string");
           }
         } else if (SECTION_KEYWORDS.has(kw) && codeText.endsWith(":")) {
           section = kw as SectionKind;

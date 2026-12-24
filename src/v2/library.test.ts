@@ -7,12 +7,15 @@ import { parseDocument } from "./parser";
 
 describe("migrated v2 schematic library", () => {
   it("loads all schematics organized into tiers and variant families", () => {
-    expect(entries.length).toBe(28);
-    expect(families.length).toBeGreaterThanOrEqual(20);
-    const dpe = families.find((f) => f.id === "components/double-piston-extender");
-    expect(dpe?.variants.map((v) => v.variant)).toEqual(["horizontal", "vertical"]);
-    const loaders = families.find((f) => f.id === "modules/shulker-loader");
-    expect(loaders?.variants.length).toBe(3);
+    expect(entries.length).toBe(18);
+    expect(families.length).toBe(16);
+    const loaders = families.find((f) => f.id === "components/shulker-loader");
+    expect(loaders?.variants.map((v) => v.path.split("/").at(-1))).toEqual([
+      "standard",
+      "bottom-accessible",
+      "chest-output",
+    ]);
+    expect(resolveLibraryDocument("modules/item-filter", isBlock)?.title).toBe("Item filter");
   });
 
   for (const entry of entries) {

@@ -1,4 +1,5 @@
 // Inventory icons: each item is drawn once with deepslate's item renderer and kept as an image.
+import { escape } from "./elements";
 import { Identifier, ItemModel, ItemRenderer, ItemStack, NbtString } from "deepslate";
 import type { Resources } from "deepslate";
 import definitions from "../mcmeta/summary/assets/item_definition/data.min.json";
@@ -65,8 +66,8 @@ export function inventoryHtml(inventory: Inventory, icon: (id: string) => string
   const slots = inventory.map((stack) => {
     if (!stack) return `<span class="slot"></span>`;
     if (stack === "disabled") return `<span class="slot disabled" title="disabled slot"></span>`;
-    const count = stack.count > 1 ? `<i>${stack.count}</i>` : "";
-    const label = `${stack.id} × ${stack.count}`;
+    const count = stack.count > 1 ? `<i>${Number(stack.count)}</i>` : "";
+    const label = `${escape(stack.id)} × ${Number(stack.count)}`;
     return `<span class="slot" title="${label}"><img alt="${label}" src="${icon(stack.id)}">${count}</span>`;
   });
   return `<div class="inventory" style="--columns:${columns}">${slots.join("")}</div>`;

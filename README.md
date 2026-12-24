@@ -16,31 +16,77 @@ Renders plain-text 3D composable redstone schematics with the game's block model
 
 The project uses [Vite+](https://viteplus.dev).
 
-Schematics live in `schematics/<tier>/` (`components/`, `modules/`, `builds/`). Single-variant schematics are `.txt` files directly inside a tier folder; multi-variant families live in a subfolder (e.g. `schematics/components/double-piston-extender/horizontal.txt` and `vertical.txt`).
+Schematics live in `schematics/<tier>/` (`components/`, `builds/`). Single-variant schematics are `.txt` files directly inside a tier folder; multi-variant families live in a subfolder (e.g. `schematics/components/shulker-loader/standard.txt` and `chest-output.txt`).
 
 Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the Minecraft version set in
 `scripts/assets.ts`. They are downloaded only by `vp run assets`; the built site serves its own copy.
 
 ## Using the app
 
-- **Viewer:** pick a schematic by tier, search, category or complexity. Hover a block for its state and notes,
-  or edit the source beside the view, with completion and highlighting.
-- **Composer:** place components, modules and single blocks with **Add Component**, then move, rotate, flip,
+- **Viewer:** **Browse** searches the library by name, category, tag, author or block, with filters for
+  each of them. Hover a block for its state and notes,
+  or edit the source beside the view, with completion and highlighting. Drag the divider to resize the source
+  panel, or hide it; **Maximize** fills the window with the scene. **Layers** shows the build from the bottom up to
+  a layer, or that layer alone. **Materials** counts the blocks on show: click one to outline it in the scene.
+- **Composer:** place components and single blocks with **Add Component**, then move, rotate, flip,
   repeat or group them. With items selected, the arrow keys move them in the horizontal plane, Page Up and
   Page Down move them up and down (hold Shift for 5 blocks), Delete removes them and Escape clears the selection.
-- **Local library:** **Save to Library** keeps a schematic in this browser's storage, and **Export Local**
-  downloads all of them as a zip. Unsaved edits are lost when you pick another schematic, and saving under an
-  existing name replaces it.
+- **Your library:** **Save to Library** keeps a schematic online if you are signed in, and otherwise in this
+  browser. **Export** downloads all that you saved or added as a zip. Unsaved edits are lost when you pick another
+  schematic, and saving under an existing name replaces it.
+- **Community:** everything saved online is public, and shows up under **Community** when browsing. **Add to your
+  library** makes a copy, along with the parts it uses, so your builds stay as they are when the original changes.
 - **Vanilla Tweaks:** the checkbox switches to the packed textures. To rebuild them from a downloaded pack, run
   `scripts/vanilla-tweaks.ps1 -ZipPath <pack.zip>` from the repository root.
 
 ## Links
 
-The address bar links to the schematic on show, for example `#/builds/multi-level-selection-panel` or `#/components/double-piston-extender/vertical`. Only schematics that ship with the app have links; ones saved in your browser do not, and edits are not part of the link.
+The address bar links to the schematic on show, for example `#/builds/multi-level-selection-panel` or `#/components/shulker-loader/chest-output`. What is saved online has the name of its owner in front, as in `#/@etho/components/clock`. Schematics saved in your browser have no link, and edits are not part of the link.
+
+## Server
+
+Accounts and shared schematics need a small server, in `server/`: a [Cloudflare Worker](https://developers.cloudflare.com/workers/)
+with a [D1](https://developers.cloudflare.com/d1/) (SQLite) database. Without it the app still works, saving in the browser only.
+
+To run it on your own computer, next to `vp dev`:
+
+    vp run server   # http://localhost:8787, with test accounts to sign in as
+
+### Putting it online
+
+1. Make a free [Cloudflare](https://dash.cloudflare.com/sign-up) account, then sign in and make the database:
+
+       pnpm wrangler login
+       pnpm wrangler d1 create redstone-schematics
+
+   Put the `database_id` it prints in `server/wrangler.jsonc`, and check that `SITES` there is the address of the app.
+
+2. Make the tables, and publish the server. The address it prints is needed below.
+
+       pnpm wrangler d1 migrations apply DB --remote -c server/wrangler.jsonc
+       pnpm wrangler deploy -c server/wrangler.jsonc
+
+3. Register the app with [Discord](https://discord.com/developers/applications) (under OAuth2) and
+   [GitHub](https://github.com/settings/developers) (as an OAuth app), with these addresses to return to:
+   `<server>/auth/discord/callback` and `<server>/auth/github/callback`. Either one will do on its own.
+4. Store the id and secret that each of them gives. Every command asks for the value:
+
+       pnpm wrangler secret put DISCORD_ID -c server/wrangler.jsonc
+       pnpm wrangler secret put DISCORD_SECRET -c server/wrangler.jsonc
+       pnpm wrangler secret put GITHUB_ID -c server/wrangler.jsonc
+       pnpm wrangler secret put GITHUB_SECRET -c server/wrangler.jsonc
+
+5. In the GitHub repository, under Settings → Secrets and variables → Actions → Variables, set `API_URL` to the address
+   of the server. The next deployment of the app uses it.
+
+To download everything that is stored: `pnpm wrangler d1 export DB --remote --output backup.sql -c server/wrangler.jsonc`.
 
 ## Format (v2)
 
-- **Header:** First `#` line is the title; optional `tier: component|module|build`, `variant:`, `tags:`, and `complexity: easy|medium|hard`.
+- **Header:** First `#` line is the title; optional `tier: component|build` and `variant:`, the attributes below, and `tags:` for any other words to find it by (`tags: timing, tileable`).
+  - `category:` is one word of your choice. In use are `clocks`, `logic`, `signals`, `storage` and `transport`.
+  - `layout: vertical|horizontal|3d` is the shape: standing up and one block deep, flat on the ground, or neither.
+  - `author:` is who designed it, or several names with commas.
 - **Indentation & section order:** Sections use space-indented blocks in top-down order: header → `imports:` → `params:` → `derived:` → `legend:` → definitions (`slice` / `subcomponent`) → `build:` → `notes:`. Out-of-order sections are errors, as is declaring a name twice in one scope; referencing a name before it is declared is an error (except `notes:` at the bottom).
 - **Parameters & derived values:**
   - `params:` declares live UI controls (`delay-ticks = 64 { min: 8, max: 2560, step: 8 }`).

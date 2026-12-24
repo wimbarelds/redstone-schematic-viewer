@@ -1,4 +1,4 @@
-// Browser localStorage persistence for user-created schematics, plus ZIP archive export.
+// Schematics saved in this browser, and the export of a library as a zip.
 import { createZip } from "./zip";
 
 const STORAGE_KEY = "rsv-local-library-v1";
@@ -42,7 +42,8 @@ export function normalizeLibPath(raw: string): string {
     .replace(/\\/g, "/")
     .replace(/^\/+/, "")
     .replace(/\.txt$/i, "")
-    .replace(/[^a-zA-Z0-9/_-]+/g, "-")
+    .replace(/[^a-zA-Z0-9/_@-]+/g, "-")
+    .replace(/(?!^)@/g, "-")
     .replace(/\/+/g, "/");
 }
 
@@ -63,15 +64,10 @@ export function deleteLocalSchematic(path: string): boolean {
   return true;
 }
 
-export function localSchematicCount(): number {
-  return Object.keys(loadLocalLibrary()).length;
-}
-
 /** Suggests a clean library path like `builds/froglight-farm` from schematic headers. */
 export function inferSavePath(text: string): string {
   const tierMatch = text.match(/^\s*tier\s*:\s*(\S+)/im)?.[1]?.toLowerCase();
-  const folder =
-    tierMatch === "component" ? "components" : tierMatch === "module" ? "modules" : "builds";
+  const folder = tierMatch === "component" ? "components" : "builds";
   const title = text.match(/^#\s*(.+)/)?.[1]?.trim() ?? "untitled";
   const slug =
     title
@@ -87,10 +83,9 @@ export function inferSavePath(text: string): string {
   return variant ? `${folder}/${slug}/${variant}` : `${folder}/${slug}`;
 }
 
-/** Downloads a `.zip` archive containing every schematic saved in localStorage under its folder path. */
-export function exportLocalLibraryZip(): boolean {
-  const map = loadLocalLibrary();
-  const entries = Object.entries(map)
+/** Downloads schematics as a zip, with a file for each under its library path. */
+export function exportZip(texts: Record<string, string>): boolean {
+  const entries = Object.entries(texts)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([path, content]) => ({ path: `${path}.txt`, content }));
   if (entries.length === 0) return false;
@@ -101,7 +96,7 @@ export function exportLocalLibraryZip(): boolean {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "redstone-schematics-local.zip";
+  a.download = "redstone-schematics.zip";
   document.body.append(a);
   a.click();
   a.remove();

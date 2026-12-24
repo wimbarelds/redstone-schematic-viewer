@@ -1,7 +1,8 @@
 # Item conveyor (nether)
-tier: module
-tags: Item handling
-complexity: medium
+tier: component
+category: transport
+layout: 3d
+tags: nether
 
 params:
   slices = 5 { min: 1, max: 32 }

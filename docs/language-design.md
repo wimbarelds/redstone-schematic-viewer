@@ -24,7 +24,7 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app H
 - Blank lines are allowed between sections — both at the document root and inside a `subcomponent` body.
 - Inside a `slice` body, blank lines separate stacked layers along the plane's orthogonal axis (`+z` for `xy`, `+y` for `xz`, `+x` for `zy`).
 - **Top-down reading & declare-before-use:**
-  - **Canonical top-level order:** header (`#`, `tier`, `variant`, `tags`, `complexity`) → `imports:` → `params:` → `derived:` → `legend:` → definitions (`slice` and `subcomponent`, which may interleave) → `build:` → `notes:`.
+  - **Canonical top-level order:** header (`#`, `tier`, `variant`, `category`, `layout`, `author`, `tags`) → `imports:` → `params:` → `derived:` → `legend:` → definitions (`slice` and `subcomponent`, which may interleave) → `build:` → `notes:`.
   - **Canonical `subcomponent` order:** `params:` → `derived:` → `legend:` → local named `slice`s → composition body (`insert` / inline anonymous `slice:`). `imports:` is top-level only.
   - **Out-of-order sections produce a hard error.**
   - **A name is declared once per scope** (`imports:` aliases, `params:` and `derived:` share one). Shadowing a name from an enclosing scope is fine; the scope qualifiers reach past it.
@@ -118,11 +118,10 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app H
 
 ### Hierarchy & variants
 
-- Library schematics are organized into three tiers reflecting composability level:
-  - `component` — small reusable circuits (clocks, pulse limiters, T-flip-flops, extenders)
-  - `module` — functional sub-assemblies (item sorters, shulker loaders)
+- Library schematics are organized into two tiers reflecting composability level:
+  - `component` — reusable parts, from small circuits (clocks, pulse limiters, extenders) to sub-assemblies (item sorters, shulker loaders)
   - `build` — complete contraptions
-- **Variants live as sibling files** inside a named folder (e.g. `components/double-piston-extender/horizontal.txt` and `vertical.txt`), with `variant:` in the header rather than cramming multiple designs into one file.
+- **Variants live as sibling files** inside a named folder (e.g. `components/shulker-loader/standard.txt` and `chest-output.txt`), with `variant:` in the header rather than cramming multiple designs into one file.
 - **Private vs. shared:** `subcomponent` is for assemblies local to one file; shared building blocks live as their own schematics imported via top-level `imports:`.
 
 ### Implicit 1×1×1 block components

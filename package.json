@@ -9,6 +9,7 @@
     "build": "vp check && vp build",
     "preview": "vp preview",
     "check": "vp check",
+    "server": "wrangler d1 migrations apply DB --local -c server/wrangler.jsonc && wrangler dev -c server/wrangler.jsonc --port 8787 --var DEV_LOGIN:1",
     "assets": "node scripts/assets.ts"
   },
   "dependencies": {
@@ -19,7 +20,8 @@
     "@types/node": "^24.19.5",
     "typescript": "~6.0.2",
     "vite": "catalog:",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "wrangler": "^4.177.0"
   },
   "packageManager": "pnpm@11.13.1"
 }

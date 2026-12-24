@@ -1,16 +1,49 @@
 import "./style.css";
 import { RAILS } from "./carts";
-import { entries, onCatalogChange, resolveLibraryDocument, saveToLocalLibrary } from "./catalog";
+import { createBrowser } from "./browser";
+import {
+  addCommunity,
+  addToLocalLibrary,
+  entries,
+  findEntry,
+  inLibrary,
+  isShipped,
+  labelsInUse,
+  linkPath,
+  onCatalogChange,
+  removeFromLocalLibrary,
+  resolveLibraryDocument,
+  savedTexts,
+  saveToLocalLibrary,
+  type Entry,
+} from "./catalog";
 import { createComposer } from "./composer";
 import { attachAutocomplete } from "./editor/autocomplete";
 import { createCanvasEditor, type EditorDiagnostic } from "./editor/canvas-editor";
 import { FRAMES, frameOf } from "./frames";
 import { enableCopy } from "./help";
 import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
-import { exportLocalLibraryZip, inferSavePath, localSchematicCount } from "./local-library";
+import { createLayout } from "./layout";
+import { confirmButton, element, escape } from "./elements";
+import { exportZip, inferSavePath, normalizeLibPath } from "./local-library";
+import {
+  account,
+  addOnline,
+  finishSignIn,
+  getShared,
+  isOnline,
+  refreshLibrary,
+  removeAdded,
+  removeOnline,
+  saveOnline,
+} from "./online/account";
+import { createAccountDialog } from "./online/dialog";
+import { isPath } from "./online/shared";
+import { holds, listMaterials } from "./materials";
 import { resolveBlocks, type PlacedBlock, type Vec } from "./blocks";
 import { kindOf, type View } from "./parser";
-import { createPicker, familyOf } from "./picker";
+import { createPicker, describeDocument, findPath } from "./picker";
+import { createPreviews } from "./previews";
 import { parseRoute, schematicHash, type Page } from "./route";
 import {
   allBlockIds,
@@ -22,7 +55,7 @@ import {
   type ResourcePack,
 } from "./resources";
 import { createTooltip } from "./tooltip";
-import type { DocumentNode, InsertNode } from "./v2/ast";
+import type { Diagnostic, DocumentNode, InsertNode } from "./v2/ast";
 import { deleteBuildItems, nudgeInserts } from "./v2/ast-edit";
 import { findCaretTarget, findSpanForBlock } from "./v2/caret-target";
 import { composeDocument, type ComposedScene, type ResolvedParam } from "./v2/compose";
@@ -35,15 +68,11 @@ import { Viewer } from "./viewer";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const source = $<HTMLTextAreaElement>("source");
 
-const escape = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-
 const scalarText = (v: Value): string =>
   typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "";
 
 const NEW_BUILD_TEMPLATE = `# New build
 tier: build
-tags: Utility
-complexity: medium
 
 build:
   insert "smooth_stone" { at: [0, 0, 0], repeat: { x: 4, z: 4 } }
@@ -96,12 +125,25 @@ async function start() {
   let doc: DocumentNode;
   let scene: ComposedScene;
   let currentView: View = "side";
+  let allBlocks: PlacedBlock[] = [];
+  /** The blocks on show, which the layer slider can limit. */
   let blocks: PlacedBlock[] = [];
+  /** The highest layer on show, counted from 1, or null for all of them. */
+  let layer: number | null = null;
+  let onlyLayer = false;
+  let selectedMaterial: string | undefined;
   let blocksByInstance = new Map<string, PlacedBlock[]>();
   let selectedInstanceIds = new Set<string>();
   let paramOverrides: Record<string, Value> = {};
   const paramsBar = $("params-bar");
 
+  const layout = createLayout(
+    () => {
+      placeMessages();
+      editor.refresh();
+    },
+    () => route === "compose" && selectedInstanceIds.size > 0,
+  );
   const viewer = new Viewer($<HTMLCanvasElement>("canvas"), resources, placeOverlay);
   const editor = createCanvasEditor(source);
   attachAutocomplete(editor, () => ({
@@ -111,13 +153,14 @@ async function start() {
     blockProps: blockstateProperties,
     blockSchema: blockstateSchema,
     libraryEntries: () => entries,
+    libraryLabels: labelsInUse,
     resolveLibraryParams: (path) =>
       resolveLibraryDocument(path, isBlock)?.params.map((p) => p.name) ?? [],
   }));
   const previewViewer = new Viewer($<HTMLCanvasElement>("add-preview-canvas"), resources);
   previewViewer.enableControls();
   const icons = document.createElement("canvas");
-  icons.style.cssText = "position:fixed;left:-200px;width:80px;height:80px";
+  icons.style.cssText = "position:fixed;left:-9999px";
   icons.width = icons.height = 80;
   document.body.append(icons);
   const iconViewer = new Viewer(icons, resources);
@@ -198,17 +241,19 @@ async function start() {
           : dirs.includes("e")
             ? "e"
             : "";
+      const dust = id === "redstone_wire";
       const sample = resolveBlocks(
         [
           {
             pos: [0, 0, 0],
-            cell: { id, dir, setting: "", notes: [], token: "" },
+            // Powered dust, because unpowered dust is too dark to make out.
+            cell: { id, dir, setting: dust ? "*" : "", notes: [], token: "" },
             primarySlice: true,
             instanceId: "",
           },
         ],
         [1, 1, 1],
-        false,
+        dust,
       ).blocks[0];
       url = iconViewer.snapshot(sample.id, sample.properties);
       iconCache.set(id, url);
@@ -323,10 +368,11 @@ async function start() {
       viewer.highlightCaret("", []);
       return;
     }
-    const target = findCaretTarget(doc, source.selectionStart, blocks, scene.instances);
+    const target = findCaretTarget(doc, source.selectionStart, allBlocks, scene.instances);
     if (target) {
       editor.setActiveSpan(target.span);
-      viewer.highlightCaret(target.key, target.blocks);
+      const shown = target.blocks.filter((b) => inLayers(b.pos));
+      viewer.highlightCaret(shown.length ? target.key : "", shown);
     } else {
       editor.setActiveSpan(null);
       viewer.highlightCaret("", []);
@@ -350,6 +396,10 @@ async function start() {
       }
       const key = `sel:${[...selectedInstanceIds].sort().join(",")}:${list.length}`;
       viewer.selectComponent(key, list);
+    } else if (route === "viewer" && selectedMaterial) {
+      const id = selectedMaterial;
+      const list = blocks.filter((b) => holds(b.cell, id));
+      viewer.selectComponent(list.length ? `material:${id}` : "", list);
     } else {
       viewer.selectComponent("", []);
     }
@@ -372,6 +422,20 @@ async function start() {
     }
   }
 
+  const previews = createPreviews({
+    render: ({ size, view, blocks }, width, height) =>
+      iconViewer.snapshotScene(size, view, blocks, width, height).toDataURL(),
+    ensureFrame: (id, item) => {
+      resources.addFrame(id, item);
+    },
+  });
+  const browser = createBrowser(
+    previews,
+    (entry) => picker.show(entry),
+    () => picker.shown(),
+  );
+  $("browse").addEventListener("click", () => browser.open());
+
   const composer = createComposer({
     getSource: () => source.value,
     applySource: (nextSource, keepSelectionIndices) => {
@@ -379,18 +443,83 @@ async function start() {
       update(false, keepSelectionIndices);
     },
     onSelectInstance: selectInstance,
-    renderPreview: (size, view, previewBlocks, width, height) =>
-      iconViewer.snapshotScene(size, view, previewBlocks, width, height),
+    previews,
     setPreviewScene: (preview) => {
       if (!preview) return;
       previewViewer.setBlocks(preview.size, preview.view, preview.blocks);
       previewViewer.resetFramed();
     },
     resetPreviewCamera: () => previewViewer.resetFramed(),
-    ensureFrame: (id, item) => {
-      resources.addFrame(id, item);
-    },
   });
+
+  const inLayers = ([, y]: Vec) =>
+    route !== "viewer" || layer === null || (onlyLayer ? y === layer - 1 : y < layer);
+
+  /** Puts the blocks of the chosen layers on show, and lists what they take to build. */
+  function showLayers() {
+    const height = scene.size[1];
+    if (layer !== null) layer = Math.min(layer, height);
+    if (layer === height && !onlyLayer) layer = null;
+    const top = layer ?? height;
+
+    $("layers-bar").hidden = height < 2;
+    const slider = $<HTMLInputElement>("layer");
+    slider.max = String(height);
+    slider.value = String(top);
+    $<HTMLInputElement>("layer-only").checked = onlyLayer;
+    const which =
+      layer === null ? "All" : onlyLayer || top === 1 ? `Layer ${top} of` : `Layers 1–${top} of`;
+    const text = `${which} ${height}${layer === null ? " layers" : ""}`;
+    $("layer-text").textContent = slider.ariaValueText = text;
+
+    tooltip.hide();
+    blocks = allBlocks.filter((b) => inLayers(b.pos));
+    viewer.setBlocks(scene.size, currentView, blocks);
+    renderMaterials();
+    updateSelectedOutline();
+    syncCaretHighlight();
+  }
+
+  function renderMaterials() {
+    const cells = scene.cells.filter(({ pos }) => inLayers(pos)).map(({ cell }) => cell);
+    const materials = listMaterials(cells, scene.legend);
+    if (!materials.some(({ id }) => id === selectedMaterial)) selectedMaterial = undefined;
+    const total = materials.reduce((sum, { count }) => sum + count, 0);
+    $("materials-total").textContent =
+      `${total.toLocaleString()} ${layer === null ? "in total" : onlyLayer ? "in this layer" : "in these layers"}`;
+    $("materials").innerHTML = materials
+      .map(({ id, name, symbols, count }) => {
+        const stacks = count > 64 ? `, ${Math.floor(count / 64)} × 64 + ${count % 64}` : "";
+        return `<button type="button" class="entry${count ? "" : " unused"}" data-material="${escape(id)}" aria-pressed="${id === selectedMaterial}" title="${escape(id)}${stacks}"><img alt="" src="${icon(id)}"><code>${escape(symbols.join(" "))}</code><span>${escape(name)}</span><b>${count.toLocaleString()}</b></button>`;
+      })
+      .join("");
+  }
+
+  $("materials").addEventListener("click", (event) => {
+    const entry = (event.target as HTMLElement).closest<HTMLElement>("[data-material]");
+    if (!entry) return;
+    const id = entry.dataset.material;
+    selectedMaterial = id === selectedMaterial ? undefined : id;
+    for (const node of $("materials").querySelectorAll<HTMLElement>("[data-material]"))
+      node.ariaPressed = String(node.dataset.material === selectedMaterial);
+    updateSelectedOutline();
+  });
+  $("layer").addEventListener("input", () => {
+    layer = Number($<HTMLInputElement>("layer").value);
+    showLayers();
+  });
+  $("layer-only").addEventListener("change", () => {
+    onlyLayer = $<HTMLInputElement>("layer-only").checked;
+    layer ??= scene.size[1];
+    showLayers();
+  });
+
+  /** Starts a newly opened schematic with everything on show. */
+  function clearViewOptions() {
+    layer = null;
+    onlyLayer = false;
+    selectedMaterial = undefined;
+  }
 
   function composeAndRender(rebuildParamControls: boolean, keepSelectionIndices?: number[]) {
     scene = composeDocument(doc, {
@@ -411,11 +540,11 @@ async function start() {
 
     currentView = inferView(doc, scene.size);
     const resolved = resolveBlocks(scene.cells, scene.size, currentView === "top");
-    blocks = resolved.blocks;
+    allBlocks = resolved.blocks;
 
     // Group placed blocks by owning `build:` instance for exact 3D model silhouette outlines.
     blocksByInstance = new Map();
-    for (const b of blocks) {
+    for (const b of allBlocks) {
       if (!b.instanceId) continue;
       let list = blocksByInstance.get(b.instanceId);
       if (!list) {
@@ -424,8 +553,6 @@ async function start() {
       }
       list.push(b);
     }
-
-    viewer.setBlocks(resolved.size, currentView, blocks);
 
     // Maintain or restore selected instances after surgical edits.
     if (keepSelectionIndices !== undefined) {
@@ -440,7 +567,7 @@ async function start() {
         if (!validIds.has(id)) selectedInstanceIds.delete(id);
       }
     }
-    updateSelectedOutline();
+    showLayers();
     composer.sync(doc, scene, selectedInstanceIds);
 
     const tokens = tokenizeSchematic(source.value, { doc, isBlock });
@@ -459,26 +586,30 @@ async function start() {
     syncCaretHighlight();
 
     if (rebuildParamControls) renderParamsBar(scene.params);
+    describeDocument(doc, scene.size, (label) => browser.open(label));
 
     const messagesEl = $("messages");
     const hasOrderFix = scene.errors.some((m) => m.fix === "section-order");
+    const messageList = (messages: Diagnostic[], severity: "error" | "warn") =>
+      [...messages]
+        .sort((a, b) => (a.span?.start ?? Infinity) - (b.span?.start ?? Infinity) || 0)
+        .map(({ message, span }) =>
+          span
+            ? `<button type="button" class="${severity}" data-offset="${span.start}" title="Go to this line">${escape(message)}</button>`
+            : `<div class="${severity}">${escape(message)}</div>`,
+        )
+        .join("");
     messagesEl.innerHTML =
-      scene.errors.map((m) => `<div class="error">${escape(m.message)}</div>`).join("") +
+      messageList(scene.errors, "error") +
       (hasOrderFix
         ? '<div class="message-actions"><button type="button" class="quick-fix-btn" data-fix="section-order">Fix section order</button></div>'
         : "") +
-      scene.warnings.map((m) => `<div class="warn">${escape(m.message)}</div>`).join("");
+      messageList(scene.warnings, "warn");
     const fixBtn = messagesEl.querySelector<HTMLButtonElement>('[data-fix="section-order"]');
     fixBtn?.addEventListener("click", () => {
       source.value = reorderDocumentSections(source.value);
       update(false);
     });
-    $("legend").innerHTML = [...scene.legend]
-      .map(
-        ([symbol, id]) =>
-          `<div class="entry"><img alt="" src="${icon(id)}"><code>${escape(symbol)}</code><span>${id}</span></div>`,
-      )
-      .join("");
     $("notes").innerHTML = [...scene.notes]
       .sort((a, b) => a[0] - b[0])
       .map(([n, { text, inventory }]) => {
@@ -500,6 +631,12 @@ async function start() {
     composeAndRender(true, keepSelectionIndices);
   }
 
+  /** Problems show under the source, or with the scene in the Composer or if the source is hidden. */
+  function placeMessages() {
+    if (route === "viewer" && layout.sourceShown) $("viewer-source-slot").append($("messages"));
+    else $("info").after($("messages"));
+  }
+
   // Route handling (`#/` Viewer vs `#/compose` Composer)
   function applyRoute(next: Page) {
     route = next;
@@ -508,16 +645,19 @@ async function start() {
     $("nav-compose").ariaCurrent = route === "compose" ? "page" : null;
     const slot = route === "compose" ? $("compose-source-slot") : $("viewer-source-slot");
     if (editor.element.parentElement !== slot) slot.append(editor.element);
+    placeMessages();
     editor.refresh();
     viewer.highlight(null);
-    updateSelectedOutline();
-    if (doc && scene) composer.sync(doc, scene, selectedInstanceIds);
+    // The Composer always shows every layer.
+    if (doc && scene) {
+      showLayers();
+      composer.sync(doc, scene, selectedInstanceIds);
+    }
     viewer.draw();
   }
 
-  // The address bar links to the shipped schematic on show, and so does the Viewer tab, which
+  // The address bar links to the schematic on show, and so does the Viewer tab, which
   // keeps the link while the Composer is open.
-  let shownPath: string | undefined;
   function setLink(hash: string) {
     $<HTMLAnchorElement>("nav-viewer").setAttribute("href", hash);
     // Replaced, not pushed: going Back should not reload a schematic over your edits.
@@ -526,25 +666,92 @@ async function start() {
   const unknownLink = (path: string) =>
     ($("info").textContent = `There is no schematic at "${path}".`);
 
-  // Local library export button badge & save dialog
   const exportZipBtn = $<HTMLButtonElement>("export-zip");
   function refreshExportButton() {
-    const count = localSchematicCount();
-    exportZipBtn.textContent = count > 0 ? `Export Local (${count}) .zip` : "Export Local (.zip)";
+    const count = Object.keys(savedTexts()).length;
+    exportZipBtn.textContent = count > 0 ? `Export (${count}) .zip` : "Export (.zip)";
     exportZipBtn.disabled = count === 0;
   }
   refreshExportButton();
   onCatalogChange(refreshExportButton);
+  exportZipBtn.addEventListener("click", () => exportZip(savedTexts()));
 
-  exportZipBtn.addEventListener("click", () => {
-    exportLocalLibraryZip();
-  });
+  const accountDialog = createAccountDialog(() => source.value);
+
+  /** Does something with the library, and says how that went. */
+  async function manage(work: () => unknown, done: string) {
+    $("info").textContent = "…";
+    try {
+      await work();
+      $("info").textContent = done;
+    } catch (error) {
+      $("info").textContent = (error as Error).message;
+    }
+  }
+
+  function placeActions(entry: Entry): HTMLElement[] {
+    const { origin, path, by } = entry;
+    const button = (text: string, onClick: () => unknown, className = "") => {
+      const node = element("button", text, className);
+      node.type = "button";
+      node.addEventListener("click", onClick);
+      return node;
+    };
+    const say = (text: string) => element("span", text, "muted");
+    const copyLink = button("Copy link", () =>
+      manage(
+        () =>
+          navigator.clipboard.writeText(
+            location.origin + location.pathname + schematicHash(linkPath(entry)),
+          ),
+        "The link is copied.",
+      ),
+    );
+
+    if (origin === "shipped") return [];
+    if (origin === "community") {
+      const copy = inLibrary(path);
+      const add = (text: string, done: string) =>
+        button(
+          text,
+          () => manage(() => (account() ? addOnline(path) : addToLocalLibrary(entry)), done),
+          "primary-btn",
+        );
+      return [
+        say(`Shared by ${by}`),
+        ...(!copy
+          ? [add("Add to your library", "Added to your library.")]
+          : copy.text !== entry.text && copy.path.startsWith("@")
+            ? [add("Update your copy", "Your copy is up to date.")]
+            : [say("· in your library")]),
+        copyLink,
+      ];
+    }
+    if (path.startsWith("@")) {
+      const remove = () => (origin === "online" ? removeAdded(path) : removeFromLocalLibrary(path));
+      return [
+        say(`Added from ${by}`),
+        copyLink,
+        button("Remove from your library", () =>
+          manage(remove, "Removed from your library. The text is still here."),
+        ),
+      ];
+    }
+    const remove = () => (origin === "online" ? removeOnline(path) : removeFromLocalLibrary(path));
+    return [
+      say(origin === "online" ? "Yours, online" : "Yours, only in this browser"),
+      ...(origin === "online" ? [copyLink] : []),
+      confirmButton("Delete", "Really delete?", () =>
+        manage(remove, "Deleted. The text is still here, until you open another schematic."),
+      ),
+    ];
+  }
 
   $("new-build").addEventListener("click", () => {
     source.value = NEW_BUILD_TEMPLATE;
+    clearViewOptions();
     selectedInstanceIds.clear();
-    shownPath = undefined;
-    setLink("#/");
+    picker.move();
     update(true, [0]);
     if (route !== "compose") {
       window.location.hash = "#/compose";
@@ -555,21 +762,78 @@ async function start() {
   const saveDialog = $<HTMLDialogElement>("save-dialog");
   const savePathInput = $<HTMLInputElement>("save-path");
   const saveForm = $<HTMLFormElement>("save-form");
+  const saveNote = $("save-note");
+  const saveConfirm = $<HTMLButtonElement>("save-confirm");
+  const savesOnline = () => account() !== undefined && $<HTMLInputElement>("save-online").checked;
+
+  /** What is wrong with the path in the dialog, if anything. */
+  function pathProblem(path: string): string | undefined {
+    if (path.startsWith("@")) return "Paths that start with @ are for what others made.";
+    if (!savesOnline()) return undefined;
+    if (!isPath(path)) return "The path should look like components/my-clock or builds/my-farm.";
+    if (isShipped(path)) return "A schematic that comes with the app has this path already.";
+    return undefined;
+  }
+
+  function checkSave() {
+    const path = normalizeLibPath(savePathInput.value);
+    const problem = path ? pathProblem(path) : undefined;
+    const known = findEntry(path);
+    const mine =
+      known && (known.origin === "browser" || (savesOnline() && known.origin === "online"));
+    const verb = known?.key === picker.shown()?.key ? "updates" : "replaces";
+    saveNote.textContent = problem ?? (mine ? `This ${verb} your "${known.name}".` : "");
+    saveNote.classList.toggle("error", problem !== undefined);
+    saveConfirm.disabled = !path || problem !== undefined;
+  }
 
   $("save-local").addEventListener("click", () => {
-    savePathInput.value = inferSavePath(source.value);
+    const shown = picker.shown();
+    const mine =
+      shown && !shown.path.startsWith("@") && ["online", "browser"].includes(shown.origin);
+    let path = mine ? shown.path : inferSavePath(source.value);
+    if (account() && isShipped(path)) path += "-2";
+    savePathInput.value = path;
+    $("save-places").hidden = !account();
+    $("save-hint").hidden = account() !== undefined || !isOnline;
+    $<HTMLInputElement>("save-online").checked = true;
+    checkSave();
     saveDialog.showModal();
     savePathInput.select();
+  });
+  saveForm.addEventListener("input", checkSave);
+  $("save-sign-in").addEventListener("click", () => {
+    saveDialog.close();
+    accountDialog.show();
   });
   $("save-cancel").addEventListener("click", () => saveDialog.close());
   saveDialog.addEventListener("click", (event) => {
     if (event.target === saveDialog) saveDialog.close();
   });
-  saveForm.addEventListener("submit", () => {
-    const path = savePathInput.value.trim();
-    if (!path) return;
-    const saved = saveToLocalLibrary(path, source.value);
-    $("info").textContent = `Saved "${saved.path}" to local library.`;
+  saveForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const path = normalizeLibPath(savePathInput.value);
+    if (!path || pathProblem(path)) return checkSave();
+    const online = savesOnline();
+    const text = source.value;
+    saveConfirm.disabled = true;
+    try {
+      if (online) {
+        await saveOnline(path, text);
+        // It would hide the one online.
+        removeFromLocalLibrary(path);
+      } else saveToLocalLibrary(path, text);
+    } catch (error) {
+      saveNote.textContent = (error as Error).message;
+      saveNote.classList.add("error");
+      saveConfirm.disabled = false;
+      return;
+    }
+    saveDialog.close();
+    picker.move(findEntry(path));
+    $("info").textContent = online
+      ? `Saved "${path}" online. The link in the address bar works for everyone.`
+      : `Saved "${path}" in this browser.`;
   });
 
   // Hovering outlines the component's non-air voxel shell (in Composer) or block (in Viewer),
@@ -761,6 +1025,16 @@ async function start() {
   });
 
   source.addEventListener("input", () => update(false));
+  $("messages").addEventListener("click", (event) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-offset]");
+    if (!target) return;
+    const offset = Number(target.dataset.offset);
+    if (route === "viewer") layout.showSource();
+    source.focus();
+    source.setSelectionRange(offset, offset);
+    editor.scrollToOffset(offset);
+    syncCaretHighlight();
+  });
   const doFormat = () => {
     const formatted = formatDocument(source.value);
     if (formatted !== source.value) {
@@ -796,6 +1070,7 @@ async function start() {
       previewViewer.setResources(resources);
       iconViewer.setResources(resources);
       iconCache.clear();
+      previews.clear();
       composer.clearPreviewCache();
       itemIcon = itemIcons(resources);
       composeAndRender(false);
@@ -810,29 +1085,62 @@ async function start() {
   $("info").textContent = hint;
   viewer.enableControls();
   applyRoute(route);
+  const back = await finishSignIn();
   const asked = parseRoute(window.location.hash).path;
-  const found = asked !== undefined && familyOf(asked) !== undefined;
+  const found = asked === undefined ? undefined : await findShared(asked);
   // A visit without a link keeps a clean address until a schematic is picked.
-  let linking = found;
-  const picker = createPicker((entry) => {
-    source.value = entry.text;
-    shownPath = entry.path;
-    if (linking) setLink(schematicHash(entry));
-    linking = true;
-    selectedInstanceIds.clear();
-    update(true);
-    viewer.reset();
-  }, asked);
+  let linking = found !== undefined;
+  const picker = createPicker(
+    {
+      onPick(entry) {
+        source.value = entry.text;
+        clearViewOptions();
+        if (linking) setLink(schematicHash(linkPath(entry)));
+        linking = true;
+        selectedInstanceIds.clear();
+        update(true);
+        viewer.reset();
+      },
+      onMove: (entry) => setLink(schematicHash(entry && linkPath(entry))),
+      editorText: () => source.value,
+      actions: placeActions,
+    },
+    found,
+  );
   if (asked !== undefined && !found) {
     setLink("#/");
     unknownLink(asked);
   }
+  if (back?.text !== undefined && back.text !== source.value) {
+    source.value = back.text;
+    update(true);
+  }
+  if (back?.problem) accountDialog.show(back.problem);
+  else if (back && account()) $("info").textContent = `Signed in as ${account()!.user.name}.`;
+  // The library from the last visit is there already, so a server that is away does no harm.
+  else if (account()) refreshLibrary().catch(console.warn);
 
-  window.addEventListener("hashchange", () => {
-    const { view, path } = parseRoute(window.location.hash);
+  /** Finds what a link leads to, which may be something that somebody else shares. */
+  async function findShared(path: string): Promise<Entry | undefined> {
+    const known = findPath(path);
+    if (known || !isOnline || !path.startsWith("@")) return known;
+    try {
+      return addCommunity(await getShared(path))[0];
+    } catch (error) {
+      console.warn(error);
+      return undefined;
+    }
+  }
+
+  window.addEventListener("hashchange", async () => {
+    const { hash } = window.location;
+    const { view, path } = parseRoute(hash);
     applyRoute(view);
-    if (path === undefined || path === shownPath) return;
-    if (familyOf(path)) return picker.selectEntry(path);
+    const shown = picker.shown();
+    if (path === undefined || (shown && path === linkPath(shown))) return;
+    const entry = await findShared(path);
+    if (hash !== window.location.hash) return;
+    if (entry) return picker.show(entry);
     history.replaceState(null, "", $<HTMLAnchorElement>("nav-viewer").getAttribute("href"));
     unknownLink(path);
   });

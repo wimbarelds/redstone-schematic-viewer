@@ -1,36 +1,30 @@
-// Loads built-in schematics from schematics/**/*.txt and merges user-saved localStorage schematics,
-// grouped into tiers (component / module / build) and variant families.
+// The library: the schematics that come with the app, those of your account and those saved in this
+// browser, grouped into tiers (component / build) and variant families. Schematics that others share
+// are kept apart from it, until you add them.
 import { deleteLocalSchematic, loadLocalLibrary, saveLocalSchematic } from "./local-library";
+import { account, onAccountChange } from "./online/account";
+import { usedPaths, type SharedPage } from "./online/shared";
+import { ATTRIBUTES, readAttribute, readTags, type Attribute, type Attributes } from "./tags";
 import type { DocumentNode, Tier } from "./v2/ast";
 import { parseDocument } from "./v2/parser";
 
-export const LEVELS = ["easy", "medium", "hard"] as const;
-export type Level = (typeof LEVELS)[number];
-
-export const TIERS: readonly Tier[] = ["component", "module", "build"] as const;
+export const TIERS: readonly Tier[] = ["component", "build"] as const;
 
 export const TIER_LABELS: Record<Tier, string> = {
   component: "Components",
-  module: "Modules",
   build: "Builds",
 };
 
-const CATEGORY_ORDER = [
-  "Clocks and timers",
-  "Pulse and logic",
-  "Signal transmission",
-  "Item handling",
-  "Shulker boxes",
-  "Minecarts",
-  "Utility",
-  "Farms",
-  "Demos",
-];
+/** Where a schematic is: shipped with the app, or saved in one of the other places. */
+export type Origin = "shipped" | "online" | "browser" | "community";
 
 export interface Entry {
-  /** Unique entry key (glob path or "local:<path>"). */
+  /** Unique entry key: the origin and the path. */
   key: string;
-  /** Library import path, e.g. "components/double-piston-extender/horizontal". */
+  /**
+   * Library import path, e.g. "components/shulker-loader/standard". What others made has their
+   * handle in front, as in "@etho/components/clock".
+   */
   path: string;
   /** Family ID (folder path for variants, or path itself for single-variant schematics). */
   familyId: string;
@@ -38,22 +32,18 @@ export interface Entry {
   variant?: string;
   tier: Tier;
   tags: string[];
-  /** Primary category for grouping in the picker. */
-  category: string;
-  complexity: Level | undefined;
+  attributes: Attributes;
   text: string;
-  isLocal: boolean;
+  origin: Origin;
+  /** Who shared it, if that was not you. */
+  by?: string;
 }
 
 export interface Family {
   id: string;
   name: string;
   tier: Tier;
-  tags: string[];
-  category: string;
-  complexity: Level | undefined;
   variants: Entry[];
-  hasLocal: boolean;
 }
 
 const builtInFiles = import.meta.glob<string>("../schematics/**/*.txt", {
@@ -65,18 +55,12 @@ const builtInFiles = import.meta.glob<string>("../schematics/**/*.txt", {
 const header = (text: string, name: string) =>
   text.match(new RegExp(`^\\s*${name}\\s*:\\s*(.+?)\\s*$`, "im"))?.[1];
 
-function inferTierFromPath(libPath: string): Tier {
-  const first = libPath.split("/")[0];
-  if (first === "components") return "component";
-  if (first === "modules") return "module";
-  if (first === "builds") return "build";
-  return "component";
-}
-
 function parseTier(raw: string | undefined, libPath: string): Tier {
-  const lower = raw?.trim().toLowerCase();
-  if (lower === "component" || lower === "module" || lower === "build") return lower;
-  return inferTierFromPath(libPath);
+  const lower = raw?.toLowerCase();
+  if (lower === "component" || lower === "build") return lower;
+  // Modules were a tier between the two, which schematics saved back then can still have.
+  if (lower === "module") return "component";
+  return /^(?:@[^/]+\/)?builds\//.test(libPath) ? "build" : "component";
 }
 
 function toLibPath(globKey: string): string {
@@ -87,48 +71,43 @@ function titleCase(slug: string): string {
   return slug.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function buildEntry(key: string, path: string, text: string, isLocal: boolean): Entry {
-  const segments = path.split("/");
+function buildEntry(origin: Origin, path: string, text: string, by?: string): Entry {
+  const segments = path.replace(/^@[^/]+\//, "").split("/");
   const hasVariantFolder = segments.length >= 3;
-  const familyId = hasVariantFolder ? segments.slice(0, -1).join("/") : path;
+  const familyId = hasVariantFolder ? path.slice(0, path.lastIndexOf("/")) : path;
   const tier = parseTier(header(text, "tier"), path);
-  const rawTags = header(text, "tags") ?? header(text, "category") ?? "";
-  const tags = rawTags
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean);
+  const attributes: Attributes = {};
+  for (const name of ATTRIBUTES) {
+    const line = header(text, name);
+    if (line) attributes[name] = readAttribute(name, line);
+  }
   const variantHeader = header(text, "variant")?.trim();
   const variant = variantHeader || (hasVariantFolder ? titleCase(segments.at(-1)!) : undefined);
   const name =
     text.match(/^#\s*(.+)/)?.[1].trim() ??
     titleCase(segments[hasVariantFolder ? segments.length - 2 : segments.length - 1]);
   return {
-    key,
+    key: `${origin}:${path}`,
     path,
     familyId,
     name,
     variant,
     tier,
-    tags,
-    category: tags[0] ?? "Uncategorised",
-    complexity: LEVELS.find((level) => level === header(text, "complexity")?.toLowerCase()),
+    tags: readTags(header(text, "tags") ?? ""),
+    attributes,
     text,
-    isLocal,
+    origin,
+    by: by ?? path.match(/^@[^/]+/)?.[0],
   };
 }
 
 const tierRank = (tier: Tier) => TIERS.indexOf(tier);
-const categoryRank = (category: string) => {
-  const index = CATEGORY_ORDER.indexOf(category);
-  return index < 0 ? CATEGORY_ORDER.length : index;
-};
-
 export let entries: Entry[] = [];
 export let families: Family[] = [];
-export let categories: string[] = [];
 
 const entryByPath = new Map<string, Entry>();
-const parsedCache = new Map<string, DocumentNode>();
+const community = new Map<string, Entry>();
+let parsedCache = new WeakMap<Entry, DocumentNode>();
 const listeners = new Set<() => void>();
 
 export function rebuildCatalog() {
@@ -137,12 +116,14 @@ export function rebuildCatalog() {
     a.localeCompare(b),
   )) {
     const path = toLibPath(globKey);
-    merged.set(path, buildEntry(globKey, path, text, false));
+    merged.set(path, buildEntry("shipped", path, text));
   }
-  const localMap = loadLocalLibrary();
-  for (const [path, text] of Object.entries(localMap).sort(([a], [b]) => a.localeCompare(b))) {
-    merged.set(path, buildEntry(`local:${path}`, path, text, true));
-  }
+  const saved = account();
+  for (const [path, text] of Object.entries({ ...saved?.own, ...saved?.added }))
+    merged.set(path, buildEntry("online", path, text));
+  // Last, as it is what you are working on here.
+  for (const [path, text] of Object.entries(loadLocalLibrary()))
+    merged.set(path, buildEntry("browser", path, text));
 
   entries = [...merged.values()].sort((a, b) => a.path.localeCompare(b.path));
 
@@ -154,18 +135,9 @@ export function rebuildCatalog() {
         id: entry.familyId,
         name: entry.name,
         tier: entry.tier,
-        tags: [...entry.tags],
-        category: entry.category,
-        complexity: entry.complexity,
         variants: [],
-        hasLocal: entry.isLocal,
       };
       familyMap.set(entry.familyId, fam);
-    } else {
-      for (const t of entry.tags) {
-        if (!fam.tags.includes(t)) fam.tags.push(t);
-      }
-      if (entry.isLocal) fam.hasLocal = true;
     }
     fam.variants.push(entry);
   }
@@ -179,14 +151,7 @@ export function rebuildCatalog() {
   }
 
   families = [...familyMap.values()].sort(
-    (a, b) =>
-      tierRank(a.tier) - tierRank(b.tier) ||
-      categoryRank(a.category) - categoryRank(b.category) ||
-      a.name.localeCompare(b.name),
-  );
-
-  categories = [...new Set(families.flatMap((f) => (f.tags.length ? f.tags : [f.category])))].sort(
-    (a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b),
+    (a, b) => tierRank(a.tier) - tierRank(b.tier) || a.name.localeCompare(b.name),
   );
 
   entryByPath.clear();
@@ -196,7 +161,55 @@ export function rebuildCatalog() {
       entryByPath.set(fam.id, fam.variants[0]);
     }
   }
-  parsedCache.clear();
+  parsedCache = new WeakMap();
+}
+
+/** Every tag in the library, or every value of an attribute, the most common first. */
+export function labelsInUse(name: "tags" | Attribute): string[] {
+  const counts = new Map<string, number>();
+  for (const { tags, attributes } of entries)
+    for (const label of name === "tags" ? tags : (attributes[name] ?? []))
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([label]) => label);
+}
+
+/**
+ * Where a path leads now: what was in `modules/` has moved to `components/`, and your own schematics
+ * have your handle in front in links.
+ */
+export function currentPath(path: string): string {
+  if (entryByPath.has(path)) return path;
+  const mine = `@${account()?.user.handle}/`;
+  if (path.startsWith(mine)) return path.slice(mine.length);
+  const moved = path.replace(/^modules\//, "components/");
+  return entryByPath.has(moved) ? moved : path;
+}
+
+/** The path of a schematic in links, which work for everyone. What only this browser has gets none. */
+export function linkPath({ origin, path }: Entry): string | undefined {
+  if (origin === "shipped" || path.startsWith("@")) return path;
+  return origin === "online" ? `@${account()?.user.handle}/${path}` : undefined;
+}
+
+export const isShipped = (path: string) => `../schematics/${path}.txt` in builtInFiles;
+
+/** Finds an entry of the library, or else one that others share and that has been loaded. */
+export const findEntry = (path: string) =>
+  entryByPath.get(currentPath(path)) ?? community.get(path);
+
+/** Takes in what others share, and returns the entries for the items of the page. */
+export function addCommunity({ items, parts }: SharedPage): Entry[] {
+  const take = ({ path, text, by }: SharedPage["items"][number]) => {
+    const known = community.get(path);
+    if (known?.text === text && known.by === by) return known;
+    const entry = buildEntry("community", path, text, by);
+    community.set(path, entry);
+    return entry;
+  };
+  parts.forEach(take);
+  return items.map(take);
 }
 
 export function onCatalogChange(listener: () => void): () => void {
@@ -215,24 +228,48 @@ export function saveToLocalLibrary(path: string, text: string): Entry {
   return entryByPath.get(clean)!;
 }
 
+/** Adds a copy of what someone shares to this browser, along with the parts it uses. */
+export function addToLocalLibrary(entry: Entry) {
+  const copy = ({ path, text }: Entry) => {
+    copied.add(path);
+    saveLocalSchematic(path, text);
+    for (const part of usedPaths(text)) {
+      const used = community.get(part);
+      if (used && !copied.has(part)) copy(used);
+    }
+  };
+  const copied = new Set<string>();
+  copy(entry);
+  notifyCatalogChange();
+}
+
+/** The copy in the library of what someone shares, or the original if you made it. */
+export const inLibrary = (path: string) => entryByPath.get(currentPath(path));
+
+/** Everything in the library that does not come with the app. */
+export const savedTexts = () =>
+  Object.fromEntries(entries.filter((e) => e.origin !== "shipped").map((e) => [e.path, e.text]));
+
 export function removeFromLocalLibrary(path: string): boolean {
   const removed = deleteLocalSchematic(path);
   if (removed) notifyCatalogChange();
   return removed;
 }
 
+export function documentOf(entry: Entry, isBlock: (id: string) => boolean): DocumentNode {
+  let doc = parsedCache.get(entry);
+  if (!doc) parsedCache.set(entry, (doc = parseDocument(entry.text, { isBlock })));
+  return doc;
+}
+
 export function resolveLibraryDocument(
   path: string,
   isBlock: (id: string) => boolean,
 ): DocumentNode | undefined {
-  const clean = path.replace(/^\/+/, "").replace(/\.txt$/i, "");
-  const cached = parsedCache.get(clean);
-  if (cached) return cached;
-  const entry = entryByPath.get(clean);
-  if (!entry) return undefined;
-  const doc = parseDocument(entry.text, { isBlock });
-  parsedCache.set(clean, doc);
-  return doc;
+  const entry = findEntry(path.replace(/^\/+/, "").replace(/\.txt$/i, ""));
+  return entry && documentOf(entry, isBlock);
 }
+
+onAccountChange(notifyCatalogChange);
 
 rebuildCatalog();

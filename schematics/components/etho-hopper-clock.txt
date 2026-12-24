@@ -1,7 +1,9 @@
 # Hopper clock (Etho)
 tier: component
-tags: Clocks and timers
-complexity: medium
+category: clocks
+layout: horizontal
+author: Etho
+tags: timing
 
 params:
   delay-ticks = 64 { min: 8, max: 2560, step: 8 }

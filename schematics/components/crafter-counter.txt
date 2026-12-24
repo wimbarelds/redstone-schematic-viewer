@@ -1,7 +1,8 @@
 # Crafter 0-9 counter
 tier: component
-tags: Pulse and logic
-complexity: medium
+category: logic
+layout: vertical
+tags: counter
 
 legend:
   H  = hopper

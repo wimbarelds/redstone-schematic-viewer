@@ -1,6 +1,6 @@
+import { LAYOUTS, readAttribute, type Attribute } from "../tags";
 import type {
   BuildNode,
-  Complexity,
   ComposeItemNode,
   DerivedDeclNode,
   Diagnostic,
@@ -127,6 +127,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
   const doc: DocumentNode = {
     source,
     tags: [],
+    attributes: {},
     imports: [],
     params: [],
     derived: [],
@@ -144,6 +145,10 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       span: sourceMap.spanAt(start, Math.max(end, start + 1)),
       ...(fix ? { fix } : {}),
     });
+  };
+
+  const addWarning = (message: string, start: number, end: number) => {
+    warnings.push({ message, span: sourceMap.spanAt(start, end) });
   };
 
   // Validate no tab indentation on non-blank lines.
@@ -1144,21 +1149,24 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     if ((m = effText.match(/^tier\s*:\s*(\S+)$/i))) {
       checkTopOrder(0, "tier:", l.contentStart, effEnd, l.lineNo);
       const val = m[1].toLowerCase();
-      if (val === "component" || val === "module" || val === "build") {
+      if (val === "component" || val === "build") {
         doc.tier = val as Tier;
-      } else {
-        addError(
-          `Line ${l.lineNo}: tier must be "component", "module", or "build".`,
+      } else if (val === "module") {
+        doc.tier = "component";
+        addWarning(
+          `Line ${l.lineNo}: modules are components now, so use "tier: component".`,
           l.contentStart,
           effEnd,
         );
+      } else {
+        addError(`Line ${l.lineNo}: tier must be "component" or "build".`, l.contentStart, effEnd);
       }
       idx++;
     } else if ((m = effText.match(/^variant\s*:\s*(.+)$/i))) {
       checkTopOrder(0, "variant:", l.contentStart, effEnd, l.lineNo);
       doc.variant = m[1].trim();
       idx++;
-    } else if ((m = effText.match(/^(?:tags|category)\s*:\s*(.+)$/i))) {
+    } else if ((m = effText.match(/^tags\s*:\s*(.+)$/i))) {
       checkTopOrder(0, "tags:", l.contentStart, effEnd, l.lineNo);
       const parts = m[1]
         .split(",")
@@ -1166,18 +1174,33 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
         .filter(Boolean);
       doc.tags.push(...parts);
       idx++;
-    } else if ((m = effText.match(/^complexity\s*:\s*(\S+)$/i))) {
-      checkTopOrder(0, "complexity:", l.contentStart, effEnd, l.lineNo);
-      const val = m[1].toLowerCase();
-      if (val === "easy" || val === "medium" || val === "hard") {
-        doc.complexity = val as Complexity;
-      } else {
+    } else if ((m = effText.match(/^(category|layout|author)\s*:\s*(.+)$/i))) {
+      const name = m[1].toLowerCase() as Attribute;
+      checkTopOrder(0, `${name}:`, l.contentStart, effEnd, l.lineNo);
+      const values = readAttribute(name, m[2]);
+      if (name === "layout" && !LAYOUTS.includes(values[0])) {
         addError(
-          `Line ${l.lineNo}: complexity must be "easy", "medium", or "hard".`,
+          `Line ${l.lineNo}: layout must be "vertical", "horizontal", or "3d".`,
           l.contentStart,
           effEnd,
         );
+      } else if (name === "category" && values[0].includes(",")) {
+        addError(
+          `Line ${l.lineNo}: a schematic has one category. Use "tags:" for the rest.`,
+          l.contentStart,
+          effEnd,
+        );
+      } else {
+        doc.attributes[name] = values;
       }
+      idx++;
+    } else if (/^complexity\s*:/i.test(effText)) {
+      checkTopOrder(0, "complexity:", l.contentStart, effEnd, l.lineNo);
+      addWarning(
+        `Line ${l.lineNo}: complexity is no longer used, so this line can go.`,
+        l.contentStart,
+        effEnd,
+      );
       idx++;
     } else if (/^imports\s*:$/i.test(effText)) {
       checkTopOrder(1, "imports:", l.contentStart, effEnd, l.lineNo);

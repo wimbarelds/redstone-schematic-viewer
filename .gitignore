@@ -1,5 +1,7 @@
 node_modules
 dist
+.wrangler
+.dev.vars
 # Game assets, fetch with: pnpm assets
 mcmeta
 public/atlas.png

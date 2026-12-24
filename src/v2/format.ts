@@ -103,7 +103,7 @@ function withoutTrailingBlanks(lines: string[]): string[] {
 
 function classifyTopLevel(line: string): number {
   const trimmed = code(line);
-  if (/^(?:tier|variant|tags|category|complexity)\s*:/i.test(trimmed)) return 0;
+  if (/^(?:tier|variant|category|layout|author|tags)\s*:/i.test(trimmed)) return 0;
   if (/^imports\s*:$/i.test(trimmed)) return 1;
   if (/^params\s*:$/i.test(trimmed)) return 2;
   if (/^derived\s*:$/i.test(trimmed)) return 3;

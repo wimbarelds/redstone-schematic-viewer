@@ -1,7 +1,8 @@
 # Comparator pulse extender
 tier: component
-tags: Clocks and timers
-complexity: easy
+category: signals
+layout: horizontal
+tags: timing, pulse
 
 legend:
   Bt = stone_button

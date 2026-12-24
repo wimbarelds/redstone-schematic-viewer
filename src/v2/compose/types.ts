@@ -114,6 +114,8 @@ export interface Volume {
 export const MAX_REPEAT_COPIES = 4096;
 /** Nested repeats multiply, so the total is limited too. */
 export const MAX_BLOCKS = 50_000;
+/** Parts within parts multiply as well, even if they are empty. */
+export const MAX_INSERTS = 20_000;
 export const HORIZONTAL = "nesw";
 export const ALL_DIRS = "neswud";
 

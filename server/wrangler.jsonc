@@ -1,0 +1,16 @@
+{
+  "name": "redstone-schematics",
+  "main": "index.ts",
+  // How Cloudflare behaved on this date is how it keeps behaving for this server.
+  "compatibility_date": "2026-12-01",
+  "vars": { "SITES": "https://wimbarelds.github.io/redstone-schematic-viewer/" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "redstone-schematics",
+      // Which database, not a secret: only its owner can reach it. See README.md to make your own.
+      "database_id": "010cd404-bb69-4783-a0e9-ab1d502dc67b",
+      "migrations_dir": "migrations",
+    },
+  ],
+}

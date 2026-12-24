@@ -1,8 +1,9 @@
 # Shulker box loader
 variant: standard
-tier: module
-tags: Shulker boxes
-complexity: hard
+tier: component
+category: storage
+layout: vertical
+tags: shulker box, loader
 
 legend:
   N  = note_block

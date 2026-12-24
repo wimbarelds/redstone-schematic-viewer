@@ -997,6 +997,9 @@ export function describeValue(v: Value): string {
 
 type BuiltinFn = (args: Value[], span: Span) => Value;
 
+/** A shared schematic could otherwise ask for so many that the page hangs. */
+const MAX_SLOTS = 1000;
+
 const BUILTINS: Record<string, BuiltinFn> = {
   round(args, span) {
     if (args.length !== 1) throw new EvalError("round() expects 1 argument.", span);
@@ -1077,6 +1080,7 @@ const BUILTINS: Record<string, BuiltinFn> = {
     if (maxStack < 1 || maxStack > 99) {
       throw new EvalError("stack() maxStack must be between 1 and 99.", span);
     }
+    if (total / maxStack > MAX_SLOTS) throw new EvalError("stack() makes too many stacks.", span);
     const slots: InventorySlotValue[] = [];
     let rem = total;
     while (rem > 0) {
@@ -1094,6 +1098,7 @@ const BUILTINS: Record<string, BuiltinFn> = {
     const raw = args[0];
     const list: Value[] = Array.isArray(raw) ? [...raw] : [raw];
     const target = Math.max(0, Math.floor(asNumber(args[1], "pad()", span)));
+    if (target > MAX_SLOTS) throw new EvalError(`pad() goes up to ${MAX_SLOTS} slots.`, span);
     const fill: Value = args.length === 3 ? args[2] : "";
     while (list.length < target) list.push(fill);
     return list;

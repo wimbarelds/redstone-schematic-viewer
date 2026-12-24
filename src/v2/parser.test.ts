@@ -6,8 +6,10 @@ describe("v2 schematic AST parser", () => {
     const src = [
       "# Torch clock",
       "tier: component",
-      "tags: Clocks and timers, Pulse",
-      "complexity: easy",
+      "category: Clocks",
+      "layout: 3D",
+      "author: Etho, ilmango",
+      "tags: Timing, Pulse",
       "",
       "legend:",
       "  S  = smooth_stone",
@@ -27,8 +29,12 @@ describe("v2 schematic AST parser", () => {
     expect(doc.errors).toEqual([]);
     expect(doc.title).toBe("Torch clock");
     expect(doc.tier).toBe("component");
-    expect(doc.tags).toEqual(["Clocks and timers", "Pulse"]);
-    expect(doc.complexity).toBe("easy");
+    expect(doc.tags).toEqual(["Timing", "Pulse"]);
+    expect(doc.attributes).toEqual({
+      category: ["clocks"],
+      layout: ["3d"],
+      author: ["Etho", "ilmango"],
+    });
     expect(doc.legend).toHaveLength(3);
     expect(doc.slices).toHaveLength(1);
     expect(doc.slices[0].layers).toHaveLength(1);
@@ -38,6 +44,18 @@ describe("v2 schematic AST parser", () => {
     expect(doc.slices[0].layers[0][1].cells[2]).toMatchObject({ raw: ".", notes: [] });
     expect(doc.notes).toHaveLength(1);
     expect(doc.notes[0]).toMatchObject({ number: 1, text: "Output block" });
+  });
+
+  it("allows one category and three layouts, and still reads older headers", () => {
+    const messages = (text: string) => {
+      const { errors, warnings } = parseDocument(text);
+      return [errors.length, warnings.length];
+    };
+    expect(messages("category: clocks, logic")).toEqual([1, 0]);
+    expect(messages("layout: round")).toEqual([1, 0]);
+    expect(messages("complexity: easy")).toEqual([0, 1]);
+    expect(messages("tier: module")).toEqual([0, 1]);
+    expect(parseDocument("tier: module").tier).toBe("component");
   });
 
   it("parses multi-layer AB slices, subcomponents, inline slices, and multiline insert options", () => {

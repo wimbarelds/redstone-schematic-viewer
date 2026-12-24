@@ -1,5 +1,5 @@
-// Hash routes: `#/` and `#/compose` pick the view, and `#/<library path>` links to a schematic that
-// ships with the app. Hashes, because GitHub Pages cannot serve real paths for a single page.
+// Hash routes: `#/` and `#/compose` pick the view, and `#/<library path>` links to a schematic: one
+// that ships with the app, or `@handle/…` for what people share. Hashes, because GitHub Pages cannot serve real paths for a single page.
 
 export type Page = "viewer" | "compose";
 
@@ -20,7 +20,5 @@ export function parseRoute(hash: string): Route {
   return rest ? { view: "viewer", path: rest } : { view: "viewer" };
 }
 
-/** The link to a schematic. Browser-saved ones exist only here, so they get the plain viewer. */
-export function schematicHash(entry: { path: string; isLocal: boolean }): string {
-  return entry.isLocal ? "#/" : `#/${encodeURI(entry.path)}`;
-}
+/** The link to a schematic. Without a path of its own it gets the plain viewer. */
+export const schematicHash = (path?: string) => (path ? `#/${encodeURI(path)}` : "#/");

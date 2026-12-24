@@ -1,4 +1,6 @@
 /** Source span (UTF-16 offsets and 1-based line/column) for diagnostics and surgical AST edits. */
+import type { Attributes } from "../tags";
+
 export interface Span {
   start: number;
   end: number;
@@ -75,8 +77,7 @@ export interface OptionsBagNode {
 // Document AST
 // ---------------------------------------------------------------------------
 
-export type Tier = "component" | "module" | "build";
-export type Complexity = "easy" | "medium" | "hard";
+export type Tier = "component" | "build";
 export type Plane = "xy" | "xz" | "zy";
 export type SignedAxis = "x" | "-x" | "y" | "-y" | "z" | "-z";
 export type OverlapPolicy = "error" | "replace" | "keep";
@@ -181,7 +182,7 @@ export interface DocumentNode {
   variant?: string;
   tier?: Tier;
   tags: string[];
-  complexity?: Complexity;
+  attributes: Attributes;
   imports: ImportDeclNode[];
   params: ParamDeclNode[];
   derived: DerivedDeclNode[];
