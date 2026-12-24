@@ -194,20 +194,12 @@
               </div>
             </div>
             <div id="layers-bar" class="bar viewer-only" hidden>
-              <div id="layer-modes" class="segments" role="group" aria-label="Which layers to show">
-                <button type="button" data-mode="all">
-                  All<span class="wide">&nbsp;layers</span>
-                </button>
-                <button type="button" data-mode="single">
-                  Single<span class="wide">&nbsp;layer</span>
-                </button>
-                <button type="button" data-mode="above">
-                  <span class="wide">Layers&nbsp;</span>above
-                </button>
-                <button type="button" data-mode="below">
-                  <span class="wide">Layers&nbsp;</span>below
-                </button>
-              </div>
+              <select id="layer-mode" aria-label="Which layers to show">
+                <option value="all">All layers</option>
+                <option value="single">Single layer</option>
+                <option value="above">Layers above</option>
+                <option value="below">Layers below</option>
+              </select>
               <div id="layer-stepper" class="stepper" hidden>
                 <button id="layer-down" type="button" aria-label="One layer down">−</button>
                 <input id="layer" type="number" min="1" step="1" aria-label="Layer" />

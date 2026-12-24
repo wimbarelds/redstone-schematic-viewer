@@ -999,6 +999,17 @@ body.panel-collapsed #collapse::before {
 #layer-text {
   padding-right: 6px;
 }
+#layer-text:empty {
+  display: none;
+}
+/* With every layer on show, the menu is all there is. */
+#layers-bar:has(#layer-stepper[hidden]) {
+  padding: 0;
+  border: 0;
+}
+#layer-mode {
+  padding: 5px 8px;
+}
 /* Phones. */
 @container (max-width: 480px) {
   #view-buttons,
@@ -1013,11 +1024,8 @@ body.panel-collapsed #collapse::before {
     top: 54px;
     left: 28px;
   }
-  #layers-bar :is(.wide, #layer-text) {
+  #layer-text {
     display: none;
-  }
-  #layer-modes button {
-    text-transform: capitalize;
   }
 }
 /* The mouse cannot reach these then. */

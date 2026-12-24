@@ -30,7 +30,7 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
   panel, or hide it. The buttons on the scene fill the window with it,
   reset the view or show it in 2D.
   **Fly** moves you through the build like a spectator in Minecraft: look with the mouse, move with WASD, Space and
-  Shift, scroll to change speed and press Escape to stop. The layer buttons show
+  Shift, scroll to change speed and press Escape to stop. The layers menu shows
   a single layer, or the build from a layer up or down. Notes and materials
   are docked below the scene. **Materials** counts the blocks on show: click one to outline it in the scene.
   Blocks with a note have a frame in the colour of that note: point at a note in the list to make its blocks stand out.

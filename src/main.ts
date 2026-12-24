@@ -137,7 +137,7 @@ async function start() {
   let layerMode: LayerMode = "all";
   /** The layer that was chosen, counted from 1. The modes that show several include it. */
   let layer = 1;
-  const layerModes = [...$("layer-modes").querySelectorAll("button")];
+  const layerSelect = $<HTMLSelectElement>("layer-mode");
   const layerInput = $<HTMLInputElement>("layer");
   let selectedMaterial: string | undefined;
   let blocksByInstance = new Map<string, PlacedBlock[]>();
@@ -501,7 +501,7 @@ async function start() {
     layer = Math.max(1, Math.min(layer, height));
 
     $("layers-bar").hidden = height < 2;
-    for (const button of layerModes) button.ariaPressed = String(button.dataset.mode === layerMode);
+    layerSelect.value = layerMode;
     $("layer-stepper").hidden = layerMode === "all";
     layerInput.max = String(height);
     layerInput.value = String(layer);
@@ -510,7 +510,7 @@ async function start() {
     const [from, to] = [layerMode === "above" ? layer : 1, layerMode === "below" ? layer : height];
     $("layer-text").textContent =
       layerMode === "all"
-        ? `${height} layers`
+        ? ""
         : layerMode === "single" || from === to
           ? `of ${height}`
           : `Shows ${from}–${to} of ${height}`;
@@ -558,11 +558,10 @@ async function start() {
     renderMaterials();
     updateSelectedOutline();
   });
-  for (const button of layerModes)
-    button.addEventListener("click", () => {
-      layerMode = button.dataset.mode as LayerMode;
-      showLayers();
-    });
+  layerSelect.addEventListener("change", () => {
+    layerMode = layerSelect.value as LayerMode;
+    showLayers();
+  });
   const goToLayer = (next: number) => {
     layer = next;
     showLayers();
