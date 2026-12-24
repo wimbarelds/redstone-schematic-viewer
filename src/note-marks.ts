@@ -265,19 +265,27 @@ const VERTEX = `
   uniform vec2 uViewport;
   uniform float uWidth;
   uniform bool uFlat;
+  const float NEAR = -0.11;
   vec4 place(vec3 corner) {
     vec4 at = uView * vec4(uLow + corner * uSize, 1.0);
     // A little closer to the eye than the block, whose sides would show through otherwise.
     if (uFlat) at.z += 0.02;
     else at.xyz *= 1.0 - 0.02 / max(0.1, length(at.xyz));
-    return uProj * at;
+    return at;
   }
   void main() {
     vec4 at = place(aPos);
-    if (aSide != 0.0) {
+    if (aSide == 0.0) at = uProj * at;
+    else {
       vec4 other = place(aOther);
-      // Lines that go behind the eye cannot be drawn like this.
-      if (at.w < 0.05 || other.w < 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+      if (!uFlat) {
+        if (at.z > NEAR && other.z > NEAR) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        // Of lines that go past the eye, only the part in front of it can be drawn.
+        if (at.z > NEAR) at = mix(at, other, (at.z - NEAR) / (at.z - other.z));
+        else if (other.z > NEAR) other = mix(other, at, (other.z - NEAR) / (other.z - at.z));
+      }
+      at = uProj * at;
+      other = uProj * other;
       vec2 along = (other.xy / other.w - at.xy / at.w) * uViewport;
       along = length(along) < 0.001 ? vec2(1.0, 0.0) : normalize(along);
       vec2 out_ = vec2(-along.y, along.x) * aSide - along;

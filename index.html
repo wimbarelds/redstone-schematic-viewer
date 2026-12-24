@@ -123,6 +123,9 @@
             </button>
             <button id="angle" type="button">Reset view</button>
             <button id="flat" type="button" aria-pressed="false">2D head-on</button>
+            <button id="fly" type="button" aria-pressed="false" title="Fly through the build">
+              Fly
+            </button>
             <button id="maximize" type="button">Maximize</button>
             <button
               id="settings-button"
@@ -199,6 +202,14 @@
           <div id="stage">
             <canvas id="canvas" tabindex="0"></canvas>
             <div id="overlay"></div>
+            <div id="flight" hidden>
+              <div class="crosshair"></div>
+              <div id="flight-escape">Press <kbd>Esc</kbd> to leave fly mode</div>
+              <div id="flight-hint" role="status">
+                Use <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move
+              </div>
+              <div id="flight-speed" class="done"></div>
+            </div>
           </div>
           <div id="info" class="muted">Loading block models…</div>
           <div id="messages" role="status"></div>

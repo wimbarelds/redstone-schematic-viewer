@@ -1,4 +1,4 @@
-// A deepslate structure on a canvas, with an orbit camera or a flat (orthographic) 2D one.
+// A deepslate structure on a canvas, with a camera that orbits or flies, or a flat (orthographic) 2D one.
 import { Mesh, Structure, StructureRenderer } from "deepslate";
 import type { Quad, Resources } from "deepslate";
 import { mat4, vec3 } from "gl-matrix";
@@ -86,6 +86,8 @@ interface MaskTarget {
 }
 
 const MIN_DISTANCE = 1.2;
+/** How many blocks away from the structure the camera can fly. */
+const ROAM = 48;
 /** The room that a label takes up on the side of a block, in pixels. */
 const LABEL = { width: 22, height: 20, smallest: 0.6 };
 /** Where along the side of a block to look whether it is in view. */
@@ -121,6 +123,10 @@ export class Viewer {
   private pitch = 0;
   private distance = 8;
   private pan = [0, 0];
+  /** What the camera turns around, if not the centre of the structure. */
+  private pivot: Vec | null = null;
+  /** Where the camera is while it flies. */
+  private eye: Vec | null = null;
   /** Whether the user has moved the camera since it was last framed. */
   private moved = false;
   /** Whether they zoomed in on a part of it, rather than looking at the whole. */
@@ -337,6 +343,7 @@ export class Viewer {
     this.yaw = flat ? 0 : this.view === "side" ? 0.45 : 0;
     this.pitch = this.view === "side" ? (flat ? 0 : 0.4) : flat ? Math.PI / 2 : 1.05;
     this.pan = [0, 0];
+    this.pivot = this.eye = null;
     this.moved = this.zoomedIn = false;
     this.distance = this.framedDistance();
     this.draw();
@@ -381,6 +388,8 @@ export class Viewer {
   private keepView(size: Vec) {
     const grown = size.map((n, i) => (n - this.size[i]) / 2) as Vec;
     this.size = size;
+    // This place does not depend on the size.
+    if (this.eye || this.pivot) return;
     if (!this.zoomedIn) {
       this.distance = Math.max(this.distance, this.framedDistance());
       return;
@@ -419,7 +428,74 @@ export class Viewer {
     this.pitch = cam.pitch;
     this.distance = cam.distance;
     this.pan = [0, 0];
+    this.pivot = this.eye = null;
     this.moved = this.zoomedIn = false;
+    this.draw();
+  }
+
+  private placeCamera() {
+    mat4.identity(this.matrix);
+    if (!this.eye)
+      mat4.translate(this.matrix, this.matrix, [
+        this.pan[0],
+        this.pan[1],
+        // Zoom does not move the 2D camera, so it can stay well clear of the blocks.
+        this.orthographic ? -100 : -this.distance,
+      ]);
+    mat4.rotateX(this.matrix, this.matrix, this.pitch);
+    mat4.rotateY(this.matrix, this.matrix, this.yaw);
+    const around = this.eye ?? this.pivot ?? (this.size.map((n) => n / 2) as Vec);
+    mat4.translate(this.matrix, this.matrix, around.map((v) => -v) as Vec);
+  }
+
+  get flying() {
+    return this.eye !== null;
+  }
+
+  /** Lets go of the structure, so that the camera can fly from where it is now. */
+  startFlying() {
+    if (this.orthographic) this.setFlat(false);
+    this.placeCamera();
+    const inverse = mat4.invert(mat4.create(), this.matrix)!;
+    this.eye = [...vec3.transformMat4(vec3.create(), [0, 0, 0], inverse)] as Vec;
+    this.moved = true;
+    this.draw();
+  }
+
+  /** Moves the flying camera by this many blocks to the right, up and forward. */
+  fly([right, up, forward]: Vec) {
+    if (!this.eye) return;
+    const [sin, cos] = [Math.sin(this.yaw), Math.cos(this.yaw)];
+    const step = [right * cos + forward * sin, up, right * sin - forward * cos];
+    // Not so far away that the structure is hard to find again.
+    this.eye = this.eye.map((v, axis) =>
+      Math.max(-ROAM, Math.min(this.size[axis] + ROAM, v + step[axis])),
+    ) as Vec;
+    this.draw();
+  }
+
+  /** Turns the flying camera, by a mouse movement in pixels. */
+  look(dx: number, dy: number) {
+    this.yaw += dx * 0.0025;
+    this.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, this.pitch + dy * 0.0025));
+  }
+
+  /** Stays where the camera is, and has it turn around what it looks at from now on. */
+  stopFlying() {
+    if (!this.eye) return;
+    const flat = Math.cos(this.pitch);
+    const ahead = [Math.sin(this.yaw) * flat, -Math.sin(this.pitch), -Math.cos(this.yaw) * flat];
+    const { eye } = this;
+    let distance = 6;
+    if (this.hovered) {
+      const { pos } = this.hovered;
+      distance = ahead.reduce((sum, v, axis) => sum + v * (pos[axis] + 0.5 - eye[axis]), 0);
+    }
+    this.distance = Math.max(MIN_DISTANCE, distance);
+    this.pivot = eye.map((v, axis) => v + ahead[axis] * this.distance) as Vec;
+    this.pan = [0, 0];
+    this.zoomedIn = true;
+    this.eye = null;
     this.draw();
   }
 
@@ -444,17 +520,7 @@ export class Viewer {
         mat4.ortho(projMatrix, -wide, wide, -half, half, 0.1, 500);
       }
 
-      const [w, h, d] = this.size;
-      mat4.identity(this.matrix);
-      mat4.translate(this.matrix, this.matrix, [
-        this.pan[0],
-        this.pan[1],
-        // Zoom does not move the 2D camera, so it can stay well clear of the blocks.
-        this.orthographic ? -100 : -this.distance,
-      ]);
-      mat4.rotateX(this.matrix, this.matrix, this.pitch);
-      mat4.rotateY(this.matrix, this.matrix, this.yaw);
-      mat4.translate(this.matrix, this.matrix, [-w / 2, -h / 2, -d / 2]);
+      this.placeCamera();
 
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -813,7 +879,8 @@ export class Viewer {
   }
 
   /**
-   * Where on the canvas a label for a marked block goes: on the side that shows the most. `hidden` is for blocks that others are in front of.
+   * Where on the canvas a label for a marked block goes: on the side that shows the most, or
+   * nowhere if the camera is past it. `hidden` is for blocks that others are in front of.
    */
   labelSpot(block: NoteMark["block"]) {
     const box = this.measure.box(block);
@@ -828,6 +895,10 @@ export class Viewer {
       return [...vec3.transformMat4(eye, eye, inverse)] as Vec;
     };
     const visible = (point: Vec) => !isCovered(eyeOf(point), point, this.solid);
+    // What is beside or behind the camera has no place on the canvas.
+    const isBehind = (point: Vec) =>
+      !this.orthographic && vec3.transformMat4(vec3.create(), point, this.matrix)[2] > -0.1;
+    if (facesOf(box).some(({ corners }) => corners.some(isBehind))) return undefined;
 
     const outline = facesOf(box).flatMap(({ corners }) => corners.map((c) => this.project(c)));
     const xs = outline.map(([x]) => x);
@@ -951,7 +1022,11 @@ export class Viewer {
 
     let best: T | undefined;
     let nearest = Infinity;
+    // While flying through a block, what matters is what is ahead of it.
+    const isAround = ({ pos }: T) =>
+      this.flying && pos.every((v, axis) => from[axis] >= v && from[axis] <= v + 1);
     for (const block of blocks) {
+      if (isAround(block)) continue;
       const at = this.measure.hit(from, ray, block);
       if (at !== undefined && at < nearest) [best, nearest] = [block, at];
     }
@@ -965,6 +1040,7 @@ export class Viewer {
     // Without this, a middle click starts the page's scroll-by-dragging mode.
     canvas.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault());
     canvas.addEventListener("pointerdown", (e) => {
+      if (this.flying) return;
       canvas.setPointerCapture(e.pointerId);
       last = [e.clientX, e.clientY];
     });
@@ -989,6 +1065,7 @@ export class Viewer {
       "wheel",
       (e) => {
         e.preventDefault();
+        if (this.flying) return;
         this.moved = true;
         const furthest = Math.max(120, this.framedDistance() * 1.5);
         const distance = this.distance * Math.exp(e.deltaY * 0.001);

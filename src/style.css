@@ -941,6 +941,67 @@ button:disabled {
   inset: 0;
   pointer-events: none;
 }
+#flight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.crosshair {
+  position: absolute;
+  inset: calc(50% - 9px);
+  background:
+    linear-gradient(#fff, #fff) center / 2px 100% no-repeat,
+    linear-gradient(#fff, #fff) center / 100% 2px no-repeat;
+  mix-blend-mode: difference;
+}
+#flight-escape,
+#flight-hint,
+#flight-speed {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  translate: -50%;
+  padding: 8px 14px;
+  background: #111214d9;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+#flight-escape {
+  top: 12px;
+  bottom: auto;
+  padding: 5px 10px;
+}
+#flight-hint {
+  font-size: 16px;
+}
+#flight-speed {
+  bottom: 76px;
+}
+#flight .done {
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+/* Long enough to read the hint once more after the first step. */
+#flight-hint.done {
+  transition-delay: 1.5s;
+}
+#flight kbd {
+  display: inline-block;
+  min-width: 26px;
+  margin: 0 2px;
+  padding: 2px 6px;
+  background: var(--button);
+  border: 1px solid #5b5f66;
+  border-bottom-width: 3px;
+  border-radius: 4px;
+  font: inherit;
+  text-align: center;
+}
+@media (hover: none) {
+  #fly {
+    display: none;
+  }
+}
 .badge {
   position: absolute;
   translate: -50% -50%;

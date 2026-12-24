@@ -23,6 +23,7 @@ import { createCanvasEditor, type EditorDiagnostic } from "./editor/canvas-edito
 import { FRAMES, frameOf } from "./frames";
 import { enableCopy } from "./help";
 import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
+import { createFlight } from "./flight";
 import { createLayout } from "./layout";
 import { confirmButton, element, escape } from "./elements";
 import { exportZip, inferSavePath, normalizeLibPath } from "./local-library";
@@ -239,7 +240,9 @@ async function start() {
 
   function placeOverlay() {
     const badges = marked.map((block) => {
-      const { x, y, scale, hidden } = viewer.labelSpot(block);
+      const spot = viewer.labelSpot(block);
+      if (!spot) return "";
+      const { x, y, scale, hidden } = spot;
       const { notes } = block.cell;
       return `<span class="badge${hidden ? " hidden" : ""}" style="left:${x}px;top:${y}px;scale:${scale.toFixed(2)};background:${noteColour(notes[0])}">${notes.join(",")}</span>`;
     });
@@ -284,7 +287,7 @@ async function start() {
 
   const tooltip = createTooltip();
 
-  function showNotes(block: PlacedBlock, event: PointerEvent) {
+  function showNotes(block: PlacedBlock, at: { clientX: number; clientY: number }) {
     const html = block.cell.notes
       .map((n) => {
         const { text, inventory } = scene.notes.get(n) ?? { text: "(not described)" };
@@ -295,6 +298,12 @@ async function start() {
       })
       .join("");
     if (!html) return tooltip.hide();
+    // The block can be all around the camera here, so stay clear of the crosshair instead.
+    if (viewer.flying) {
+      const [left, top] = [at.clientX - 16, at.clientY - 16];
+      const crosshair = { left, top, right: left + 32, bottom: top + 32 };
+      return tooltip.show(html, crosshair, at.clientX, at.clientY);
+    }
     const [x, y, z] = block.pos;
     const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) =>
       viewer.project([x + (i & 1), y + ((i >> 1) & 1), z + (i >> 2)]),
@@ -308,7 +317,7 @@ async function start() {
       top: top + Math.min(...ys),
       bottom: top + Math.max(...ys),
     };
-    tooltip.show(html, outline, event.clientX, event.clientY);
+    tooltip.show(html, outline, at.clientX, at.clientY);
   }
 
   function renderParamsBar(params: ResolvedParam[]) {
@@ -702,6 +711,7 @@ async function start() {
 
   // Route handling: `#/` for the Viewer, `#/browse` and `#/compose`
   function applyRoute(next: Page) {
+    flight.stop();
     route = next;
     document.body.dataset.route = route;
     $("nav-viewer").ariaCurrent = route === "viewer" ? "page" : null;
@@ -918,6 +928,7 @@ async function start() {
   });
 
   canvas.addEventListener("pointerup", (event) => {
+    if (viewer.flying) return void (downPos = null);
     if (!downPos || event.button !== 0) {
       downPos = null;
       return;
@@ -958,9 +969,13 @@ async function start() {
   });
 
   canvas.addEventListener("pointermove", (event) => {
+    if (viewer.flying) return;
     if (event.buttons) return tooltip.hide();
-    const block = viewer.pick(event.offsetX, event.offsetY, blocks);
+    pointAt(viewer.pick(event.offsetX, event.offsetY, blocks), event);
+  });
 
+  /** Outlines and describes the block under the pointer, or under the crosshair. */
+  function pointAt(block: PlacedBlock | undefined, at: { clientX: number; clientY: number }) {
     if (route === "compose") {
       const instId = block?.instanceId ?? "";
       if (instId && !selectedInstanceIds.has(instId)) {
@@ -974,7 +989,7 @@ async function start() {
     }
 
     highlightNotes(block?.cell.notes ?? []);
-    if (block) showNotes(block, event);
+    if (block) showNotes(block, at);
     else tooltip.hide();
     if (!block) return void ($("info").textContent = hint);
 
@@ -995,10 +1010,11 @@ async function start() {
     line.className = "block-line";
     line.textContent = `${owner}${block.cell.token} → ${block.id}${state ? ` [${state}]` : ""}${notes}`;
     $("info").replaceChildren(line);
-  });
+  }
 
   canvas.addEventListener("wheel", tooltip.hide, { passive: true });
   canvas.addEventListener("pointerleave", () => {
+    if (viewer.flying) return;
     tooltip.hide();
     viewer.highlight(null);
     highlightNotes([]);
@@ -1114,13 +1130,45 @@ async function start() {
   $("format-compose").addEventListener("click", doFormat);
 
   $("angle").addEventListener("click", () => viewer.reset());
-  $("flat").addEventListener("click", (event) => {
+  function describeCamera() {
+    $("flat").ariaPressed = String(viewer.flat);
+    $("fly").ariaPressed = String(viewer.flying);
+    $("flight").hidden = !viewer.flying;
+    $("controls").textContent = viewer.flying
+      ? "Mouse to look, WASD to move, Space and Shift for up and down, scroll for speed, Escape to stop"
+      : viewer.flat
+        ? "2D: drag to pan, scroll to zoom"
+        : "Drag to orbit, right-drag or shift-drag to pan, scroll to zoom";
+  }
+  $("flat").addEventListener("click", () => {
     viewer.setFlat(!viewer.flat);
-    (event.currentTarget as HTMLElement).ariaPressed = String(viewer.flat);
-    $("controls").textContent = viewer.flat
-      ? "2D: drag to pan, scroll to zoom"
-      : "Drag to orbit, right-drag or shift-drag to pan, scroll to zoom";
+    describeCamera();
   });
+
+  let speedTimer = 0;
+  const flight = createFlight(viewer, $<HTMLCanvasElement>("canvas"), {
+    onChange(flying) {
+      $("flight-hint").classList.remove("done");
+      $("flight-speed").classList.add("done");
+      describeCamera();
+      if (!flying) pointAt(undefined, { clientX: 0, clientY: 0 });
+    },
+    onFirstMove: () => $("flight-hint").classList.add("done"),
+    onStep() {
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      const at = { clientX: left + width / 2, clientY: top + height / 2 };
+      pointAt(viewer.pick(width / 2, height / 2, blocks), at);
+    },
+    onSpeed(speed) {
+      $("flight-speed").textContent = `${speed.toFixed(speed < 10 ? 1 : 0)} blocks per second`;
+      $("flight-speed").classList.remove("done");
+      clearTimeout(speedTimer);
+      speedTimer = window.setTimeout(() => $("flight-speed").classList.add("done"), 1000);
+    },
+  });
+  // Keeps the focus on the scene, which flying needs, so that this button can stop it too.
+  $("fly").addEventListener("mousedown", (event) => event.preventDefault());
+  $("fly").addEventListener("click", flight.toggle);
   setUpSettings({
     onHoverStyle: (style, width) => viewer.setHoverStyle(style, width),
     onNotes: showMarks,
