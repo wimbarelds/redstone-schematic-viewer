@@ -991,8 +991,10 @@ async function start() {
         return ` · note ${n}: ${note ? note.text : "(not described)"}`;
       })
       .join("");
-    $("info").textContent =
-      `${owner}${block.cell.token} → ${block.id}${state ? ` [${state}]` : ""}${notes}`;
+    const line = document.createElement("div");
+    line.className = "block-line";
+    line.textContent = `${owner}${block.cell.token} → ${block.id}${state ? ` [${state}]` : ""}${notes}`;
+    $("info").replaceChildren(line);
   });
 
   canvas.addEventListener("wheel", tooltip.hide, { passive: true });

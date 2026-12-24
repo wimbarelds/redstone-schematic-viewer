@@ -956,8 +956,18 @@ button:disabled {
   opacity: 0.55;
 }
 #info {
-  min-height: 2.9em;
   margin-top: 8px;
+}
+/* A second line would resize the scene under the pointer. */
+.block-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (hover: none) {
+  .block-line {
+    white-space: normal;
+  }
 }
 #messages > * {
   padding: 4px 8px;
