@@ -1,4 +1,4 @@
-# Redstone schematic viewer
+# Redstone TextSchematics
 
 > **Note:** this repository was "vibe-coded": the code, schematic format and documentation were written by an AI
 > assistant under human direction. Review it before relying on it.

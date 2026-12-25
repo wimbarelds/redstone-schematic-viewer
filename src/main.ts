@@ -706,7 +706,7 @@ async function start() {
 
   function nameTab() {
     const page = route === "browse" ? "Browse" : doc?.title || "Untitled";
-    document.title = `${page} · Redstone Schematic Viewer`;
+    document.title = `${page} · Redstone TextSchematics`;
   }
 
   // Route handling: `#/` for the Viewer, `#/browse` and `#/compose`
