@@ -17,11 +17,17 @@ export class Quad {
   readonly color: Color;
   /** The part of the atlas that it stays within. */
   readonly limit: UV;
+  /** Where it seems to face for the light, if that is not where it does. */
+  readonly litAs: Position | undefined;
+  /** Whether it is darker in the corners between blocks. */
+  readonly darkens: boolean;
 
-  constructor(vertices: Vertex[], color: Color, limit: UV) {
+  constructor(vertices: Vertex[], color: Color, limit: UV, litAs?: Position, darkens = false) {
     this.vertices = vertices;
     this.color = color;
     this.limit = limit;
+    this.litAs = litAs;
+    this.darkens = darkens;
   }
 
   transform(matrix: mat4) {
@@ -31,7 +37,9 @@ export class Quad {
     }
   }
 
+  /** Where it faces for the light. */
   normal(): Position {
+    if (this.litAs) return this.litAs;
     const [a, b, c] = this.vertices.map(({ pos }) => pos);
     const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const [vx, vy, vz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];

@@ -13,6 +13,7 @@ import {
   type Quads,
 } from "./block-shapes";
 import type { PlacedBlock, Vec } from "../minecraft/blocks";
+import { darken, fullAround } from "./corners";
 import { cornerHeight } from "./liquids";
 
 /** How many blocks long a section is. */
@@ -36,6 +37,7 @@ const IN_SHADER: Record<Attribute, [name: string, size: number]> = {
   texture: ["texCoord", 2],
   limit: ["texLimit", 4],
   normal: ["normal", 3],
+  dark: ["dark", 1],
 };
 
 export type ModelBlock = Pick<PlacedBlock, "pos" | "id" | "properties">;
@@ -118,6 +120,7 @@ export class SceneModel {
     try {
       for (const [key, { at: where, placed }] of parts) {
         const content: number[] = [];
+        const around: number[] = [];
         const looks = placed.map(({ kind, pos }) => {
           const [x, y, z] = pos;
           const hidden = hiddenSides(kind, (side) => {
@@ -126,6 +129,11 @@ export class SceneModel {
           });
           content.push(kind.nr, hidden, x, y, z);
           const shape = shapes.shapeOf(kind, hidden);
+          const full = shape.darkens.includes(true)
+            ? fullAround((dx, dy, dz) => at(x + dx, y + dy, z + dz)?.opaque)
+            : 0;
+          content.push(full);
+          around.push(full);
           if (!kind.flows || !shape.count) return shape;
           const heights = [0, 1, 2, 3].map((corner) =>
             cornerHeight(contentAt, pos, [corner >> 1, corner & 1]),
@@ -148,6 +156,7 @@ export class SceneModel {
           looks.forEach((look, i) => {
             if (!isOne(i)) return;
             place(look, quads, filled, ...placed[i].pos);
+            if (around[i]) darken(look, quads, filled, around[i]);
             filled += look.count;
           });
           return quads;

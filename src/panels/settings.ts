@@ -1,4 +1,5 @@
 // The little settings panel behind the gear, whose choices this browser remembers.
+import type { Shading } from "../deepslate/renderer";
 import type { HoverStyle } from "../scene/viewer";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -8,6 +9,9 @@ const KEYS = {
   width: "hover-width",
   notes: "show-notes",
   hitboxes: "show-hitboxes",
+  legendKeys: "show-legend-keys",
+  sideShading: "side-shading",
+  cornerShading: "corner-shading",
 };
 
 interface SettingsCallbacks {
@@ -16,14 +20,20 @@ interface SettingsCallbacks {
   onNotes: () => void;
   /** Runs at once too, with what was saved. */
   onHitboxes: (show: boolean) => void;
+  /** Whether the materials list shows the legend symbols. Runs at once too, with what was saved. */
+  onLegendKeys: (show: boolean) => void;
+  /** Runs at once too, with what was saved. */
+  onShading: (shading: Shading) => void;
 }
 
-export function setUpSettings({ onHoverStyle, onNotes, onHitboxes }: SettingsCallbacks) {
+export function setUpSettings(callbacks: SettingsCallbacks) {
+  const { onHoverStyle, onNotes, onHitboxes, onLegendKeys, onShading } = callbacks;
   const button = $("settings-button");
   const panel = $("settings");
   const width = $<HTMLInputElement>("hover-width");
   const notes = $<HTMLInputElement>("badges");
   const hitboxes = $<HTMLInputElement>("hitboxes");
+  const legendKeys = $<HTMLInputElement>("legend-keys");
   const styles = [...panel.querySelectorAll<HTMLInputElement>('[name="hover-style"]')];
 
   const savedStyle = localStorage.getItem(KEYS.style);
@@ -52,6 +62,28 @@ export function setUpSettings({ onHoverStyle, onNotes, onHitboxes }: SettingsCal
     localStorage.setItem(KEYS.hitboxes, hitboxes.checked ? "1" : "0");
     onHitboxes(hitboxes.checked);
   });
+  legendKeys.checked = localStorage.getItem(KEYS.legendKeys) === "1";
+  legendKeys.addEventListener("change", () => {
+    localStorage.setItem(KEYS.legendKeys, legendKeys.checked ? "1" : "0");
+    onLegendKeys(legendKeys.checked);
+  });
+  const sides = $<HTMLInputElement>("side-shading");
+  const corners = $<HTMLInputElement>("corner-shading");
+  function applyShading() {
+    for (const slider of [sides, corners])
+      $(`${slider.id}-text`).textContent = slider.ariaValueText = `${slider.value}%`;
+    onShading({ sides: Number(sides.value) / 100, corners: Number(corners.value) / 100 });
+  }
+  for (const [slider, key] of [
+    [sides, KEYS.sideShading],
+    [corners, KEYS.cornerShading],
+  ] as const) {
+    slider.value = localStorage.getItem(key) ?? slider.value;
+    slider.addEventListener("input", () => {
+      localStorage.setItem(key, slider.value);
+      applyShading();
+    });
+  }
   panel.addEventListener("beforetoggle", (event) => {
     if ((event as ToggleEvent).newState !== "open") return;
     const { left, top } = button.getBoundingClientRect();
@@ -60,4 +92,6 @@ export function setUpSettings({ onHoverStyle, onNotes, onHitboxes }: SettingsCal
   });
   applyHover();
   onHitboxes(hitboxes.checked);
+  onLegendKeys(legendKeys.checked);
+  applyShading();
 }

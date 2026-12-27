@@ -4,3 +4,5 @@ dist
 .dev.vars
 # Game assets, fetch with: pnpm assets
 mcmeta
+# Own notes, not for the repository
+_local

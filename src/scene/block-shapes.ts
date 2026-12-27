@@ -10,12 +10,14 @@ import { contentOf, type Content } from "./liquids";
 import { fallbackProperties } from "../minecraft/resources";
 
 /** How many numbers each corner of a quad has for the graphics card. */
-export const PER_CORNER = { pos: 3, color: 3, texture: 2, limit: 4, normal: 3 } as const;
+export const PER_CORNER = { pos: 3, color: 3, texture: 2, limit: 4, normal: 3, dark: 1 } as const;
 export type Attribute = keyof typeof PER_CORNER;
 export const ATTRIBUTES = Object.keys(PER_CORNER) as Attribute[];
 
 /** Quads, with the numbers of their four corners one after the other. */
 export type Quads = { count: number } & Record<Attribute, Float32Array<ArrayBuffer>>;
+/** The quads of a block, and which of them are darker in the corners between blocks. */
+export type Shape = Quads & { darkens: boolean[] };
 
 export function roomFor(count: number): Quads {
   const room = (name: Attribute) => new Float32Array(count * 4 * PER_CORNER[name]);
@@ -26,6 +28,7 @@ export function roomFor(count: number): Quads {
     texture: room("texture"),
     limit: room("limit"),
     normal: room("normal"),
+    dark: room("dark"),
   };
 }
 
@@ -47,7 +50,7 @@ export interface Kind {
   /** Whether its top meets that of the liquids around it. */
   flows: boolean;
   /** By which sides are hidden, one bit for each of them. */
-  shapes: Array<Quads | undefined>;
+  shapes: Array<Shape | undefined>;
 }
 
 let kindsSoFar = 0;
@@ -90,8 +93,8 @@ export class BlockShapes {
     return name && this.resources.getBlockDefinition(name);
   }
 
-  shapeOf(kind: Kind, hidden: number): Quads {
-    return (kind.shapes[hidden] ??= quadsOf(this.make(kind, hidden)));
+  shapeOf(kind: Kind, hidden: number): Shape {
+    return (kind.shapes[hidden] ??= shapeOf(this.make(kind, hidden), givesLight(kind)));
   }
 
   private make({ state }: Kind, hidden: number): Quad[] {
@@ -121,7 +124,7 @@ export function shapesIn(resources: Resources): BlockShapes {
   return known;
 }
 
-function quadsOf(list: Quad[]): Quads {
+function shapeOf(list: Quad[], givesLight: boolean): Shape {
   const quads = roomFor(list.length);
   list.forEach((quad, i) => {
     const normal = quad.normal();
@@ -134,8 +137,13 @@ function quadsOf(list: Quad[]): Quads {
       quads.normal.set(normal, corner * 3);
     });
   });
-  return quads;
+  return { ...quads, darkens: list.map((quad) => quad.darkens && !givesLight) };
 }
+
+/** Full blocks that always give light. */
+const LIGHTS =
+  /^(glowstone|sea_lantern|shroomlight|magma_block|jack_o_lantern|beacon|crying_obsidian|\w+_froglight)$/;
+const givesLight = ({ id, state }: Kind) => LIGHTS.test(id) || state.properties.lit === "true";
 
 /** Which sides of a block cannot be seen because of the blocks next to it, given in the order of `SIDES`. */
 export function hiddenSides(kind: Kind, beside: (side: number) => Kind | undefined): number {
@@ -164,13 +172,14 @@ export function place(from: Quads, to: Quads, at: number, x: number, y: number, 
   to.texture.set(from.texture, at * 8);
   to.limit.set(from.limit, at * 16);
   to.normal.set(from.normal, start);
+  to.dark.set(from.dark, at * 4);
 }
 
 /**
  * A liquid whose top meets those around it, going by how high it stands at the corners of its block: those at the
  * least x and z, the most z, the most x, and the most of both.
  */
-export function sloped(flat: Quads, heights: number[]): Quads {
+export function sloped(flat: Shape, heights: number[]): Shape {
   const pos = flat.pos.slice();
   const normal = flat.normal.slice();
   for (let quad = 0; quad < flat.count; quad++) {

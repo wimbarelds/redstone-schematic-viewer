@@ -13,6 +13,7 @@ import {
 } from "../language/completions";
 import { codeHtml } from "../ui/code";
 import { escape } from "../ui/elements";
+import { drawPictures } from "../ui/pictures";
 import type { CanvasEditor } from "./canvas-editor";
 
 export interface AutocompleteHandle {
@@ -33,6 +34,8 @@ const KIND_BADGE: Record<CompletionItem["kind"], string> = {
   item: "itm",
 };
 
+const isPictured = ({ kind }: CompletionItem) => kind === "block" || kind === "item";
+
 type NavRow =
   | { kind: "symbols"; count: number }
   | { kind: "prop"; prop: PropertySpec }
@@ -48,6 +51,7 @@ function segmentTabLabel(seg: SliceSegmentCompletion): string {
 export function attachAutocomplete(
   editor: CanvasEditor,
   getContext: () => Omit<CompletionContext, "explicit">,
+  picture: (image: HTMLImageElement) => string,
 ): AutocompleteHandle {
   const popup = document.createElement("div");
   popup.className = "ac-popup";
@@ -82,7 +86,7 @@ export function attachAutocomplete(
   function positionPopup() {
     const coords = editor.getCaretCoords();
     const maxW = mode === "slice" ? 420 : 320;
-    const maxH = mode === "slice" ? 340 : 220;
+    const maxH = mode === "slice" ? 340 : 236;
     const left = Math.max(8, Math.min(coords.left, window.innerWidth - maxW - 8));
     const spaceBelow = window.innerHeight - coords.bottom - 8;
     const estH = Math.min(maxH, popup.offsetHeight || maxH);
@@ -96,10 +100,10 @@ export function attachAutocomplete(
   // Standard flat list mode
   // ---------------------------------------------------------------------------
 
+  /** Puts a suggestion in the text, and tells whether that changes anything. */
   function acceptList(index: number) {
-    if (!currentList) return;
-    const item = currentList.items[index];
-    if (!item) return;
+    const item = currentList?.items[index];
+    if (!currentList || !item) return false;
     const { replaceStart, replaceEnd } = currentList;
     const text = editor.textarea.value;
     // A name between quotes is complete once it is picked, so typing goes on after the closing quote.
@@ -107,7 +111,11 @@ export function attachAutocomplete(
     const nextCursor =
       replaceStart + (item.cursorOffset ?? item.insertText.length + (closesQuote ? 1 : 0));
     close();
+    // If all of it was already typed, there is nothing to do.
+    const isTyped = text.slice(replaceStart, replaceEnd) === item.insertText;
+    if (isTyped && editor.textarea.selectionStart === nextCursor) return false;
     editor.replaceRange(replaceStart, replaceEnd, item.insertText, nextCursor);
+    return true;
   }
 
   function renderList() {
@@ -116,6 +124,7 @@ export function attachAutocomplete(
       return;
     }
     popup.classList.remove("ac-grouped");
+    const hasPictures = currentList.items.some(isPictured);
     const rows = currentList.items.map((item, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -131,7 +140,18 @@ export function attachAutocomplete(
       label.className = "ac-label";
       label.textContent = item.label;
 
-      btn.append(badge, label);
+      btn.append(badge);
+      if (hasPictures) {
+        // Names without a picture leave room for it, so that all of them line up.
+        const image = document.createElement(isPictured(item) ? "img" : "span");
+        image.className = "ac-picture";
+        if (image instanceof HTMLImageElement) {
+          image.alt = "";
+          image.dataset[item.kind === "item" ? "item" : "icon"] = item.label;
+        }
+        btn.append(image);
+      }
+      btn.append(label);
       if (item.detail || item.syntax) {
         const detail = document.createElement("span");
         detail.className = "ac-detail";
@@ -148,6 +168,7 @@ export function attachAutocomplete(
 
     popup.replaceChildren(...rows);
     popup.hidden = false;
+    drawPictures(popup, picture);
     positionPopup();
     rows[activeIndex]?.scrollIntoView({ block: "nearest" });
   }
@@ -486,8 +507,8 @@ export function attachAutocomplete(
           activeIndex = (activeIndex - 1 + currentList.items.length) % currentList.items.length;
           renderList();
         } else if (event.key === "Enter" || event.key === "Tab") {
-          event.preventDefault();
-          acceptList(activeIndex);
+          // Enter after a name that is already complete is for the text: it goes to the next line.
+          if (acceptList(activeIndex) || event.key === "Tab") event.preventDefault();
         } else if (event.key === "Escape") {
           event.preventDefault();
           close();

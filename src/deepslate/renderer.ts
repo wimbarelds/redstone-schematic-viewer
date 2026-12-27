@@ -8,9 +8,12 @@ const VERTEX_SHADER = `
   attribute vec4 texLimit;
   attribute vec3 vertColor;
   attribute vec3 normal;
+  attribute float dark;
 
   uniform mat4 mView;
   uniform mat4 mProj;
+  uniform float sides;
+  uniform float corners;
 
   varying highp vec2 vTexCoord;
   varying highp vec4 vTexLimit;
@@ -22,7 +25,12 @@ const VERTEX_SHADER = `
     vTexCoord = texCoord;
     vTexLimit = texLimit;
     vTintColor = vertColor;
-    vLighting = normal.y * 0.2 + abs(normal.z) * 0.1 + 0.8;
+    // In the game, the top of a block is the brightest, then north and south, east and west, and last the bottom.
+    vec3 part = normal * normal;
+    float inWorld = part.x * 0.6 + part.y * (0.75 + 0.25 * normal.y) + part.z * 0.8;
+    float even = normal.y * 0.2 + abs(normal.z) * 0.1 + 0.8;
+    vLighting = sides < 0.0 ? even : max(0.0, mix(1.0, inWorld, sides));
+    vLighting *= max(0.0, 1.0 - dark * corners);
   }
 `;
 
@@ -68,6 +76,12 @@ export function createProgram(gl: WebGLRenderingContext, vertex: string, fragmen
   return program;
 }
 
+/** How dark the sides of blocks and the corners between them are, where 1 is like in the game. */
+export interface Shading {
+  sides: number;
+  corners: number;
+}
+
 /** Draws quads with the textures of an atlas. */
 export class Renderer {
   private readonly gl: WebGLRenderingContext;
@@ -95,8 +109,11 @@ export class Renderer {
     gl.cullFace(gl.BACK);
   }
 
-  /** Makes everything that is drawn from here on use its shader and textures. */
-  use(view: mat4, projection: mat4) {
+  /**
+   * Makes everything that is drawn from here on use its shader and textures. Without `shading`, the sides of blocks
+   * only differ a little.
+   */
+  use(view: mat4, projection: mat4, shading: Shading = { sides: -1, corners: 0 }) {
     const { gl, program } = this;
     gl.useProgram(program);
     gl.activeTexture(gl.TEXTURE0);
@@ -104,6 +121,8 @@ export class Renderer {
     gl.uniformMatrix4fv(gl.getUniformLocation(program, "mView"), false, view);
     gl.uniformMatrix4fv(gl.getUniformLocation(program, "mProj"), false, projection);
     gl.uniform1f(gl.getUniformLocation(program, "pixelSize"), this.pixelSize);
+    gl.uniform1f(gl.getUniformLocation(program, "sides"), shading.sides);
+    gl.uniform1f(gl.getUniformLocation(program, "corners"), shading.corners);
   }
 
   setVertexAttr(name: string, size: number, buffer: WebGLBuffer) {

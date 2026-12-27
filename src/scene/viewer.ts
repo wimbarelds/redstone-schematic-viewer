@@ -1,6 +1,6 @@
 // A schematic on a canvas, with a camera that orbits or flies, or a flat (orthographic) 2D one.
 import { mat4, vec3 } from "gl-matrix";
-import { createProgram, Renderer } from "../deepslate/renderer";
+import { createProgram, Renderer, type Shading } from "../deepslate/renderer";
 import type { Resources } from "../deepslate/resources";
 import type { Vec } from "../minecraft/blocks";
 import { hitboxOf } from "./hitboxes";
@@ -123,6 +123,7 @@ export class Viewer {
   private hovered: OutlineBlock | null = null;
   private hoverStyle: HoverStyle = "block";
   private hoverWidth = 2;
+  private shading: Shading = { sides: 1, corners: 1 };
 
   private canvas: HTMLCanvasElement;
   /** Called after every draw, so that HTML overlays can follow the camera. */
@@ -713,7 +714,8 @@ export class Viewer {
     const { gl, renderer } = this;
     // Preserve premultiplied Porter-Duff alpha in the transparent WebGL framebuffer.
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    renderer.use(matrix, this.projection);
+    // Seen head-on, nearly everything faces the same way, so darker sides would only make it all darker.
+    renderer.use(matrix, this.projection, this.orthographic ? undefined : this.shading);
     model.draw(renderer, matrix, this.orthographic);
   }
 
@@ -807,12 +809,18 @@ export class Viewer {
     return { x, y, scale: Math.max(LABEL.smallest, Math.min(1, room)), hidden: false };
   }
 
-  /** How to show which block the pointer is on. The width is in pixels. */
   setHitboxes(show: boolean) {
     this.showHitboxes = show;
     this.draw();
   }
 
+  /** How dark the sides of blocks and the corners between them are in 3D. */
+  setShading(shading: Shading) {
+    this.shading = shading;
+    this.draw();
+  }
+
+  /** How to show which block the pointer is on. The width is in pixels. */
   setHoverStyle(style: HoverStyle, width: number) {
     this.hoverStyle = style;
     this.hoverWidth = width;

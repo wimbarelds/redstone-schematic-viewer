@@ -120,34 +120,43 @@ test("draws every block, without the sides that cannot be seen", () => {
   );
   model.draw(renderer, mat4.create(), true);
 
-  /** The numbers of all corners of a quad, rounded so that they can be compared. No number is halfway two others. */
-  const text = (...numbers: Array<ArrayLike<number>>) =>
-    numbers.map((list) => Array.from(list, (n) => Math.round(n * 1000 + 0.1)));
+  /**
+   * The numbers of each corner of a quad, rounded so that they can be compared. No number is halfway two others.
+   * A quad may start at any of its corners.
+   */
+  const text = (corners: number[][]) => {
+    const all = corners.map((list) => list.map((n) => Math.round(n * 1000 + 0.1)).join());
+    const first = all.indexOf([...all].sort()[0]);
+    return [...all.slice(first), ...all.slice(0, first)].join("|");
+  };
   const expected = scene.flatMap(([{ id, pos, properties }, hidden]) => {
     const cull = Object.fromEntries(hidden.map((side) => [side, true]));
     return quadsIn(new BlockState(id, properties), resources, cull).map((quad) =>
       text(
-        quad.vertices.flatMap((vertex) => vertex.pos.map((v, axis) => v + pos[axis])),
-        quad.vertices.flatMap((vertex) => vertex.texture),
-        quad.vertices.flatMap(() => quad.color),
-        quad.vertices.flatMap(() => quad.limit),
-        quad.vertices.flatMap(() => quad.normal()),
-      ).join("|"),
+        quad.vertices.map((vertex) => [
+          ...vertex.pos.map((v, axis) => v + pos[axis]),
+          ...vertex.texture,
+          ...quad.color,
+          ...quad.limit,
+          ...quad.normal(),
+        ]),
+      ),
     );
   });
-  const found = drawn.flatMap((lists) => {
-    const { vertPos, texCoord, vertColor, texLimit, normal } = lists;
-    return Array.from({ length: vertPos.length / 12 }, (_, i) => {
-      const part = (list: ArrayLike<number>, size: number) =>
-        Array.from({ length: size }, (_, j) => list[i * size + j]);
-      return text(
-        part(vertPos, 12),
-        part(texCoord, 8),
-        part(vertColor, 12),
-        part(texLimit, 16),
-        part(normal, 12),
-      ).join("|");
-    });
+  const found = drawn.flatMap(({ vertPos, texCoord, vertColor, texLimit, normal }) => {
+    const part = (list: ArrayLike<number>, size: number, corner: number) =>
+      Array.from({ length: size }, (_, i) => list[corner * size + i]);
+    return Array.from({ length: vertPos.length / 12 }, (_, quad) =>
+      text(
+        [0, 1, 2, 3].map((i) => [
+          ...part(vertPos, 3, quad * 4 + i),
+          ...part(texCoord, 2, quad * 4 + i),
+          ...part(vertColor, 3, quad * 4 + i),
+          ...part(texLimit, 4, quad * 4 + i),
+          ...part(normal, 3, quad * 4 + i),
+        ]),
+      ),
+    );
   });
   expect(found.length).toBe(expected.length);
   expect(found.sort()).toEqual(expected.sort());
@@ -159,18 +168,18 @@ test("only makes the sections over again that a change is in", () => {
   const model = new SceneModel(gl);
   const [here, there] = [block("stone", [0, 0, 0]), block("stone", [18, 0, 0])];
   model.update(resources, SIZE, [here, there]);
-  expect(uploads.splice(0).length).toBe(10);
+  expect(uploads.splice(0).length).toBe(12);
   model.update(resources, SIZE, [there, here]);
   expect(uploads.length).toBe(0);
   model.update(resources, SIZE, [here, there, block("stone", [18, 2, 0])]);
-  expect(uploads.splice(0).length).toBe(5);
+  expect(uploads.splice(0).length).toBe(6);
   // The side towards another section is hidden once there is something there.
   model.update(resources, SIZE, [block("stone", [15, 0, 0]), block("stone", [16, 0, 0])]);
   expect(uploads.map((data) => data.length / 4)[0]).toBe(5 * 3);
   // Another texture pack, with the same blocks.
   uploads.length = 0;
   model.update(pack(), SIZE, [block("stone", [15, 0, 0]), block("stone", [16, 0, 0])]);
-  expect(uploads.length).toBe(10);
+  expect(uploads.length).toBe(12);
 });
 
 test("draws every quad of a section with more than 16-bit indices can address", () => {
@@ -221,6 +230,36 @@ test("keeps water as high as it was around a mob in it", () => {
   };
   // The pack has no model for the frog, so only the water is drawn.
   expect(pointsOf([...water, block("cold_frog", [1, 0, 0])])).toEqual(pointsOf(water));
+});
+
+test("is darker in the corners where blocks meet", () => {
+  /** How dark the top of the block at the origin is, by the x and z of its corners. */
+  const darkness = (...more: ModelBlock[]) => {
+    const { gl, renderer, drawn } = card();
+    const model = new SceneModel(gl);
+    model.update(pack(), SIZE, [block("stone", [0, 0, 0]), ...more]);
+    model.draw(renderer, mat4.create(), false);
+    const { vertPos, normal, dark } = drawn[0];
+    const found: Record<string, number> = {};
+    for (let i = 0; i < dark.length; i++) {
+      const [x, y, z] = [0, 1, 2].map((axis) => vertPos[i * 3 + axis]);
+      if (normal[i * 3 + 1] > 0.9 && y === 1 && x <= 1 && z <= 1)
+        found[`${x},${z}`] = Math.round(dark[i] * 10) / 10;
+    }
+    return found;
+  };
+  const beside = block("stone", [1, 1, 0]);
+  const behind = block("stone", [0, 1, 1]);
+  const across = block("stone", [1, 1, 1]);
+  const open = { "0,0": 0, "0,1": 0, "1,0": 0, "1,1": 0 };
+  expect(darkness()).toEqual(open);
+  expect(darkness(block("glass", [1, 1, 0]))).toEqual(open);
+  expect(darkness(across)).toEqual({ ...open, "1,1": 0.2 });
+  expect(darkness(beside, across)).toEqual({ ...open, "1,0": 0.2, "1,1": 0.4 });
+  // What is behind two blocks makes no difference.
+  const both = { "0,0": 0, "0,1": 0.2, "1,0": 0.2, "1,1": 0.6 };
+  expect(darkness(beside, behind)).toEqual(both);
+  expect(darkness(beside, behind, across)).toEqual(both);
 });
 
 test("cleans up when it is stopped halfway", () => {

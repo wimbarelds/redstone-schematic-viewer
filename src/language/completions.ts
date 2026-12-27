@@ -870,15 +870,17 @@ function shapeItems(
 function rankAndFilter(items: CompletionItem[], prefix: string, limit = 30): CompletionItem[] {
   const q = prefix.toLowerCase();
   if (!q) return items.slice(0, limit);
+  const same: CompletionItem[] = [];
   const starts: CompletionItem[] = [];
   const contains: CompletionItem[] = [];
   for (const item of items) {
     const hay = item.label.toLowerCase();
     const detail = `${item.syntax ?? ""} ${item.detail ?? ""}`.toLowerCase();
-    if (hay.startsWith(q)) starts.push(item);
+    if (hay === q) same.push(item);
+    else if (hay.startsWith(q)) starts.push(item);
     else if (hay.includes(q) || detail.includes(q)) contains.push(item);
   }
-  return [...starts, ...contains].slice(0, limit);
+  return [...same, ...starts, ...contains].slice(0, limit);
 }
 
 function stateSuggestionsForBlock(blockId: string): CompletionItem[] {

@@ -10,7 +10,7 @@
 
   .entry {
     display: grid;
-    grid-template-columns: 40px minmax(3ch, max-content) minmax(0, 1fr) max-content;
+    grid-template-columns: 40px minmax(0, 1fr) max-content;
     gap: 10px;
     align-items: center;
     padding: 4px 10px;
@@ -44,8 +44,17 @@
     border-radius: var(--radius-s);
   }
   code {
+    display: none;
     font-family: var(--font-code);
     text-align: center;
+  }
+  &.with-keys {
+    .entry {
+      grid-template-columns: 40px minmax(3ch, max-content) minmax(0, 1fr) max-content;
+    }
+    code {
+      display: block;
+    }
   }
   b {
     font-variant-numeric: tabular-nums;

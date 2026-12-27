@@ -20,19 +20,21 @@ import {
 } from "./library/catalog";
 import { createComposer } from "./composer/composer";
 import { attachAutocomplete } from "./editor/autocomplete";
+import type { CompletionContext } from "./language/completions";
 import { createCanvasEditor, type EditorDiagnostic } from "./editor/canvas-editor";
 import { applyChanges, caret, replaceText, type Change } from "./editor/edits";
 import { attachKeys } from "./editor/keys";
 import { attachLinks, describeDefinition, describeMention, type Hint } from "./editor/links";
 import { createNavigation } from "./editor/navigation";
 import { createRename } from "./editor/rename";
-import { FRAMES, frameOf } from "./minecraft/models/frames";
+import { frameOf } from "./minecraft/models/frames";
 import { setUpHelp } from "./panels/help";
-import { allItemIds, isItem, itemIcons } from "./minecraft/items";
+import { allItemIds, isItem, itemIcons, itemOfBlock } from "./minecraft/items";
 import { inventoryHtml } from "./panels/inventory";
 import { describeBlock, showHud } from "./panels/block-hud";
 import { createFlight } from "./scene/flight";
 import { createLayout } from "./ui/layout";
+import { drawPicturesLater } from "./ui/pictures";
 import { confirmButton, element, escape } from "./ui/elements";
 import { exportZip, inferSavePath, normalizeLibPath } from "./library/local-library";
 import {
@@ -87,7 +89,7 @@ import { composeDocument, type ComposedScene, type ResolvedParam } from "./langu
 import { describeValue, type Value } from "./language/expr";
 import { formatDocument, reorderDocumentSections } from "./language/format";
 import { tokenizeSchematic } from "./language/highlight";
-import { parseDocument } from "./language/parser";
+import { BLOCK_ALIASES, parseDocument } from "./language/parser";
 import {
   findReferences,
   readNames,
@@ -145,8 +147,6 @@ function inferView(doc: DocumentNode, size: Vec): View {
 const SLOW = 30;
 /** How long that pause is, in ms. */
 const PAUSE = 250;
-/** How long drawing icons may keep the page waiting at a time, in ms. */
-const DRAW_TIME = 8;
 
 type LayerMode = "all" | "single" | "above" | "below";
 
@@ -207,7 +207,10 @@ async function start() {
   );
   const viewer = new Viewer($<HTMLCanvasElement>("canvas"), resources, placeOverlay);
   const editor = createCanvasEditor(source);
-  attachAutocomplete(editor, () => ({
+  /** The picture that an image asks for. */
+  const picture = ({ dataset }: HTMLImageElement) =>
+    dataset.item ? itemIcon(dataset.item) : icon(BLOCK_ALIASES[dataset.icon!] ?? dataset.icon!);
+  const suggestions = (): Omit<CompletionContext, "explicit"> => ({
     doc,
     blockIds: allBlockIds,
     itemIds: allItemIds,
@@ -221,7 +224,8 @@ async function start() {
       const part = resolveLibraryDocument(path, isBlock);
       return part ? partsOf(part) : [];
     },
-  }));
+  });
+  attachAutocomplete(editor, suggestions, picture);
   attachKeys(editor);
   const previewViewer = new Viewer($<HTMLCanvasElement>("add-preview-canvas"), resources);
   previewViewer.enableControls();
@@ -323,37 +327,30 @@ async function start() {
       );
   }
 
+  /** A block as it looks in an inventory, or as it looks when placed if it has no item. */
   function icon(id: string) {
     let url = iconCache.get(id);
-    if (!url) {
-      if (FRAMES.has(id)) resources.addFrame(id, "");
+    if (url) return url;
+    const item = itemOfBlock(id);
+    if (item) url = itemIcon(item);
+    else {
       // Anything else that can turn, such as a head, is seen from the front when it faces south.
       const dirs = kindOf(id)?.dirs ?? "s";
-      const dir =
-        id === "redstone_torch" || id === "lever" || id.endsWith("_button")
-          ? "u"
-          : dirs.includes("e")
-            ? "e"
-            : dirs === "s"
-              ? "s"
-              : "";
-      const dust = id === "redstone_wire";
+      const dir = dirs.includes("e") ? "e" : dirs === "s" ? "s" : "";
       const sample = resolveBlocks(
         [
           {
             pos: [0, 0, 0],
-            // Powered dust, because unpowered dust is too dark to make out.
-            cell: { id, dir, setting: dust ? "*" : "", notes: [], token: "" },
+            cell: { id, dir, setting: "", notes: [], token: "" },
             primarySlice: true,
             instanceId: "",
           },
         ],
         [1, 1, 1],
-        dust,
       ).blocks[0];
       url = iconViewer.snapshot(sample.id, sample.properties);
-      iconCache.set(id, url);
     }
+    iconCache.set(id, url);
     return url;
   }
 
@@ -802,22 +799,7 @@ async function start() {
         return `<button type="button" class="entry${count ? "" : " unused"}" data-material="${escape(id)}" aria-pressed="${id === selectedMaterial}" title="${escape(id)}${stacks}"><img alt="" ${iconCache.has(id) ? `src="${icon(id)}"` : `data-icon="${escape(id)}"`}><code>${escape(symbols.join(" "))}</code><span>${escape(name)}</span><b>${count.toLocaleString()}</b></button>`;
       })
       .join("");
-    drawIcons();
-  }
-
-  let iconTimer = 0;
-  /** Draws the pictures of the materials that do not have one yet, a few at a time, if the list is open. */
-  function drawIcons() {
-    clearTimeout(iconTimer);
-    if ($("materials").hidden) return;
-    iconTimer = window.setTimeout(() => {
-      const start = performance.now();
-      for (const image of $("materials").querySelectorAll<HTMLImageElement>("[data-icon]")) {
-        if (performance.now() - start > DRAW_TIME) return drawIcons();
-        image.src = icon(image.dataset.icon!);
-        image.removeAttribute("data-icon");
-      }
-    });
+    drawPicturesLater($("materials"), picture);
   }
 
   $("materials").addEventListener("click", (event) => {
@@ -834,7 +816,7 @@ async function start() {
     const isMaterials = tab === "materials";
     $("notes").hidden = isMaterials;
     for (const id of ["materials", "materials-total"]) $(id).hidden = !isMaterials;
-    drawIcons();
+    drawPicturesLater($("materials"), picture);
     if (isMaterials || !selectedMaterial) return;
     // An outline would be hard to get rid of with its material out of sight.
     selectedMaterial = undefined;
@@ -1564,6 +1546,11 @@ async function start() {
     onHoverStyle: (style, width) => viewer.setHoverStyle(style, width),
     onNotes: showMarks,
     onHitboxes: (show) => viewer.setHitboxes(show),
+    onShading: (shading) => {
+      viewer.setShading(shading);
+      previewViewer.setShading(shading);
+    },
+    onLegendKeys: (show) => $("materials").classList.toggle("with-keys", show),
   });
   const pointAtNote = (event: PointerEvent) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-note]");
