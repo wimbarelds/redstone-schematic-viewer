@@ -1,0 +1,311 @@
+# Froglight farm
+tier: build
+category: farms
+layout: 3d
+author: Wim
+tags: froglight, magma-cube, nether, sorting
+
+legend:
+  Pr = powered_rail
+  Rb = redstone_block
+  Ds = dispenser
+  H  = hopper
+  Cr = crafter
+  Ch = chest
+  Ob = observer
+  Sp = sticky_piston
+  P  = piston
+  Ph = piston_head
+  Sl = slime_block
+  Hb = honey_block
+  X  = obsidian
+  N  = note_block
+  T  = target
+  Cb = waxed_copper_bulb
+  Cm = comparator
+  Rp = repeater
+  R  = redstone_wire
+  Rt = redstone_torch
+  Lv = lever
+  Bt = oak_button
+  To = torch
+  Td = iron_trapdoor
+  Ps = powder_snow
+  Ss = soul_sand
+  Sf = soul_fire
+  Bc = brown_carpet
+  Fe = oak_fence
+  Fc = cold_frog
+  Ft = temperate_frog
+  Fw = warm_frog
+  Ig = iron_golem
+  St = deepslate_tile_stairs
+  Sd = deepslate_tile_slab
+  Q  = quartz_slab
+  A  = polished_andesite
+  G  = white_stained_glass
+
+# The outline of the platform: a circle of 29 blocks wide
+subcomponent "circle":
+  params:
+    block = white_stained_glass
+
+  legend:
+    B = block
+
+  slice "corner" { plane: xz }:
+    | . | . | . | . | . | B | B | B |
+    | . | . | . | B | B | . | . | . |
+    | . | . | B | . | . | . | . | . |
+    | . | B | . | . | . | . | . | . |
+    | . | B | . | . | . | . | . | . |
+    | B | . | . | . | . | . | . | . |
+    | B | . | . | . | . | . | . | . |
+    | B | . | . | . | . | . | . | . |
+
+  insert "corner" { at: [1, 0, 1] }
+  insert "corner" { at: [20, 0, 1], rotate: 90 }
+  insert "corner" { at: [20, 0, 20], rotate: 180 }
+  insert "corner" { at: [1, 0, 20], rotate: 270 }
+  insert block { at: [9, 0, 0], repeat: { x: 11, z: 2 }, repeat-gap: { z: 27 } }
+  insert block { at: [0, 0, 9], repeat: { x: 2, z: 11 }, repeat-gap: { x: 27 } }
+
+# Magma cubes spawn here, and jump into the hole to get to the golem
+subcomponent "platform" { overlap: keep }:
+  slice "corner" { plane: xz }:
+    | .    | .    | .    | .    | .    | Sd:u | Sd:u | Sd:u |
+    | .    | .    | .    | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u |
+    | .    | .    | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u |
+    | .    | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u |
+    | .    | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u |
+    | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u |
+    | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u |
+    | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u | Sd:u |
+
+  slice "bait" { plane: xz }:
+    | .  | Fe        | .  |
+    | Fe | Td+Ig:s 1 | Fe |
+    | .  | Fe        | .  |
+
+  insert "air" { at: [10, 0, 10], repeat: { x: 9, z: 9 } }
+  insert "deepslate_tile_stairs:su" { at: [9, 0, 9], repeat: { x: 10 } }
+  insert "deepslate_tile_stairs:wu" { at: [19, 0, 9], repeat: { z: 10 } }
+  insert "deepslate_tile_stairs:nu" { at: [10, 0, 19], repeat: { x: 10 } }
+  insert "deepslate_tile_stairs:eu" { at: [9, 0, 10], repeat: { z: 10 } }
+  insert "corner" { at: [1, 0, 1] }
+  insert "corner" { at: [20, 0, 1], rotate: 90 }
+  insert "corner" { at: [20, 0, 20], rotate: 180 }
+  insert "corner" { at: [1, 0, 20], rotate: 270 }
+  insert "deepslate_tile_slab:u" { at: [9, 0, 0], repeat: { x: 11, z: 29 } }
+  insert "deepslate_tile_slab:u" { at: [0, 0, 9], repeat: { x: 29, z: 11 } }
+  insert "bait" { at: [13, 1, 13] }
+
+subcomponent "roof" { overlap: keep }:
+  insert "deepslate_tile_slab" { at: [4, 0, 2], repeat: { x: 21, z: 2 }, repeat-gap: { z: 23 } }
+  insert "deepslate_tile_slab" { at: [2, 0, 5], repeat: { x: 25, z: 2 }, repeat-gap: { z: 17 } }
+  insert "deepslate_tile_slab" { at: [1, 0, 8], repeat: { x: 27, z: 2 }, repeat-gap: { z: 11 } }
+  insert "deepslate_tile_slab" { at: [0, 0, 11], repeat: { x: 29, z: 3 }, repeat-gap: { z: 2 } }
+
+# The powder snow kills the larger magma cubes, and the frogs eat the small ones
+subcomponent "shaft":
+  slice "frogs" { plane: xz }:
+    | Td      | Td+Fw:s | Td      | Td | Td+Fc:e | Td | Td      | Td+Ft:w | Td      |
+    | Td+Fc:e | Td      | Td      | Td | Td      | Td | Td      | Td      | Td      |
+    | Td      | Td      | Td+Ft:s | Td | Td+Fw:n | Td | Td+Fc:s | Td      | Td+Fw:w |
+    | Td      | Td      | Td      | Td | Td      | Td | Td      | Td      | Td      |
+    | Td+Ft:n | Td      | Td+Fc:w | Td | Td+Ft:e | Td | Td+Fw:s | Td      | Td      |
+    | Td      | Td      | Td      | Td | Td      | Td | Td      | Td      | Td      |
+    | Td+Fw:e | Td      | Td+Ft:n | Td | Td+Fc:s | Td | Td+Ft:e | Td      | Td      |
+    | Td      | Td      | Td      | Td | Td      | Td | Td      | Td      | Td      |
+    | Td      | Td+Fc:n | Td      | Td | Td      | Td | Td      | Td+Fw:n | Td      |
+
+  insert "frogs" { at: [1, 0, 1] }
+  insert "powder_snow" { at: [2, 1, 2], repeat: { x: 4, z: 4 }, repeat-gap: { x: 1, z: 1 } }
+  insert "powder_snow" { at: [1, 4, 1], repeat: { x: 9, z: 9 } }
+  insert "white_stained_glass" { at: [1, 0, 0], repeat: { x: 9, y: 7, z: 2 }, repeat-gap: { z: 9 } }
+  insert "white_stained_glass" { at: [0, 0, 1], repeat: { x: 2, y: 7, z: 9 }, repeat-gap: { x: 9 } }
+
+# One of the lanes on which hopper minecarts collect the items. They break in the soul fire at the end, after which
+# the cart goes back into the dispenser and its items fall onto the conveyor
+subcomponent "lane" { overlap-mode: non-air }:
+  slice "back" { plane: zy }:
+    | .     | G |
+    | Lv:n* | A |
+
+  slice "climb" { plane: zy }:
+    | .      | .      | .      | .      | .      | .      | .      | Pr:n*  | Pr:n* | .      | .      | .  | .     |
+    | .      | .      | .      | .      | .      | .      | Pr:s^* | G      | G     | Pr:n^* | .      | Fe | .     |
+    | .      | .      | .      | .      | .      | Pr:s^* | Td:eu  | .      | Sf    | G      | Pr:s^* | A  | Lv:s* |
+    | .      | .      | .      | .      | Pr:s^* | Rb     | Pr:n^* | Pr:n*  | Ss    | Ps     | .      | .  | .     |
+    | .      | .      | .      | Pr:s^* | G      | .      | Td:nu  | Ds:u 2 | H:n   | .      | .      | .  | .     |
+    | .      | .      | Pr:s^* | G      | .      | .      | .      | A      | G     | .      | .      | .  | .     |
+    | .      | Pr:s^* | G      | .      | .      | .      | .      | Ob:u   | .     | .      | .      | .  | .     |
+    | Pr:s^* | G      | .      | .      | .      | .      | .      | Pr:e   | .     | .      | .      | .  | .     |
+
+  insert "back"
+  insert "powered_rail:n*" { at: [0, 0, 2], repeat: { z: 12 } }
+  insert "climb" { at: [0, 0, 14] }
+
+# Moves the items to the launcher
+subcomponent "conveyor":
+  slice "unit" { plane: zy }:
+    | .    | G    | .     |
+    | Bt:n | G    | .     |
+    | .    | A    | .     |
+    | P:w  | Ob:u | .     |
+    | Sp:u | Ob:n | Rp:w2 |
+
+  insert "unit" { at: [0, 0, 1], repeat: { x: 15 } }
+  insert "white_stained_glass" { at: [0, 4, 1], repeat: { x: 4 }, overlap-mode: non-air }
+  insert "white_stained_glass" { at: [1, 3, 0], repeat: { x: 4, y: 2 } }
+  insert "white_stained_glass" { at: [2, 2, 0], repeat: { x: 3 } }
+  # Closes off the end
+  insert "white_stained_glass" { at: [14, 3, 1], repeat: { y: 2 }, overlap: replace, overlap-mode: non-air }
+
+# Shoots the items up, and then onto the ice
+subcomponent "launcher" { overlap-mode: non-air }:
+  slice "bottom" { plane: zy }:
+    | .     | .    | .     | .   | .     | .      |
+    | .     | .    | .     | .   | .     | .      |
+    | .     | .    | .     | R   | R     | Bt:u   |
+    | R     | R    | R     | A   | A     | Cb:*   |
+
+    | .     | Bt:n | G     | G   | .     | .      |
+    | .     | .    | To:n  | G   | .     | .      |
+    | .     | Sl   | Rp:n4 | T   | .     | .      |
+    | Rp:e2 | Sp:u | G     | G   | Rp:w2 | Cm:e*  |
+
+    | .     | Bt:n | G     | G   | .     | .      |
+    | .     | .    | .     | P:n | .     | .      |
+    | R     | X    | X     | N   | .     | .      |
+    | A     | .    | .     | G   | Rp:w2 | Rp:e2* |
+
+  slice "honey" { plane: zy }:
+    | .    | .    |
+    | R    | Hb   |
+    | A    | .    |
+
+    | Bt:u | .    |
+    | A    | Sp:w |
+    | .    | .    |
+
+  slice "top" { plane: zy }:
+    | R  | Rp:n4 | Rp:n4 | R |
+    | X  | N     | G     | . |
+    | Sl | Sp:n  | G     | . |
+
+  insert "bottom"
+  insert "honey" { at: [3, 1, 0] }
+  insert "redstone_wire" { at: [3, 0, 0], repeat: { x: 5 } }
+  insert "observer:u" { at: [2, 1, 5], repeat: { y: 9 } }
+  insert "top" { at: [2, 8, 2] }
+
+# Starts a round when the cart is back in the dispenser
+subcomponent "clock" { overlap-mode: non-air }:
+  slice "cover" { plane: zy }:
+    | Bc    | . |
+    | A     | G |
+    | G     | G |
+
+    | .     | . |
+    | Cm:e* | . |
+    | G     | . |
+
+  slice "loop" { plane: zy }:
+    | Bc    | .    | . | . | .    |
+    | A     | .    | . | . | Bc   |
+    | Sp:d* | Bc   | . | . | N    |
+    | Ph:ds | X    | . | . | Ob:d |
+    | .     | Ob:e | R | R | R    |
+
+  slice "switch" { plane: zy }:
+    | .    | Bc   |
+    | G    | X    |
+    | Ob:s | Sl   |
+
+    | .    | .    |
+    | .    | G    |
+    | .    | Sp:w |
+
+  slice "lever" { plane: zy }:
+    | G | .      |
+    | A | Lv:s 3 |
+
+  insert "cover" { at: [0, 2, 0] }
+  insert "repeater:w3" { at: [1, 0, 4] }
+  insert "loop" { at: [2, 0, 0] }
+  insert "switch" { at: [3, 0, 0] }
+  insert "lever" { at: [5, 0, 1] }
+
+# The items slide past the slices, and what they do not take burns at the end
+subcomponent "storage" { overlap-mode: non-air }:
+  slice "unit" { plane: xy }:
+    | .   | .     | .     | H:w 4 | Cm:e* | R:*2 | R:*1 | . |
+    | Q   | Q     | Q     | H:e   | A     | A    | A    | R |
+    | Q:u | Ch:se | Ch:sw | H:w   | Rt:w  | A    | Rp:w | A |
+    | .   | Ch:se | Ch:sw | H:w   | .     | .    | A    | . |
+    | .   | Ch:se | Ch:sw | H:w   | .     | .    | .    | . |
+    | .   | Ch:se | Ch:sw | H:w   | .     | .    | .    | . |
+    | .   | Ch:se | Ch:sw | H:w   | .     | .    | .    | . |
+    | Q   | Ch:se | Ch:sw | H:w   | .     | .    | .    | . |
+
+  # Turns magma cream into magma blocks, when the slice for the cream is full
+  slice "crafters" { plane: xy }:
+    | .    | G    | .     | G       |
+    | .    | Q:ud | Cm:w* | Cr:ue 5 |
+    | .    | R:*9 | G     | G       |
+    | .    | G    | R     | A       |
+    | .    | .    | Q:u   | Q:u     |
+
+    | .    | .    | .     | G       |
+    | Q    | Q    | Q     | H:d     |
+    | Q:ud | Cm:w | A     | Cr:s 6  |
+    | N    | Q:ud | Ob:u  | Cm:n    |
+    | Sp:e | Ob:d | .     | Q:u     |
+
+  slice "fire" { plane: xz }:
+    | .     | .     | .     | .     |
+    | .     | Ss    | Ss    | .     |
+
+    | St:eu | St:su | St:su | St:wu |
+    | St:eu | Sf    | Sf    | St:wu |
+
+    | Sd:ud | Sd:ud | Sd:ud | Sd:ud |
+    | Sd:ud | .     | .     | Sd:ud |
+
+  insert "unit" { at: [1, 0, 4], repeat: { z: 12 } }
+  insert "hopper:n" { at: [4, 6, 4], repeat: { z: 3 }, overlap: replace }
+  insert "white_stained_glass" { at: [2, 5, 4], repeat: { x: 2, z: 2 }, overlap: replace }
+  insert "chest:ws" { at: [4, 5, 4], overlap: replace }
+  insert "chest:wn" { at: [4, 5, 5], overlap: replace }
+  insert "crafters" { at: [1, 3, 2] }
+  insert "blue_ice" { at: [3, 7, 2], repeat: { z: 21 } }
+  insert "oak_button:u" { at: [3, 8, 21], repeat: { z: 2 } }
+  insert "fire" { at: [2, 6, 0] }
+  # What is in the chests
+  insert "item_frame:u=magma_block" { at: [0, 0, 4], repeat: { z: 2 } }
+  insert "item_frame:u=magma_cream" { at: [0, 0, 6] }
+  insert "item_frame:u=pearlescent_froglight" { at: [0, 0, 7], repeat: { z: 3 } }
+  insert "item_frame:u=verdant_froglight" { at: [0, 0, 10], repeat: { z: 3 } }
+  insert "item_frame:u=ochre_froglight" { at: [0, 0, 13], repeat: { z: 3 } }
+
+build { overlap-mode: non-air }:
+  insert "bedrock" { at: [0, -1, 0], repeat: { x: 29, z: 34 } }
+  insert "storage" { at: [0, 0, 5] }
+  insert "launcher" { at: [2, 0, 28] }
+  insert "conveyor" { at: [5, 0, 29] }
+  insert "clock" { at: [19, 0, 28] }
+  insert "lane" { at: [10, 0, 7], repeat: { x: 9 } }
+  insert "shaft" { at: [9, 1, 9] }
+  insert "platform" { at: [0, 8, 0], overlap: keep }
+  insert "circle" { at: [0, 9, 0], repeat: { y: 3 } }
+  insert "circle" { at: [0, 12, 0], params: { block: deepslate_tile_slab } }
+  insert "roof" { at: [0, 12, 2], overlap: keep }
+
+notes:
+  1 = Build this on top of the Nether, in the basalt deltas. Stand near the build limit, straight above the golem
+  2 = { inventory: ['hopper_minecart', '', '', '', '', '', '', '', ''] } In every dispenser
+  3 = Turn on to start the farm
+  4 = { inventory: ['ochre_froglight:41', 'stick', 'stick', 'stick', 'stick'] } Filter for the item on the frame of each slice
+  5 = { inventory: [null, null, null, null, null, null, null, null, null] }
+  6 = { inventory: ['', '', null, '', '', null, null, null, null] }

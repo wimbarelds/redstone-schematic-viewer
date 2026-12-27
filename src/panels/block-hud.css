@@ -1,0 +1,35 @@
+/* Coloured like the text in Minecraft. */
+#block-hud {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  color: #fff;
+  font: 13px/18px var(--font-code);
+  pointer-events: none;
+
+  div {
+    width: fit-content;
+    max-width: 100%;
+    padding: 0 5px;
+    background: #000000a0;
+    overflow-wrap: anywhere;
+  }
+  .true {
+    color: #5f5;
+  }
+  .false {
+    color: #f55;
+  }
+  .number {
+    color: #5ff;
+  }
+  .direction {
+    color: #fa0;
+  }
+  /* Phones, where the buttons are in a row above it. */
+  @container (max-width: 480px) {
+    top: 54px;
+    left: 28px;
+  }
+}

@@ -1,0 +1,131 @@
+#browse-page {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / 280px minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+
+  > header {
+    grid-column: 1 / -1;
+  }
+  @media (max-width: 800px) {
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+}
+#browse-search,
+#browse-sort {
+  height: 34px;
+}
+#browse-search {
+  @media (max-width: 800px) {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+.browse-sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  @media (max-width: 800px) {
+    order: 2;
+  }
+}
+
+#browse-filters {
+  padding: 4px 16px 16px;
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+
+  /* Where there is room for it, the list is always open. */
+  > summary {
+    display: none;
+  }
+  @media (max-width: 800px) {
+    max-height: 45dvh;
+    padding: 8px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+
+    > summary {
+      display: list-item;
+      cursor: pointer;
+    }
+  }
+}
+.facet-group {
+  display: block;
+
+  h2 {
+    margin: 12px 0 6px;
+  }
+}
+.facet-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 2px 6px;
+}
+.facet {
+  display: grid;
+  grid-template-columns: 2ch 1fr;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 4px;
+  font-size: 12px;
+  text-align: left;
+
+  &:not([aria-pressed="true"]) {
+    border-color: transparent;
+    background: none;
+  }
+  &:hover {
+    border-color: var(--accent);
+  }
+  .muted {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  &[aria-pressed="true"] .muted {
+    color: inherit;
+  }
+}
+#browse-block {
+  width: 100%;
+  padding: 4px 10px;
+}
+
+.browse-results {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#browse-chosen {
+  min-height: 24px;
+  margin: 10px 16px 0;
+}
+#browse-grid {
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+
+  > p {
+    grid-column: 1 / -1;
+  }
+  .tile-name {
+    font-size: 13px;
+  }
+  @media (max-width: 800px) {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+}
+.browse-tile-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  font-size: 11px;
+}
+.load-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+  padding: 6px 20px;
+}

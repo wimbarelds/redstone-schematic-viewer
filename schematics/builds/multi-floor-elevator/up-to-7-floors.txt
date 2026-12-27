@@ -1,0 +1,214 @@
+# Multi-floor elevator
+variant: up to 7 floors
+tier: build
+category: transport
+layout: 3d
+author: Wim
+tags: elevator, control-panel, bubble-column, wall-signal, powder-snow, tileable
+
+description:
+  Takes you to the floor that you choose: up through the right shaft, and down through the left one.
+
+  To go up, keep pushing into the far left corner of the shaft, against the bubble column.
+
+params:
+  floors = 5 { min: 2, max: 7 }
+
+legend:
+  Q  = quartz_block
+  Qs = smooth_quartz_slab
+  S  = smooth_stone
+  G  = white_stained_glass
+  W  = polished_blackstone_wall
+  Bc = bubble_column
+  So = soul_sand
+  Mb = magma_block
+  Sl = slime_block
+  Dp = decorated_pot
+  Ps = powder_snow
+  Td = iron_trapdoor
+  N  = note_block
+  Ob = observer
+  Bu = waxed_copper_bulb
+  Dr = dropper
+  T  = target
+  R  = redstone_wire
+  Rp = repeater
+  Cm = comparator
+  Rt = redstone_torch
+  Pr = powered_rail
+  Sp = sticky_piston
+  Ph = piston_head
+
+subcomponent "signal-lines" { overlap: replace, overlap-mode: non-air }:
+  slice "memory" { plane: xy }:
+    | Ob:d | Ob:e | S | Dr:d | Qs:u | Qs:u | Qs:u | Qs:u | Qs:u | Mb | So |
+    | S    | R    | T | Dr:u | Cm:e | S    | R    | T    | Sp:e | Sl | Sl |
+    | .    | S    | . | .    | S    | .    | S    | .    | .    | .  | .  |
+
+  slice "floor" { plane: xy }:
+    | W | .     | .    | G    | Qs:u | Qs:u | Qs:u | Qs:u | Qs:u | G    | Bc | G |
+    | W | Td:eu | Ob:w | N    | .    | .    | .    | .    | .    | G    | Bc | G |
+    | W | .     | .    | Bu   | .    | .    | .    | .    | .    | G    | Bc | G |
+    | W | .     | .    | Ob:u | Qs   | Qs   | Qs   | Qs   | Qs   | G    | Bc | G |
+    | W | .     | .    | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Ob:w | Bc | G |
+
+  insert "memory" { at: [0, 0, 1], repeat: { z: floors } }
+  insert "honey_block" { at: [9, 1, 2], repeat: { x: 2, z: floors / 2 >> floor }, repeat-gap: { z: 1 } }
+  insert "floor" { at: [0, 3, 1], repeat: { y: floors, z: floors } }
+  insert "white_stained_glass" { at: [0, 3, 0], repeat: { x: 2, y: 5 * floors, z: 2 }, repeat-gap: { x: 9, z: floors } }
+
+  # No button for the floor you are on
+  insert "gold_block" { at: [3, 6, floors], repeat: [{ count: floors, step: [0, 5, -1] }] }
+  insert "air" {
+    at: [1, 6, floors],
+    repeat: [{ count: floors, step: [0, 5, -1] }, { count: 2, step: [1, 0, 0] }]
+  }
+
+  slice { plane: xy, at: [3, 2, 1] }:
+    | Dr:d 1 |
+
+slice "down-shaft" { plane: xy }:
+  | Qs:u | Qs:u  | Qs:u | Qs:u  | .    | Qs:u | .    |
+  | .    | .     | .    | .     | .    | .    | .    |
+  | .    | .     | .    | .     | .    | .    | .    |
+  | Qs   | Qs    | Qs   | .     | .    | .    | .    |
+  | .    | .     | .    | .     | Q    | Rp:w | .    |
+
+  | .    | .     | Q    | .     | .    | .    | .    |
+  | .    | .     | Q    | .     | .    | R    | .    |
+  | .    | .     | Q    | R     | R    | G    | .    |
+  | Qs   | Qs    | Q    | Q     | Q    | .    | .    |
+  | Q    | Q     | Q    | .     | Rt:s | .    | .    |
+
+  | Dp   | Q     | Ph   | Sp:w* | R    | R    | .    |
+  | Dp   | Q     | Ph   | Sp:w* | Q    | G    | .    |
+  | Dp   | Q     | Ph   | Sp:w* | .    | .    | .    |
+  | Dp   | Td:s* | .    | .     | Q    | R    | R    |
+  | Dp   | Ps    | .    | .     | .    | Qs:u | Qs:u |
+
+  | Bc   | Q     | .    | .     | .    | .    | .    |
+  | Bc   | Q     | .    | .     | .    | .    | .    |
+  | Bc   | Q     | .    | .     | .    | .    | .    |
+  | Bc   | Q     | R    | R     | Rt:s | .    | .    |
+  | Bc   | Q     | G    | G     | .    | .    | .    |
+
+  | G    | .     | .    | .     | .    | .    | .    |
+  | G    | .     | .    | .     | .    | .    | .    |
+  | G    | .     | .    | .     | .    | .    | .    |
+  | G    | .     | .    | .     | .    | .    | .    |
+  | G    | .     | .    | .     | .    | .    | .    |
+
+subcomponent "ground-floor" { overlap: replace, overlap-mode: non-air }:
+  slice "up-shaft" { plane: xy }:
+    | Qs:u | Qs:u | Qs:u |
+    | .    | .    | .    |
+    | .    | .    | .    |
+    | .    | Qs   | Qs   |
+    | .    | .    | .    |
+
+    | .    | Q    | .    |
+    | .    | Q    | .    |
+    | .    | Q    | .    |
+    | .    | Q    | Qs   |
+    | .    | .    | Q    |
+
+    | .    | Q    | .    |
+    | .    | Q    | .    |
+    | .    | Q    | .    |
+    | .    | Q    | Td:n |
+    | .    | .    | Ps   |
+
+    | .    | .    | Dp   |
+    | .    | .    | Dp   |
+    | .    | .    | Dp   |
+    | .    | .    | Dp   |
+    | .    | .    | Dp   |
+
+  slice "chosen" { plane: xy }:
+    | Ob:e | Q    | Bu   |
+    | .    | .    | .    |
+
+    | .    | R    | Cm:s |
+    | Qs:u | Qs:u | Qs:u |
+
+    | .    | R    | Q    |
+    | .    | Qs:u | .    |
+
+  insert "up-shaft" { at: [0, 1, 1] }
+  insert "down-shaft" { at: [3, 1, 1] }
+  insert "quartz_block" { at: [5, 1, 3], repeat: { y: 2 } }
+  insert "quartz_block" { at: [4, 0, 3] }
+  insert "soul_sand" { at: [3, 1, 4] }
+  insert "chosen" { at: [8, 0, 0] }
+
+# The line of each next floor is one block further from the shafts
+subcomponent "floor" { overlap: replace, overlap-mode: non-air }:
+  params:
+    level = 2
+
+  slice "up-shaft" { plane: xy }:
+    | . | . | Qs:u | Qs:u | Qs:u |
+    | . | R | .    | .    | .    |
+    | R | G | .    | .    | .    |
+    | Q | R | .    | Qs   | Qs   |
+    | . | Q | R    | R    | R    |
+
+    | . | R | .    | Q    | .    |
+    | . | G | .    | Q    | .    |
+    | R | . | .    | Q    | .    |
+    | G | . | .    | Q    | Qs   |
+    | . | . | .    | Q    | Q    |
+
+    | . | Q | Sp:e | Q    | .    |
+    | . | . | Sp:e | Q    | .    |
+    | R | R | Sp:e | Q    | .    |
+    | G | Q | Sp:e | Q    | .    |
+    | . | . | Sp:e | Q    | .    |
+
+    | . | . | .    | .    | Dp   |
+    | . | . | .    | .    | Dp   |
+    | . | . | .    | .    | Dp   |
+    | . | . | .    | .    | Dp   |
+    | . | . | .    | .    | Dp   |
+
+  # Reads the lines of the floors below
+  slice "lower" { plane: xy }:
+    | R    | Cm:w |
+    | Qs:u | Qs:u |
+
+  # Reads the line of this floor
+  slice "chosen" { plane: xy }:
+    | Ob:e | Bu   |
+    | .    | .    |
+
+    | .    | Cm:s |
+    | .    | Qs:u |
+
+  slice "to-shaft" { plane: xy }:
+    | R |
+    | Q |
+
+  insert "up-shaft" { at: [0, 1, level] }
+  insert "down-shaft" { at: [5, 1, level] }
+  slice { plane: xy, at: [5, 1, level] }:
+    | R | R | R | Rp:e |
+  slice { plane: xy, at: [7, 1, level + 2] }:
+    | Ph | Sp:w* |
+    | Ph | Sp:w* |
+  insert "lower" { at: [0, 2, 1], repeat: { z: level - 1 } }
+  insert "chosen" { at: [10, 0, 0] }
+  insert "to-shaft" { at: [11, 1, 2], repeat: { z: level } }
+
+build { overlap: replace, overlap-mode: non-air }:
+  insert "signal-lines"
+  insert "ground-floor" { at: [3, 2, floors] }
+  insert "floor" {
+    at: [1, 7, floors - 1],
+    repeat: [{ count: floors - 1, step: [0, 5, -1] }],
+    params: { level: repeat-index + 2 }
+  }
+  insert "smooth_quartz_slab" { at: [5, 5 * floors + 3, floors + 3] }
+
+notes:
+  1 = { inventory: ["redstone"] } Put one item in the upper dropper of every line

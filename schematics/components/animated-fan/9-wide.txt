@@ -1,0 +1,90 @@
+# Animated fan
+variant: 9 wide
+tier: component
+layout: 3d
+author: Wim
+tags: buildstone, animation
+
+params:
+  exploded = false
+
+legend:
+  Td = pale_oak_trapdoor
+  W  = stripped_pale_oak_wood
+  Sk = skeleton_wall_skull
+  Ob = observer
+  N  = note_block
+  H  = hopper
+  Rp = repeater
+  R  = redstone_wire
+  Pr = powered_rail
+  S  = smooth_stone
+  G  = glass
+  Bc = brown_carpet
+
+slice "trapdoors" { plane: xy }:
+  | .     | .     | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | .     | .     |
+  | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu |
+  | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu |
+  | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu |
+  | Td:nu | Td:nu | Td:nu | Td:nu | W     | Td:n  | Td:n  | Td:n  | Td:n  |
+  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  |
+  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  |
+  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  |
+  | .     | .     | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | .     | .     |
+
+slice "hub" { plane: zy }:
+  | W | Sk:s |
+
+subcomponent "blades":
+  insert "deepslate_tiles" { repeat: { x: 9, y: 9 } }
+  insert "stripped_pale_oak_wood" { at: [4, 4, 0], overlap: replace }
+  insert "trapdoors" { at: [0, 0, 1] }
+  insert "hub" { at: [4, 4, 2] }
+
+subcomponent "pixel-drivers" { overlap: replace }:
+  insert "observer:s" { at: [2, 0, 0], repeat: { x: 5, y: 9 } }
+  insert "observer:s" { at: [0, 1, 0], repeat: { x: 9, y: 7 } }
+  insert "air" { at: [3, 3, 0], repeat: { x: 3, y: 3 } }
+
+slice "animation-slices" { plane: xy }:
+  | Bc   | N    | Ob:e | N    | Ob:e | N    | Ob:e | Bc   | Bc   |
+  | N    | N    | Ob:e | N    | Ob:e | N    | Ob:e | N 2  | N    |
+  | Ob:u | Ob:u | H:d  | N    | Ob:e | Ob:e | H:d  | Ob:d | Ob:d |
+  | N    | N    | Ob:u | .    | .    | .    | N    | N    | N    |
+  | Ob:u | Ob:u | Ob:u | .    | .    | .    | Ob:d | Ob:d | Ob:d |
+  | N    | N    | N    | .    | .    | .    | Ob:d | N    | N    |
+  | Ob:u | Ob:u | H:d  | Ob:w | Ob:w | N    | H:d  | Ob:d | Ob:d |
+  | N    | N    | Ob:w | N    | Ob:w | N    | Ob:w | N    | N    |
+  | .    | .    | Ob:w | N    | Ob:w | N    | Ob:w | N    | .    |
+
+subcomponent "inner-loop":
+  slice { plane: xy }:
+    | .     | Pr:e  | Ob:e | Ob:e | Ob:e | Pr:e  | .       |
+    | Pr:e^ | G     | Ob:d | Ob:d | Ob:d | G     | Pr:w^ 1 |
+    | Ob:u  | Ob:e  | S    | S    | S    | Ob:w  | Ob:d    |
+    | Ob:u  | Ob:e  | S    | .    | S    | Ob:w  | Ob:d    |
+    | Ob:u  | Ob:e  | S    | S    | S    | Ob:w  | Ob:d    |
+    | Pr:e  | .     | Ob:u | Ob:u | Ob:u | .     | Pr:e    |
+    | G     | Pr:w^ | Ob:w | Ob:w | Ob:w | Pr:e^ | G       |
+    | .     | G     | .    | .    | .    | G     | .       |
+
+  slice { plane: xy, at: [2, 3, 1] }:
+    | Rp:s1 | N    | Rp:s1 |
+    | N     | .    | N     |
+    | Rp:s1 | N    | Rp:s1 |
+
+    | R     | Ob:s | R     |
+    | Ob:s  | .    | Ob:s  |
+    | R     | Ob:s | R     |
+
+build:
+  insert "inner-loop" { at: [1, 0, 0] }
+  insert "stripped_pale_oak_wood" { at: [4, 4, 0], repeat: { z: 3 }, overlap-mode: non-air }
+  insert "animation-slices" { at: [0, 0, exploded ? 5 : 1], overlap-mode: non-air }
+  insert "pixel-drivers" { at: [0, 0, exploded ? 8 : 2], overlap-mode: non-air }
+  insert "blades" { at: [0, 0, exploded ? 11 : 3] }
+
+notes:
+  1 = Inner loop, for the 8 pixels around the hub. It runs behind the fan and comes in through the stone
+  2 = Outer loop, for all other pixels. A pulse comes by here 2 game ticks after it does at the mark of the inner loop, so that they turn together

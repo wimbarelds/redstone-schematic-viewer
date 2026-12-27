@@ -1,7 +1,7 @@
 // Floating autocomplete popup anchored directly to CanvasEditor's exact caret coordinates.
 // Supports both standard flat completion lists and a grouped per-property blockstate popover
 // inside `slice` pipe cells (with Tab switching between base and `+rider` when a rider is present).
-import { applyCellProperty, type PropertySpec } from "../v2/cell-props";
+import { applyCellProperty, type PropertySpec } from "../language/cell-props";
 import {
   getCompletions,
   getSliceCellAutocomplete,
@@ -10,7 +10,9 @@ import {
   type CompletionResult,
   type SliceCellCompletion,
   type SliceSegmentCompletion,
-} from "../v2/completions";
+} from "../language/completions";
+import { codeHtml } from "../ui/code";
+import { escape } from "../ui/elements";
 import type { CanvasEditor } from "./canvas-editor";
 
 export interface AutocompleteHandle {
@@ -99,10 +101,11 @@ export function attachAutocomplete(
     const item = currentList.items[index];
     if (!item) return;
     const { replaceStart, replaceEnd } = currentList;
+    const text = editor.textarea.value;
+    // A name between quotes is complete once it is picked, so typing goes on after the closing quote.
+    const closesQuote = text[replaceStart - 1] === '"' && text[replaceEnd] === '"';
     const nextCursor =
-      item.cursorOffset !== undefined
-        ? replaceStart + item.cursorOffset
-        : replaceStart + item.insertText.length;
+      replaceStart + (item.cursorOffset ?? item.insertText.length + (closesQuote ? 1 : 0));
     close();
     editor.replaceRange(replaceStart, replaceEnd, item.insertText, nextCursor);
   }
@@ -129,10 +132,10 @@ export function attachAutocomplete(
       label.textContent = item.label;
 
       btn.append(badge, label);
-      if (item.detail) {
+      if (item.detail || item.syntax) {
         const detail = document.createElement("span");
         detail.className = "ac-detail";
-        detail.textContent = item.detail;
+        detail.innerHTML = item.syntax ? codeHtml(item.syntax) : escape(item.detail!);
         btn.append(detail);
       }
 
@@ -245,7 +248,7 @@ export function attachAutocomplete(
       const makeTab = (targetSeg: SliceSegmentCompletion, isActive: boolean) => {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = `ac-seg-tab${isActive ? " is-active" : ""}`;
+        btn.className = `ac-pill${isActive ? " is-active" : ""}`;
         btn.textContent = segmentTabLabel(targetSeg);
         btn.addEventListener("mousedown", (e) => {
           e.preventDefault();
@@ -255,7 +258,6 @@ export function attachAutocomplete(
       };
 
       const kbd = document.createElement("kbd");
-      kbd.className = "ac-tab-kbd";
       kbd.textContent = "Tab";
       kbd.title = "Press Tab to switch between base block and +rider";
 
@@ -270,16 +272,16 @@ export function attachAutocomplete(
       symSection.className = `ac-sym-section${navRow === thisRow ? " is-row-active" : ""}`;
 
       const symTitle = document.createElement("div");
-      symTitle.className = "ac-section-label";
+      symTitle.className = "small-title";
       symTitle.textContent = seg.isRider ? "Rider" : "Symbols";
       symSection.append(symTitle);
 
       const symRow = document.createElement("div");
-      symRow.className = "ac-sym-pills";
+      symRow.className = "ac-pills";
       seg.symbols.forEach((s, colIdx) => {
         const pill = document.createElement("button");
         pill.type = "button";
-        pill.className = `ac-sym-pill${s.isExact ? " is-active" : ""}${navRow === thisRow && navCol === colIdx ? " is-focused" : ""}`;
+        pill.className = `ac-pill ac-sym-pill${s.isExact ? " is-active" : ""}${navRow === thisRow && navCol === colIdx ? " is-focused" : ""}`;
         pill.innerHTML = `<span class="ac-sym-code"></span><span class="ac-sym-id"></span>`;
         pill.querySelector(".ac-sym-code")!.textContent = s.symbol;
         pill.querySelector(".ac-sym-id")!.textContent = s.blockId;
@@ -300,11 +302,11 @@ export function attachAutocomplete(
       head.className = "ac-block-head";
 
       const headLeft = document.createElement("span");
-      headLeft.className = "ac-block-title";
       const symTag = document.createElement("code");
+      symTag.className = "ac-sym-code";
       symTag.textContent = seg.isRider ? `+${block.symbol}` : block.symbol;
-      const sep = document.createTextNode(` · ${block.blockId}`);
-      headLeft.append(symTag, sep);
+      headLeft.append(symTag);
+      if (block.symbol !== block.blockId) headLeft.append(` · ${block.blockId}`);
 
       const tokenPreview = document.createElement("code");
       tokenPreview.className = "ac-token-preview";
@@ -327,7 +329,7 @@ export function attachAutocomplete(
         if (prop.shorthand) nameEl.title = "Uses compact shorthand notation";
 
         const pillsEl = document.createElement("div");
-        pillsEl.className = `ac-prop-pills${prop.numericGrid ? " is-num-grid" : ""}`;
+        pillsEl.className = `ac-pills${prop.numericGrid ? " is-num-grid" : ""}`;
 
         const activeVal = block.activeValues[prop.name];
         prop.values.forEach((opt, colIdx) => {
@@ -409,7 +411,11 @@ export function attachAutocomplete(
 
   function update(explicit: boolean) {
     const { textarea } = editor;
-    if (document.activeElement !== textarea || textarea.selectionStart !== textarea.selectionEnd) {
+    if (
+      editor.isQuiet() ||
+      document.activeElement !== textarea ||
+      textarea.selectionStart !== textarea.selectionEnd
+    ) {
       preserveNavOnNextInput = false;
       close();
       return;
@@ -466,6 +472,8 @@ export function attachAutocomplete(
         update(true);
         return;
       }
+      // Those are for the text, such as Alt and an arrow to move a line.
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (mode === "none") return;
 
       if (mode === "list" && currentList) {

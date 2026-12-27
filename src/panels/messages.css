@@ -1,0 +1,66 @@
+/* What is wrong with the text, or could be better, and what the app has to say. */
+#info {
+  &:not(:empty) {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+  }
+  /* These stay until they are closed. */
+  &.error {
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  button {
+    flex: none;
+    padding: 2px 8px;
+    border: 0;
+    background: none;
+  }
+}
+#messages {
+  > * {
+    margin-top: 6px;
+    padding: 4px 8px;
+    border-radius: var(--radius-s);
+  }
+  /* These go to the line that they are about. */
+  button:is(.error, .warn) {
+    display: block;
+    width: 100%;
+    border-width: 0 0 0 3px;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  button.error:hover {
+    background: color-mix(in srgb, var(--error) 27%, transparent);
+  }
+  button.warn:hover {
+    background: color-mix(in srgb, var(--warn) 27%, transparent);
+  }
+  .message-actions {
+    padding: 2px 0;
+  }
+  #viewer-source-slot & {
+    max-height: 30vh;
+    overflow-y: auto;
+  }
+  #stage-panel > & {
+    max-height: 25vh;
+    overflow-y: auto;
+  }
+  #stage-panel > &:not(:empty) {
+    padding: 0 12px 8px;
+  }
+}
+.quick-fix-btn {
+  padding: 4px 10px;
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  font-size: 12px;
+
+  &:hover {
+    background: var(--accent-tint-strong);
+  }
+}

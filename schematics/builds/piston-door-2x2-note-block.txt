@@ -1,0 +1,39 @@
+# 2x2 note block door
+tier: build
+category: doors
+layout: 3d
+author: Avogaado
+tags: 2x2, note-block
+
+legend:
+  Pr = powered_rail
+  Rb = redstone_block
+  R  = redstone_wire
+  N  = note_block
+  S  = smooth_stone
+  G  = glass
+  Sp = sticky_piston
+  Ph = piston_head
+  Ob = observer
+  T  = target
+
+# The door is closed here
+slice "door" { plane: xy }:
+  | .  | .   | Pr:e* | Pr:e* | Pr:e* | Pr:e* | Pr:e* | Pr:e* | .   | .  |
+  | Rb | R:* | N:*   | S     | S     | S     | S     | N:*   | R:* | Rb |
+  | .  | G   | Sp:e* | Ph:es | N     | N 1   | Ph:ws | Sp:w* | G   | .  |
+  | .  | .   | Sp:e* | Ph:es | N     | N     | Ph:ws | Sp:w* | .   | .  |
+
+# After every click, moves the targets up or down for the next one. With a target beside it, the
+# dust no longer points at the note block
+slice "switch" { plane: xy }:
+  | Sp:d | Ob:w | Ob:n | . | . | Ob:n | Ob:e | Sp:d |
+  | T 2  | .    | .    | . | . | .    | .    | T    |
+
+build:
+  insert "switch" { at: [1, 2, 0] }
+  insert "door" { at: [0, 0, 1] }
+
+notes:
+  1 = Right-click the door to open it. To close it, click a note block beside the opening
+  2 = Place both targets last when you build the door, or it gets stuck

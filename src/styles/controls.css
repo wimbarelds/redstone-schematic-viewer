@@ -1,0 +1,196 @@
+/* Small things that several parts of the app use. */
+.muted {
+  color: var(--muted);
+}
+.empty-hint {
+  padding: 8px 4px;
+  font-size: 12px;
+}
+/* A title that is there for order rather than to be read. */
+.small-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.primary-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.danger-btn:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.link-button {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+.help-button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+/* The top of a panel: a title, with buttons at the end. */
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+
+  > :first-child {
+    margin: 0 auto 0 0;
+  }
+  &.source-head {
+    margin-top: 14px;
+  }
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+
+  input:is([type="number"], [type="text"]) {
+    width: 68px;
+  }
+}
+
+/* A choice out of a few, as one control. */
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+
+  button {
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+/*
+ * What is shown below, as one of a few. They stand on the line under the row that they are in, so that row
+ * has a border at the bottom and no padding there.
+ */
+.tabs {
+  display: flex;
+  align-self: stretch;
+  align-items: stretch;
+  margin-bottom: -1px;
+}
+[role="tab"] {
+  position: relative;
+  padding: 8px 14px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+
+  &:hover {
+    background: var(--tint);
+    color: var(--text);
+  }
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+  &[aria-selected="true"] {
+    color: var(--text);
+
+    /* A border, as that also shows with the colours of high contrast. */
+    &::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      border-bottom: 2px solid var(--accent);
+    }
+  }
+}
+
+/* A number between a minus and a plus. */
+.stepper {
+  display: flex;
+
+  button {
+    width: 30px;
+    padding: 0;
+    font-size: 16px;
+    line-height: 1;
+  }
+  button:first-child {
+    border-radius: var(--radius-s) 0 0 var(--radius-s);
+  }
+  button:last-child {
+    border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  }
+  input[type="number"] {
+    width: 48px;
+    border-width: 1px 0;
+    border-radius: 0;
+    text-align: center;
+    appearance: textfield;
+  }
+  input::-webkit-inner-spin-button {
+    display: none;
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.chip {
+  padding: 1px 9px;
+  border-radius: 12px;
+  font-size: 12px;
+
+  &:hover {
+    border-color: var(--accent);
+  }
+}
+
+/* A word about something, such as where it is saved. */
+.pill {
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--accent-tint-strong);
+  color: var(--accent);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+
+  &.count {
+    border-radius: 10px;
+    background: var(--tint-strong);
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+}
+
+.error {
+  background: color-mix(in srgb, var(--error) 15%, transparent);
+  border-left: 3px solid var(--error);
+}
+.warn {
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-left: 3px solid var(--warn);
+}

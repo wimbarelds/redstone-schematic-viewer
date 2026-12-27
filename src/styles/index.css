@@ -1,0 +1,45 @@
+/*
+ * All styles of the app, linked from the head of index.html so that nothing is ever drawn without them.
+ *
+ * A later layer wins from an earlier one, however specific the selectors are:
+ *   base        tokens, and what plain elements look like
+ *   controls    what several parts of the app share: buttons, chips, dialogs, tiles
+ *   components  one file for each part of the app, next to its code, nested in the element it is about
+ *   pages       which panels each page has, and where
+ *
+ * styles.test.ts checks what keeps this tidy: colours are named in tokens.css, and no two files are
+ * about the same class or id.
+ */
+@layer base, controls, components, pages;
+
+@import "./tokens.css" layer(base);
+@import "./base.css" layer(base);
+
+@import "./controls.css" layer(controls);
+@import "./dialogs.css" layer(controls);
+@import "./tiles.css" layer(controls);
+@import "../ui/loader.css" layer(controls);
+
+@import "../ui/topbar.css" layer(components);
+@import "../panels/settings.css" layer(components);
+@import "../panels/help.css" layer(components);
+@import "../ui/tooltip.css" layer(components);
+@import "../scene/stage.css" layer(components);
+@import "../scene/flight.css" layer(components);
+@import "../panels/block-hud.css" layer(components);
+@import "../panels/parts.css" layer(components);
+@import "../panels/picker.css" layer(components);
+@import "../panels/messages.css" layer(components);
+@import "../panels/notes.css" layer(components);
+@import "../panels/inventory.css" layer(components);
+@import "../panels/materials.css" layer(components);
+@import "../editor/canvas-editor.css" layer(components);
+@import "../editor/autocomplete.css" layer(components);
+@import "../editor/rename.css" layer(components);
+@import "../browse/browser.css" layer(components);
+@import "../composer/outliner.css" layer(components);
+@import "../composer/inspector.css" layer(components);
+@import "../composer/add-dialog.css" layer(components);
+@import "../online/dialog.css" layer(components);
+
+@import "../ui/layout.css" layer(pages);

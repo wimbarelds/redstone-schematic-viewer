@@ -1,0 +1,148 @@
+# Animated fan
+variant: 9 wide with control panel
+tier: component
+layout: 3d
+author: Wim
+tags: buildstone, animation, control-panel
+
+imports:
+  fan = "components/animated-fan/9-wide"
+
+params:
+  exploded = false
+
+legend:
+  Ob = observer
+  N  = note_block
+  H  = hopper
+  R  = redstone_wire
+  Pr = powered_rail
+  S  = smooth_stone
+  G  = glass
+  Bc = brown_carpet
+  Dr = dropper
+  Cm = comparator
+  Sp = sticky_piston
+  Cb = waxed_oxidized_copper_bulb
+  Pt = polished_tuff
+  Pw = polished_tuff_wall
+  Ws = warped_wall_sign
+
+# The clock starts both loops of the fan here, so each has to end instead of going round
+slice "inner-loop-end" { plane: xy }:
+  | N    | . |
+  | Ob:s | . |
+  | .    | . |
+
+slice "outer-loop-end" { plane: xy }:
+  | N | H:d |
+
+# From the clock to the start of the inner loop
+slice "link" { plane: zy }:
+  | .    | .    | .    | .    | S     |
+  | Pr:e | Ob:s | Pr:n | Pr:n | Ob:u  |
+  | G    | G    | G    | G    | Pr:n^ |
+  | .    | .    | .    | .    | G     |
+
+slice "panel-front" { plane: xy }:
+  | Pt | Pt     | Pt     | Pt     | Pt     | Pt     | Pt | Pt  |
+  | Pw | Ws:s 1 | Ws:s 2 | Ws:s 3 | Ws:s 4 | Ws:s 6 | Pw | Pt  |
+  | Pw | .      | .      | .      | .      | .      | Pw | N 5 |
+  | Pw | .      | .      | .      | .      | .      | Pw | Pt  |
+
+# Behind each button: the droppers remember if it is on, and the bulb shows it
+slice "button" { plane: zy }:
+  | . | Bc     | .    | .    | R    |
+  | . | N      | S    | Ob:n | Ob:u |
+  | R | Dr:d 7 | .    | .    | N    |
+  | S | Dr:u   | Cm:s | Ob:s | Cb   |
+
+# Every click also goes down both sides, to turn off the other buttons
+subcomponent "reset":
+  params:
+    support = glass
+
+  legend:
+    Su = support
+
+  slice { plane: zy }:
+    | .  | .  | .  | . | R  |
+    | .  | .  | .  | R | Pt |
+    | R  | R  | R  | S | Pt |
+    | Su | Su | Su | . | Pt |
+
+slice "off-button" { plane: zy }:
+  | R | .    |
+  | S | Ob:n |
+
+subcomponent "control-panel":
+  insert "reset"
+  insert "button" { at: [1, 0, 0], repeat: { x: 5 } }
+  insert "reset" { at: [6, 0, 0], params: { support: smooth_stone } }
+  insert "off-button" { at: [7, 1, 3] }
+  insert "panel-front" { at: [0, 0, 5] }
+  insert "warped_wall_sign:s" { at: [7, 2, 6] }
+
+# A button that is on pushes the note block into its loop, which closes it
+slice "switch" { plane: zy }:
+  | Pr:e | .    | .    |
+  | Ob:u | .    | .    |
+  | Pr:n | .    | .    |
+  | G    | .    | .    |
+  | .    | .    | .    |
+  | N    | Sp:n | Cm:n |
+
+slice "1-blade" { plane: zy }:
+  | .    | .    | .    | S    |
+  | Ob:n | Ob:n | Ob:n | Ob:u |
+  | Ob:d | .    | .    | Ob:u |
+  | Ob:d | .    | .    | Ob:u |
+  | Ob:d | .    | .    | Ob:u |
+  | Pr:n | Ob:s | Ob:s | .    |
+
+slice "2-blades" { plane: zy }:
+  | Pr:n | Ob:n | Pr:n |
+  | Ob:d | .    | Ob:u |
+  | Ob:d | .    | Ob:u |
+  | Pr:n | Ob:s | .    |
+
+slice "3-blades" { plane: zy }:
+  | Pr:n | Ob:n | Pr:s^ |
+  | Ob:d | .    | Ob:u  |
+  | Pr:n | Ob:s | .     |
+
+slice "4-blades" { plane: zy }:
+  | Pr:n | Pr:n | Pr:s^ |
+  | Ob:d | G    | Ob:u  |
+  | Pr:n | Ob:s | .     |
+
+slice "6-blades" { plane: zy }:
+  | Pr:n | Pr:s^ |
+  | Ob:d | Ob:u  |
+  | S    | .     |
+
+subcomponent "clock":
+  insert "1-blade"
+  insert "2-blades" { at: [1, 0, 1] }
+  insert "3-blades" { at: [2, 0, 1] }
+  insert "4-blades" { at: [3, 0, 1] }
+  insert "6-blades" { at: [4, 0, 2] }
+  insert "switch" { at: [0, 0, 4], repeat: { x: 5 } }
+
+build:
+  insert fan { at: [0, 4, 0], params: { exploded: exploded } }
+  insert "inner-loop-end" { at: [1, 4, 0], overlap: replace }
+  insert "outer-loop-end" { at: [2, 5, exploded ? 5 : 1], overlap: replace }
+  insert "brown_carpet" { at: [1, 13, exploded ? 5 : 1], repeat: { x: 3 }, repeat-gap: { x: 1 } }
+  insert "link" { at: [1, 3, exploded ? -7 : -5], overlap-mode: non-air }
+  insert "clock" { at: [2, 0, exploded ? -13 : -9], overlap-mode: non-air }
+  insert "control-panel" { at: [1, exploded ? -2 : 0, -2], overlap-mode: non-air }
+
+notes:
+  1 = 1 blade: a pulse every 24 game ticks, which is one full turn. Click the note block below the sign
+  2 = 2 blades: a pulse every 12 game ticks
+  3 = 3 blades: a pulse every 8 game ticks
+  4 = 4 blades: a pulse every 6 game ticks
+  5 = Turn off
+  6 = 6 blades: a pulse every 4 game ticks
+  7 = { inventory: [stack("redstone", 1) >> pad(9)] } One item for each button. It is in the top dropper when the button is off, and in the bottom one when it is on

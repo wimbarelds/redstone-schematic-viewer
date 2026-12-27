@@ -14,11 +14,12 @@ legend:
   G  = glass
   N  = note_block
 
-slice { plane: xy }:
-  | H:d    | Cr:w 4 | .    | .    |
-  | Dr:e 2 | Cr:u 3 | Cm:e | R:*4 |
-  | .      | Ob:u   | G    | G    |
-  | .      | N 1    | .    | .    |
+build:
+  slice { plane: xy }:
+    | H:d    | Cr:w 4 | .    | .    |
+    | Dr:e 2 | Cr:u 3 | Cm:e | R:*4 |
+    | .      | Ob:u   | G    | G    |
+    | .      | N 1    | .    | .    |
 
 notes:
   1 = Input: each trigger pulses the observer to advance the count by 1 (wraps 9 -> 0)

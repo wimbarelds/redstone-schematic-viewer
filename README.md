@@ -5,7 +5,8 @@
 
 **Live site:** https://wimbarelds.github.io/redstone-schematic-viewer/
 
-Renders plain-text 3D composable redstone schematics with the game's block models, using [deepslate](https://github.com/misode/deepslate).
+Renders plain-text 3D composable redstone schematics with the game's block models. The code that draws those is based on
+[deepslate](https://github.com/misode/deepslate) by Misode.
 
     vp install
     vp run assets   # downloads game assets: once after cloning, and after changing their version
@@ -24,23 +25,33 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
 ## Using the app
 
 - **Browse:** search the library by name, category, tag, author or block, with filters for each of them.
-  Picking a schematic opens it in the Viewer.
+  Picking a schematic opens it in the Viewer. This is where a first visit starts, and where the name of the app leads.
 - **Viewer:** Hover a block for its state, in the corner of the scene, and its notes,
-  or edit the source beside the view, with completion and highlighting. Drag the divider to resize the source
+  or edit the source beside the view, with completion and highlighting. Click a block to find it in the source, or
+  put the caret on any part of the source to outline its blocks: they stay selected until you select something else
+  or click beside the build. Drag the divider to resize the source
   panel, or hide it. The buttons on the scene fill the window with it,
   reset the view or show it in 2D.
   **Fly** moves you through the build like a spectator in Minecraft: look with the mouse, move with WASD, Space and
   Shift, scroll to change speed and press Escape to stop. The layers menu shows
-  a single layer, or the build from a layer up or down. Notes and materials
-  are docked below the scene. **Materials** counts the blocks on show: click one to outline it in the scene.
+  a single layer, or the build from a layer up or down. Layers count from 0, as positions do. The parts button opens a tree of what the build is made of:
+  click an eye to hide or show a part, or Alt+click it to see only that part. Point at a part to outline its blocks.
+  Notes and materials
+  are tabs below the scene. **Materials** counts the blocks on show, except air and bedrock: click one to outline it in the scene.
   Blocks with a note have a frame in the colour of that note: point at a note in the list to make its blocks stand out.
   The gear opens the settings: notes, Vanilla Tweaks textures, and how the block under the pointer is outlined.
-- **Composer:** place components and single blocks with **Add Component**, then move, rotate, flip,
+- **Composer:** place components and single blocks with **Add component**, then move, rotate, flip,
   repeat or group them. With items selected, the arrow keys move them in the horizontal plane, Page Up and
   Page Down move them up and down (hold Shift for 5 blocks), Delete removes them and Escape clears the selection.
-- **Your library:** **Save to Library** keeps a schematic online if you are signed in, and otherwise in this
-  browser. **Export** downloads all that you saved or added as a zip. Unsaved edits are lost when you pick another
-  schematic, and saving under an existing name replaces it.
+  Ctrl+Z takes back any of it.
+- **Saving:** Ctrl+S or **Save to library** saves to where the schematic came from: online, or in this browser. It asks
+  for a place if there is none yet, as **Save a copy** always does. A dot on the button means that there are changes. If you run the app with `vp dev`, it writes the schematics of this repository to their files in
+  `schematics/`.
+- **Your library:** saving keeps a schematic online if you are signed in, and otherwise in this
+  browser. **Export zip** downloads all that you saved or added. The app asks before
+  unsaved edits are lost, and saving under an existing name replaces it.
+- **Browse:** **Curated** is what comes with the app and **Yours** what you saved or added. Open a schematic in a new
+  tab with the middle mouse button or Ctrl+click.
 - **Community:** everything saved online is public, and shows up under **Community** when browsing. **Add to your
   library** makes a copy, along with the parts it uses, so your builds stay as they are when the original changes.
 - **Vanilla Tweaks:** the checkbox in the settings switches to the packed textures. To rebuild them from a downloaded pack, run
@@ -48,7 +59,21 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
 
 ## Links
 
-The address bar links to the schematic on show, for example `#/builds/multi-level-selection-panel` or `#/components/shulker-loader/chest-output`. What is saved online has the name of its owner in front, as in `#/@etho/components/clock`. Schematics saved in your browser have no link, and edits are not part of the link.
+The address bar links to the schematic on show, for example `/builds/tileable-storage` or `/components/shulker-loader/chest-output`. What is saved online has the name of its owner in front, as in `/community?s=@etho/components/clock`. The build makes an HTML file for each page and each schematic that comes with the app, with a title and a description of its own ([pages.ts](scripts/pages.ts)). Links from before, with a `#`, go on to the new address. Schematics saved in your browser have no link, but come back when you reload the page. Edits are not part of the link.
+
+## Code
+
+Each folder in `src/` is about one thing, with its tests beside it. `main.ts` ties them together.
+
+- `language/`: the schematic format, from text to blocks in place. It knows nothing of the page.
+- `minecraft/`: the game's blocks, items, textures and models. `models/` has those that are not in its assets.
+- `scene/`: drawing blocks, the camera and fly mode.
+- `deepslate/`: models, item icons and shaders, taken over from [deepslate](https://github.com/misode/deepslate).
+- `editor/`: the text field with highlighting, completion, several carets, links to definitions and renaming.
+- `library/` and `online/`: where schematics come from and are saved, here and on the server.
+- `panels/`, `browse/`, `composer/` and `ui/`: the parts of the page.
+- `styles/`: the colours and sizes, and what is shared. The styles of a part of the page are in a file next to its
+  code. `styles/index.css` lists them all and explains the layers.
 
 ## Server
 
@@ -58,6 +83,9 @@ with a [D1](https://developers.cloudflare.com/d1/) (SQLite) database. Without it
 To run it on your own computer, next to `vp dev`:
 
     vp run server   # http://localhost:8787, with test accounts to sign in as
+
+`vp dev` passes requests on to it. While it is not running, you see what is shared on the live server instead, but can't
+sign in or save online.
 
 ### Putting it online
 
@@ -90,24 +118,34 @@ To download everything that is stored: `pnpm wrangler d1 export DB --remote --ou
 
 ## Format (v2)
 
-- **Header:** First `#` line is the title; optional `tier: component|build` and `variant:`, the attributes below, and `tags:` for any other words to find it by (`tags: timing, tileable`).
+- **Header:** First `#` line is the title; optional `tier: component|build` and `variant:`, the attributes below, and `tags:` for any other words to find it by (`tags: timing, water-flush`, without spaces).
   - `category:` is one word of your choice. In use are `clocks`, `logic`, `signals`, `storage` and `transport`.
   - `layout: vertical|horizontal|3d` is the shape: standing up and one block deep, flat on the ground, or neither.
   - `author:` is who designed it, or several names with commas.
-- **Indentation & section order:** Sections use space-indented blocks in top-down order: header → `imports:` → `params:` → `derived:` → `legend:` → definitions (`slice` / `subcomponent`) → `build:` → `notes:`. Out-of-order sections are errors, as is declaring a name twice in one scope; referencing a name before it is declared is an error (except `notes:` at the bottom).
+- **Description:** `description:` holds indented lines of free text about the schematic, such as how it works or in which order to build it. It shows below the title. A blank line starts a new paragraph, `- ` a bullet and `1. ` a numbered step.
+- **Indentation & section order:** Sections use space-indented blocks in top-down order: header → `description:` → `imports:` → `params:` → `derived:` → `legend:` → definitions (`slice` / `shape` / `subcomponent`) → `build:` → `notes:`. Out-of-order sections are errors, as are options that do not exist, a name that is declared twice in one scope, and a legend symbol with the name of a block or of anything else; referencing a name before it is declared is an error (except `notes:` at the bottom).
 - **Parameters & derived values:**
   - `params:` declares live UI controls (`delay-ticks = 64 { min: 8, max: 2560, step: 8 }`).
   - `derived:` evaluates expressions and `>>` pipe chains (`items = delay-ticks / 8 >> round >> clamp(1, 320)`). All binary operators require surrounding spaces; `_` acts as a pipe placeholder (`>> stack("cobblestone", _)`).
 - **Slices:** `slice ["name"] { plane: xy | xz | zy }:` holds indented pipe-delimited table rows (`| S | Rp:e2 | . |`; blank cells or `.` are air). Blank lines between indented rows stack additional layers along the plane's orthogonal axis (`+z` for `xy`, `+y` for `xz`, `+x` for `zy`). Cells support `{expr}` interpolation (`Rp:e{rem}`) and raw Minecraft blockstate overrides (`Cb[lit=true]`, `Cp[level=7]`).
+- **Shapes:** `shape ["name"] { plane: xy | xz | zy }:` draws blocks instead of writing them out. Only an outline can do without a `plane:`. It can have `params:` and `derived:` of its own, followed by lines that are drawn in order:
+  - `draw "octagon" { params: { width: 41 }, fill: smooth_stone, border: stone_bricks }` adds a shape, and `punch "circle" { params: { width: 11 }, border: glass }` cuts one out of everything above it. `block: stone` is for all of it, instead of the two. The blocks are written in full, not as a symbol of the legend.
+  - Ready-made are `rectangle`, `diamond`, `octagon` and `circle`, with `width` (9), `height` (the same as the width) and, for an octagon, `corner`. `polygon [[0, 0], [6, 0], [3, 5]]` goes through points of your own, which are the blocks in its corners.
+  - Everything is centered on the first shape, except polygons, which stay where their points are. `at: [x, z]` puts the lowest corner somewhere else, or moves the points of a polygon.
+  - `diagonals: joined` makes the blocks of a border touch side by side, as fences and walls need, instead of `open`, where they can touch at only a corner.
+  - Shapes can `draw` and `punch` other shapes, also from an import (`draw "castle.tower"`). A shape is drawn with the blocks it has, except where the line gives others: `border: glass` changes the edge and keeps the rest.
+  - A shape without blocks is an outline. The ready-made ones are, so they need a block when you draw them. Only a shape with blocks can be placed with `insert`.
+- **`build:`** holds what a schematic places, also if that is a single slice. A file can go without it if it only has named parts for others to import. The Viewer then shows those next to each other.
 - **Composition (`imports:`, `subcomponent`, `build`):**
-  - `imports:` (top-level only) binds library schematics (`clock = "components/etho-hopper-clock"`).
-  - `subcomponent "name" { stack: z }:` defines a private reusable assembly; `build:` is the root scene. A subcomponent may declare its own `params:`, `derived:`, `legend:` and local named `slice`s (in that order) before its `insert` / inline `slice:` body.
-  - `insert <target> { ... }` places a local slice/subcomponent, imported schematic, or any Minecraft block ID as an implicit 1×1×1 component (`insert "smooth_stone" { repeat: { x: 6, z: 4 } }`).
+  - `imports:` (top-level only) binds library schematics (`clock = "components/etho-hopper-clock"`). A dot picks one part of it, a subcomponent, named slice or shape, in quotes: `insert "fan.inner-loop"`. The part keeps the legend, notes and parameter defaults of its own file, and `params:` sets what the subcomponent itself declares.
+  - `subcomponent "name" { stack: z }:` defines a reusable assembly; `build:` is the root scene. A subcomponent may declare its own `params:`, `derived:`, `legend:` and local named `slice`s (in that order) before its body of `insert` lines and inline `slice:` and `shape:` blocks.
+  - `insert <target> { ... }` places a local slice, shape or subcomponent, an imported schematic, or any Minecraft block ID as an implicit 1×1×1 component (`insert "smooth_stone" { repeat: { x: 6, z: 4 } }`). `insert "air"` with `overlap: replace` clears blocks, in every `overlap-mode`.
   - `params:` on an `insert` must name parameters that the target declares. They are read for each repeated copy, with `repeat-index-x`, `repeat-index-y`, and `repeat-index-z` always available (`0` on non-repeating axes), plus `repeat-index` on single-axis repeats.
-  - Options: `at: [x, y, z]`, `rotate: 90cw | 90ccw | 180 | 270`, `flip: x | z`, `repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]`, `repeat-step`, `repeat-gap`, `overlap: error | replace | keep` (default `error`), `overlap-mode: bounding-box | non-air` (default `bounding-box`), `repeat-overlap`, and `params: { ... }`.
+  - Options: `at: [x, y, z]`, `rotate: 90cw | 90ccw | 180 | 270`, `flip: x | z`, `repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]`, `repeat-step`, `repeat-gap`, `overlap: error | replace | keep` (default `error`), `overlap-mode: bounding-box | non-air` (default `bounding-box`), `repeat-overlap`, `interactive: false` (the pointer goes through to what is behind; also on a `slice`), and `params: { ... }`.
+- **Lists:** `colors = ["white", "orange", "red"]`, and `colors[index]` picks one. The first is `colors[0]`, like `repeat-index`. Join text and numbers with `+`: `Sg = colors[index] + "_stained_glass"`, `"water:" + level`.
 - **Values and scopes:** block IDs are built-in values, so `legend:` entries and parameters can use them unquoted (`Sk = sticky-block`). A subcomponent sees its own names, then the document's; `inner.`, `outer.` and `global.` pick one explicitly. Choose between values with `a ? b : c`, for example `repeat-index >> even ? slime_block : honey_block`.
-- **Block cell notation:** `symbol[:direction[setting]]` (e.g. `Rp:e2`, `Cm:w-`, `Sp:e*`, `Dr:u*`, `Cb:*`, `N:*`, `Rt:e-`, `Ph:es`, `R:*7`, `Td:wu*`, `Ch:se Ch:sw`, `Rl:e+M`, `Cm:w+If:e=diamond`). A trailing number attaches a note (`H:e 1`).
-- **Notes & inventories:** `1 = { inventory: [stack("cobblestone", items) >> pad(5)] } Some text` (or literal slots `['cobblestone:41', '', null]`).
+- **Block cell notation:** `symbol[:direction[setting]]` (e.g. `Rp:e2`, `Rp:e2=*` for a repeater that is locked and powered, `Cm:w-`, `Sp:e*`, `Dr:u*`, `Cb:*`, `N:*`, `Rt:e-`, `Ph:es`, `R:*7`, `Td:wu*`, `St:eu` for upside-down stairs (corners join by themselves), `Ch:se Ch:sw`, `Rl:e+M`, `Wa:3` for water that flowed 3 blocks, `Cr:ue` for a crafter facing up with its top to the east, `Cm:w+If:e=diamond`, `To+Sh:e`, `Pd:d` for dripstone that hangs down, `Bc:u` for bubbles that lift, `L:*` for a lit lamp). A `~` at the end puts a block in water (`Cs:~`, `Pr:n*~`). A trailing number attaches a note (`H:e 1`).
+- **Notes & inventories:** `1 = { inventory: [stack("cobblestone", items) >> pad(5)] } Some text` (or literal slots `['cobblestone:41', '', null]`). A note on a block in a subcomponent can use the parameters of that subcomponent, so `inventory: [item + ":41"]` shows the item of each copy.
 
 The renderer draws the layout only; it does not simulate redstone.
 
@@ -118,5 +156,8 @@ This project is not affiliated with or endorsed by Mojang or Microsoft.
 
 The optional Vanilla Tweaks textures (`public/vanilla-tweaks*`) are not covered by the MIT license. They are used
 under the [Vanilla Tweaks terms](https://vanillatweaks.net/terms/).
+
+The code in `src/deepslate` comes from [deepslate](https://github.com/misode/deepslate), copyright (c) 2021 Misode, under
+its own [MIT license](src/deepslate/LICENSE).
 
 Credits: Vanilla Tweaks: https://vanillatweaks.net/

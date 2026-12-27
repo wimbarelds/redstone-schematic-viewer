@@ -3,7 +3,7 @@ variant: chest output
 tier: component
 category: storage
 layout: vertical
-tags: shulker box, loader
+tags: shulker-box, loader
 
 legend:
   N  = note_block
@@ -27,19 +27,20 @@ legend:
   B  = barrel
   If = item_frame
 
-slice { plane: xy }:
-  | .     | .    | .     | .         | .    | H:d   | .      | .   | .    | .     | .     | .   | .    | .    | .    | .    |
-  | .     | Pr:e | Pr:e  | Pr:e      | Ob:e | B     | Sp:d   | .   | .    | .     | .     | .   | .    | .    | .    | .    |
-  | Pr:e^ | G    | G     | G         | G    | H:w   | G      | .   | .    | .     | .     | .   | .    | .    | .    | .    |
-  | Ob:u  | Ob:e | S     | Cb        | Cm:e | H:w   | .      | Td  | .    | .     | .     | .   | .    | .    | .    | .    |
-  | Sp:d  | Cm:w | S     | Cm:w+If:e | S    | H:e 1 | Sh     | Cp  | Sp:w | Ch:se | Ch:sw | H:w | Dr:w | S    | Ob:w | Ob:u |
-  | Ob:d  | S    | Rp:e4 | H:s       | Ob:e | S     | Ds:u   | H:d | Ob:u | .     | Sp:w  | G   | Dr:u | S    | Ob:w | Ob:u |
-  | .     | Ob:u | G     | H:e       | H:e  | H:e   | Cr:u 2 | H:d | Ob:u | G     | Ob:u  | G   | Dr:u | S    | Ob:w | Ob:u |
-  | Pr:e  | Pr:e | Pr:e  | Pr:e      | Pr:e | Ob:e  | S      | H:d | Ob:e | S     | L     | G   | Dr:u | S    | Ob:w | Ob:u |
-  | G     | G    | G     | G         | G    | .     | .      | H:e | H:e  | H:e   | H:e   | H:e | Dr:u | Cm:e | S    | N    |
-  | .     | .    | .     | .         | .    | .     | .      | .   | .    | .     | .     | .   | S    | G    | N    | .    |
-  | .     | .    | .     | .         | .    | .     | .      | .   | .    | .     | .     | .   | .    | Ob:u | Sp:w | .    |
-  | .     | .    | .     | .         | .    | .     | .      | .   | .    | .     | .     | .   | Ob:d | .    | .    | .    |
+build:
+  slice { plane: xy }:
+    | .     | .    | .     | .         | .    | H:d   | .      | .   | .    | .     | .     | .   | .    | .    | .    | .    |
+    | .     | Pr:e | Pr:e  | Pr:e      | Ob:e | B     | Sp:d   | .   | .    | .     | .     | .   | .    | .    | .    | .    |
+    | Pr:e^ | G    | G     | G         | G    | H:w   | G      | .   | .    | .     | .     | .   | .    | .    | .    | .    |
+    | Ob:u  | Ob:e | S     | Cb        | Cm:e | H:w   | .      | Td  | .    | .     | .     | .   | .    | .    | .    | .    |
+    | Sp:d  | Cm:w | S     | Cm:w+If:e | S    | H:e 1 | Sh     | Cp  | Sp:w | Ch:se | Ch:sw | H:w | Dr:w | S    | Ob:w | Ob:u |
+    | Ob:d  | S    | Rp:e4 | H:s       | Ob:e | S     | Ds:u   | H:d | Ob:u | .     | Sp:w  | G   | Dr:u | S    | Ob:w | Ob:u |
+    | .     | Ob:u | G     | H:e       | H:e  | H:e   | Cr:u 2 | H:d | Ob:u | G     | Ob:u  | G   | Dr:u | S    | Ob:w | Ob:u |
+    | Pr:e  | Pr:e | Pr:e  | Pr:e      | Pr:e | Ob:e  | S      | H:d | Ob:e | S     | L     | G   | Dr:u | S    | Ob:w | Ob:u |
+    | G     | G    | G     | G         | G    | .     | .      | H:e | H:e  | H:e   | H:e   | H:e | Dr:u | Cm:e | S    | N    |
+    | .     | .    | .     | .         | .    | .     | .      | .   | .    | .     | .     | .   | S    | G    | N    | .    |
+    | .     | .    | .     | .         | .    | .     | .      | .   | .    | .     | .     | .   | .    | Ob:u | Sp:w | .    |
+    | .     | .    | .     | .         | .    | .     | .      | .   | .    | .     | .     | .   | Ob:d | .    | .    | .    |
 
 notes:
   1 = { inventory: ['', 'shulker_box', 'shulker_box', 'shulker_box', 'shulker_box'] } Four shulker boxes pre-filled so the comparator reaches SS 15 when the remaining slot fills

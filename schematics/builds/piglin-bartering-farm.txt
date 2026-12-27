@@ -1,0 +1,305 @@
+# Piglin bartering farm
+tier: build
+category: farms
+layout: 3d
+author: Wim
+tags: piglins, gold, nether, sorter, crafter, copper-golem, hopper-minecart
+
+description:
+  Trades gold with 18 piglins, and sorts what they give for it. Uses about 1,200 gold blocks an hour.
+
+legend:
+  S  = polished_andesite
+  G  = glass
+  R  = redstone_wire
+  Rp = repeater
+  Cm = comparator
+  Rt = redstone_torch
+  Ob = observer
+  Bu = waxed_oxidized_copper_bulb
+  N  = note_block
+  Lv = lever
+  H  = hopper
+  Ch = chest
+  Cc = waxed_copper_chest
+  Cr = crafter
+  Dr = dropper
+  Ds = dispenser
+  Sp = sticky_piston
+  Sl = slime_block
+  Hb = honey_block
+  O  = obsidian
+  Tw = tripwire
+  Ra = rail
+  Pr = powered_rail
+  Ca = white_carpet
+  Pp = crimson_pressure_plate
+  Dp = decorated_pot
+  Gs = grindstone
+  Sb = smooth_quartz_slab
+  So = soul_sand
+  Sf = soul_fire
+  Ps = powder_snow
+  F  = bamboo_fence
+  Sc = scaffolding
+  Td = bamboo_trapdoor
+  La = lava
+  W  = deepslate_tile_wall
+  Gp = glass_pane
+  If = item_frame
+  Pg = piglin
+  Cg = copper_golem
+
+# The piglins stand above the rails. The pressure plate below the ingots stops the crafters
+subcomponent "bartering":
+  slice "gold" { plane: zy }:
+    | Ch:ws | Ch:wn | .     |
+    | H:s   | Ch:ws | Ch:wn |
+    | Ch:ws | Ch:wn | H:n   |
+    | H:s   | Ch:ws | Ch:wn |
+    | Ch:ws | Ch:wn | H:n   |
+
+  slice "cell" { plane: zy }:
+    | . | G         | G      | .      | .      | .      | .      | .      | .    |
+    | . | G         | G      | .      | .      | .      | .      | .      | .    |
+    | . | G         | G      | .      | .      | .      | .      | .      | .    |
+    | . | G         | Cm:e   | .      | .      | Cm:e   | .      | .      | .    |
+    | . | G         | G      | .      | .      | G      | .      | .      | .    |
+    | . | Ra:se     | Pr:n*  | Pr:n*  | Pr:n*  | Pr:n*  | S      | .      | .    |
+    | . | G         | G      | G      | G      | G      | .      | .      | .    |
+
+    | G | Dp:e      | .      | Cr:n 4 | H:n    | .      | .      | .      | .    |
+    | G | Dp:e      | .      | Cr:n 4 | H:n    | .      | .      | .      | .    |
+    | G | Gs:w      | Pp     | Ob:u   | .      | R      | .      | .      | .    |
+    | G | .         | S      | Rt:s-  | R      | S      | .      | .      | .    |
+    | G | Ca+Pg:s 3 | G      | R      | S      | Rt:u-  | Sb     | .      | .    |
+    | . | Pr:e*     | S      | S      | Rp:s4  | Ds:w 5 | Ob:s   | Rp:s2  | S    |
+    | . | G         | Lv:d*  | .      | G      | Dr:u 6 | G      | G      | R    |
+
+    | . | G         | G      | .      | .      | .      | .      | .      | .    |
+    | . | G         | G      | .      | .      | .      | .      | .      | .    |
+    | . | G         | G      | .      | .      | Pr:n*  | .      | .      | .    |
+    | . | G         | .      | .      | Pr:s^* | G      | Pr:n^* | .      | F    |
+    | . | G         | .      | Pr:s^* | G      | Sf     | G      | Pr:s^* | S    |
+    | . | Ra:sw     | Pr:s^* | G      | .      | So     | .      | G      | Rt:s |
+    | . | G         | G      | .      | .      | H:w    | Ps     | G      | .    |
+
+  insert "cell"
+  insert "gold" { at: [1, 7, 3] }
+  insert "iron_trapdoor:w" { at: [1, 7, 1], repeat: { z: 2 } }
+
+# Pushes the items below the fire together, and launches them over the ice
+subcomponent "launcher":
+  slice "pistons" { plane: zy }:
+    | . | .    | .     | .     | R     |
+    | . | Sp:e | Rp:n4 | Rp:n4 | S     |
+    | . | .    | G     | G     | .     |
+
+    | . | O    | O     | .     | S     |
+    | O | Sl   | O     | O     | Rp:e4 |
+    | . | O    | .     | .     | G     |
+
+    | . | O    | .     | O     | .     |
+    | O | .    | .     | Hb    | Sp:n  |
+    | . | O    | O     | O     | .     |
+
+  insert "pistons"
+  insert "chest:e" { at: [3, 1, 3] }
+  insert "pale_oak_trapdoor:eu*" { at: [3, 2, 2], repeat: { y: 3 } }
+
+# The signal goes up through the scaffolding: it hangs from the side when the trapdoor below it opens
+subcomponent "switch":
+  slice "panel" { plane: xy }:
+    | .      | . | . | .    | Bu 1 |
+    | .      | . | . | .    | N 2  |
+    | .      | . | . | .    | .    |
+
+    | Sc     | . | . | .    | Ob:n |
+    | Td:nu* | . | . | .    | Ob:s |
+    | .      | . | . | .    | .    |
+
+    | Sc     | . | . | .    | Ob:u |
+    | S      | R | R | Cm:w | Bu:* |
+    | .      | G | G | G    | .    |
+
+  slice "memory" { plane: zy }:
+    | Bu:* | S | Ob:n | Bu:* |
+    | .    | . | .    | Ob:u |
+
+  insert "panel" { at: [0, 0, 2] }
+  insert "scaffolding" { at: [0, 3, 3], repeat: { y: 8 } }
+  insert "memory" { at: [0, 11, 0] }
+
+# A frame shows what each filter lets through, and another one what ends up in its chests
+subcomponent "filter" { overlap: replace, overlap-mode: non-air }:
+  params:
+    item = gravel
+
+  slice { plane: zy }:
+    | .           | .     | .     | If:u={item} | .    | . | .    | . |
+    | .           | .     | .     | H:n 9       | Cm:s | R | R    | . |
+    | .           | Ch:ws | Ch:wn | H:n         | S    | S | S    | R |
+    | .           | Ch:ws | Ch:wn | H:n         | Rt:n | S | Rp:n | S |
+    | .           | Ch:ws | Ch:wn | H:n         | .    | . | S    | . |
+    | .           | Ch:ws | Ch:wn | H:n         | .    | . | .    | . |
+    | .           | Ch:ws | Ch:wn | H:n         | .    | . | .    | . |
+    | If:u={item} | Ch:ws | Ch:wn | H:n         | .    | . | .    | . |
+
+subcomponent "far-filter" { overlap: replace, overlap-mode: non-air }:
+  params:
+    item = gravel
+
+  slice { plane: zy }:
+    | . | .    | . | .    | If:u={item} | .   | .   | .   | .     | .     | .           |
+    | . | R    | R | Cm:n | H:s 9       | .   | .   | .   | .     | .     | .           |
+    | R | S    | S | S    | H:s         | H:s | H:s | H:s | Ch:ws | Ch:wn | .           |
+    | S | Rp:s | S | Rt:s | .           | .   | .   | H:s | Ch:ws | Ch:wn | .           |
+    | . | S    | . | .    | .           | .   | .   | H:s | Ch:ws | Ch:wn | .           |
+    | . | .    | . | .    | .           | .   | .   | H:s | Ch:ws | Ch:wn | .           |
+    | . | .    | . | .    | .           | .   | .   | H:s | Ch:ws | Ch:wn | .           |
+    | . | .    | . | .    | .           | .   | .   | H:s | Ch:ws | Ch:wn | If:u={item} |
+
+# The same filter, with a crafter below it
+subcomponent "crafting-filter" { overlap: replace, overlap-mode: non-air }:
+  params:
+    item = "nether_brick"
+    recipe = ["nether_brick"]
+    result = nether_bricks
+
+  slice { plane: zy }:
+    | . | .    | .     | .    | If:u={item} | .    | .    | .   | .     | .     | .             |
+    | . | R    | R     | Cm:n | H:s 9       | .    | .    | .   | .     | .     | .             |
+    | R | S    | S     | S    | H:d         | .    | .    | .   | .     | .     | .             |
+    | S | Rp:s | S     | Rt:s | H:d         | Cm:n | H:s  | H:s | Ch:ws | Ch:wn | .             |
+    | . | S    | Cm:n- | S    | Cr:s 8      | Dr:s | Dr:u | H:s | Ch:ws | Ch:wn | .             |
+    | . | R    | G     | G    | G           | .    | .    | H:s | Ch:ws | Ch:wn | .             |
+    | . | S    | R     | Rp:s | S           | Ob:u | .    | H:s | Ch:ws | Ch:wn | .             |
+    | . | G    | G     | G    | N           | Sp:u | .    | H:s | Ch:ws | Ch:wn | If:u={result} |
+
+subcomponent "sorter" { overlap: replace, overlap-mode: non-air }:
+  derived:
+    first-items = ["gravel", "gravel", "gravel", "soul_sand", "soul_sand", "soul_sand", "quartz", "quartz", "quartz", "obsidian", "obsidian"]
+    side-items = ["fire_charge", "blackstone", "blackstone", "string", "string", "leather", "leather", "crying_obsidian", "crying_obsidian"]
+    far-items = ["dried_ghast", "iron_nugget", "nether_brick"]
+    brick = "nether_brick"
+
+  # The crafter gives a fixed signal, for the crafters beside it to compare with
+  slice "reference" { plane: zy }:
+    | Cm:s | . | .    | G      |
+    | .    | R | Cm:n | Cr:n 7 |
+    | .    | G | G    | G      |
+
+  # Tripwire notices the items, and a piston launches them around the corner. The slime blocks are not in the
+  # same place: the second one has to push the items against the hoppers of the filters that follow
+  slice "first-corner" { plane: xz }:
+    | .    | Ch:n | .    |
+    | .    | Tw   | Ob:e |
+    | Sl   | .    | Ob:s |
+    | Sp:n | Cm:w | Bu   |
+
+  slice "second-corner" { plane: xy }:
+    | Ch:s | .    | Sl   | Sp:w |
+    | .    | .    | .    | S    |
+    | .    | .    | .    | .    |
+    | .    | .    | .    | .    |
+
+    | .    | Tw   | .    | .    |
+    | .    | Ob:d | .    | R    |
+    | .    | Bu   | Cm:e | S    |
+    | .    | .    | S    | .    |
+
+  insert "ice" { at: [0, 6, 24], repeat: { x: 17 } }
+  insert "ice" { at: [16, 6, 5], repeat: { z: 19 } }
+  insert "ice" { at: [5, 6, 5], repeat: { x: 11 } }
+  insert "blue_ice" { at: [4, 6, 5] }
+  insert "first-corner" { at: [16, 7, 24] }
+  insert "polished_andesite" { at: [17, 6, 27] }
+  insert "second-corner" { at: [16, 4, 4] }
+  insert "filter" { at: [2, 0, 22], repeat: { x: 11 }, params: { item: first-items[repeat-index] } }
+  insert "filter" {
+    at: [14, 0, 12],
+    rotate: 90ccw,
+    repeat: { z: 9 },
+    params: { item: side-items[repeat-index] }
+  }
+  insert "far-filter" { at: [4, 0, 0], params: { item: "ender_pearl" } }
+  insert "far-filter" { at: [5, 0, 0], params: { item: "spectral_arrow" } }
+  insert "far-filter" {
+    at: [6, 0, 0],
+    repeat: { x: 3 },
+    repeat-gap: { x: 2 },
+    params: { item: far-items[repeat-index] }
+  }
+  insert "reference" { at: [6, 2, 1], repeat: { x: 3 }, repeat-gap: { x: 2 } }
+  insert "crafting-filter" {
+    at: [7, 0, 0],
+    repeat: { x: 2 },
+    params: { item: "iron_nugget", recipe: pad([], 9, "iron_nugget"), result: "iron_ingot" }
+  }
+  insert "crafting-filter" {
+    at: [10, 0, 0],
+    repeat: { x: 2 },
+    params: { item: brick, recipe: [brick, brick, null, brick, brick, null, null, null, null], result: nether_bricks }
+  }
+
+# The golems put potions and books in the chests that hold one, and the rest in the chest above the dropper
+subcomponent "golems" { overlap: replace, overlap-mode: non-air }:
+  slice "sorting" { plane: zy }:
+    | .  | .     | .     | .            | .       |
+    | .  | .     | .     | .            | .       |
+    | .  | Ob:w  | .     | R            | R       |
+    | .  | Sp:u  | .     | S            | S       |
+
+    | .  | .     | .     | .            | .       |
+    | .  | Ob:e  | .     | R            | R       |
+    | .  | Cm:w  | .     | S            | S       |
+    | .  | G     | .     | Rp:e         | Rp:e    |
+
+    | .  | .     | W     | W            | W       |
+    | Gp | La    | Ch:w  | Cm:w         | Cm:w    |
+    | .  | Dr:u  | H:n   | S            | S       |
+    | .  | .     | .     | S            | S       |
+
+    | .  | Gp    | W     | .            | W       |
+    | .  | Cc:ws | Cc:wn | Ch:w+Cg:e 10 | Ch:w 11 |
+    | .  | .     | .     | H:e          | H:e     |
+    | .  | .     | .     | Rt:e         | Rt:e    |
+
+    | Gp | La    | W     | W            | W       |
+    | .  | H:w   | H:w   | .            | .       |
+    | .  | .     | .     | H:e          | .       |
+    | .  | .     | .     | .            | .       |
+
+    | .  | Gp    | .     | .            | .       |
+    | .  | H:w   | H:w   | .            | .       |
+    | .  | .     | .     | H:s          | .       |
+    | .  | .     | .     | .            | .       |
+
+  slice "storage" { plane: zy }:
+    | H:s | Ch:ws | Ch:wn |
+
+  insert "sorting" { at: [0, 4, 0] }
+  insert "polished_andesite" { at: [1, 3, 3], repeat: { z: 2 } }
+  insert "storage" { at: [4, 0, 4], repeat: { x: 2, y: 6 } }
+  insert "item_frame:u=enchanted_book" { at: [4, 0, 7] }
+  insert "item_frame:u=splash_potion" { at: [5, 0, 7] }
+
+build { overlap: replace, overlap-mode: non-air }:
+  insert "bartering" { at: [1, 9, 19] }
+  insert "launcher" { at: [1, 6, 23] }
+  insert "switch" { at: [0, 0, 21] }
+  insert "sorter" { at: [4, 0, 0] }
+  insert "golems" { at: [2, 0, 3] }
+
+notes:
+  1 = On while the farm runs
+  2 = Click to start or stop
+  3 = 18 adult piglins
+  4 = { inventory: pad(["gold_block"], 9, null) } Only one slot is open
+  5 = { inventory: pad([], 6, "hopper_minecart") >> pad(9) }
+  6 = { inventory: pad([], 3, "hopper_minecart") >> pad(9) }
+  7 = { inventory: pad(["", ""], 9, null) } Stays empty
+  8 = { inventory: recipe }
+  9 = { inventory: pad([item + (item == "ender_pearl" ? ":10" : ":41")], 5, "stick") } Rename the sticks
+  10 = { inventory: pad(["splash_potion", ""], 27, "stick") } 8 copper golems stand on this chest
+  11 = { inventory: pad(["enchanted_book", ""], 27, "stick") }

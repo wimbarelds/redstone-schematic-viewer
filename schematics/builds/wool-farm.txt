@@ -1,0 +1,94 @@
+# 1-wide tileable wool farm
+tier: build
+category: farms
+layout: 3d
+author: Wim
+tags: wool, tileable
+
+params:
+  slices = 16 { min: 1, max: 16 }
+
+# A water source right next to the hopper only moves the wool if the water can flow on
+derived:
+  over-hopper = slices % 8 == 1 ? "water:1" : "oak_wall_sign:e"
+
+legend:
+  Ob = observer
+  Ds = dispenser
+  Dr = dropper
+  Cr = crafter
+  Cm = comparator
+  Pr = powered_rail
+  H  = hopper
+  Ch = chest
+  Gb = grass_block
+  To = torch
+  Wa = water
+  Ws = oak_wall_sign
+  S  = smooth_stone
+  G  = glass
+  Gp = glass_pane
+
+subcomponent "slice":
+  params:
+    index = 0
+
+  derived:
+    colors = ["lime", "yellow", "orange", "red", "black", "gray", "light_gray", "white", "pink", "magenta", "purple", "blue", "light_blue", "cyan", "green", "brown"]
+    color = colors[index]
+    from-back = slices - 1 - index
+    level = from-back % 8
+    channel-y = slices > 8 && from-back < 8 ? 1 : 0
+
+  legend:
+    Sh = color + "_sheep"
+    Sg = color + "_stained_glass"
+    C  = color + "_carpet"
+
+  slice { plane: xy }:
+    | . | C  | C     | C       | C      | C       | .  | .  | .  |
+    | G | Gp | Ws:e  | Wa:2    | Wa:1   | Wa      | Sg | .  | .  |
+    | G | .  | Cm:w* | Dr:e 1  | Ds:e 2 | G       | Sg | Sg | .  |
+    | G | .  | Ob:d  | Cr:ue 3 | Ob:u   | To+Sh:e | Sg | Sg | Sg |
+    | G | .  | S     | Ob:u    | Ob:w   | Gb      | Gb | Gb | Gb |
+    | G | .  | Pr:e  | Pr:e    | .      | .       | .  | .  | .  |
+    | S | .  | S     | S       | .      | .       | .  | .  | .  |
+    | S | .  | S     | .       | .      | .       | .  | .  | .  |
+    | . | .  | .     | .       | .      | .       | .  | .  | .  |
+
+  slice { plane: xy, at: [1, channel-y, 0], overlap-mode: non-air }:
+    | Wa:{level} |
+    | S          |
+
+slice "output" { plane: zy }:
+  | .       | .     | S   |
+  | .       | .     | S   |
+  | .       | .     | .   |
+
+  | .       | G     | .   |
+  | .       | G     | .   |
+  | Ch:es 4 | Ch:en | H:n |
+
+  | .       | .     | S   |
+  | .       | .     | S   |
+  | .       | .     | .   |
+
+slice "end" { plane: xy, interactive: false }:
+  | G | G | G | G | G | G | G |
+  | G | G | G | G | G | G | G |
+  | G | G | G | G | G | G | G |
+  | G | G | G | G | . | . | . |
+  | G | G | G | G | . | . | . |
+
+build:
+  insert "output"
+  insert over-hopper { at: [1, 1, 2], overlap-mode: non-air }
+  insert "slice" { at: [0, 0, 3], repeat: { z: slices }, params: { index: repeat-index } }
+  insert "end" { at: [0, 3, 2], repeat: { z: 2 }, repeat-gap: { z: slices } }
+  insert "smooth_stone" { at: [1, 1, slices + 3], repeat: { y: 2 } }
+
+notes:
+  1 = { inventory: ["shears", "", "", "", "", "", "", "", ""] }
+  2 = { inventory: ["shears", "", "", "", "", "", "", "", ""] }
+  3 = { inventory: [null, 'iron_ingot:64', null, 'iron_ingot:64', null, null, null, null, null] } Makes new shears
+  4 = Wool output

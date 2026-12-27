@@ -1,0 +1,23 @@
+/* Everything that opens on top of the page. */
+dialog,
+[popover] {
+  padding: 16px 20px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popup);
+
+  h2 {
+    margin: 0 0 6px;
+    font-size: 16px;
+  }
+}
+dialog::backdrop {
+  background: var(--shade);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

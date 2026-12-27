@@ -2,7 +2,7 @@
 tier: component
 category: storage
 layout: vertical
-tags: shulker box, unloader, tileable
+tags: shulker-box, unloader, tileable
 
 legend:
   H  = hopper
@@ -17,11 +17,12 @@ legend:
   S  = smooth_stone
   G  = glass
 
-slice { plane: xy }:
-  | . | R    | Rp:e4 | S 4  | Rp:e1 | S     | Rp:e4  | S |
-  | . | S    | G     | Sp:u | G     | P:d 2 | H:d 1  | R |
-  | . | Rt:w | S     | R    | Cm:w  | Sh    | Ds:w 3 | S |
-  | . | .    | .     | S    | S     | H:d 5 | .      | . |
+build:
+  slice { plane: xy }:
+    | . | R    | Rp:e4 | S 4  | Rp:e1 | S     | Rp:e4  | S |
+    | . | S    | G     | Sp:u | G     | P:d 2 | H:d 1  | R |
+    | . | Rt:w | S     | R    | Cm:w  | Sh    | Ds:w 3 | S |
+    | . | .    | .     | S    | S     | H:d 5 | .      | . |
 
 notes:
   1 = { inventory: ['shulker_box', 'shulker_box', 'shulker_box', 'shulker_box', 'shulker_box'] } Full shulker boxes in

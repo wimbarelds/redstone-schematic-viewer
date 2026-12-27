@@ -2,7 +2,7 @@
 tier: component
 category: transport
 layout: 3d
-tags: block transport, tileable
+tags: block-transport, tileable
 
 params:
   slices = 5 { min: 1, max: 32 }

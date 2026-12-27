@@ -11,9 +11,10 @@ legend:
   Ob = observer
   S  = smooth_stone
 
-slice { plane: xy }:
-  | R 1 | SP:e | Lg 2 | . | Lv 3 | Lv | Lv | Lv | Ob:e | R 4 |
-  | S   | .    | .    | . | .    | .  | .  | .  | .    | S   |
+build:
+  slice { plane: xy }:
+    | R 1 | SP:e | Lg 2 | . | Lv 3 | Lv | Lv | Lv | Ob:e | R 4 |
+    | S   | .    | .    | . | .    | .  | .  | .  | .    | S   |
 
 notes:
   1 = Input

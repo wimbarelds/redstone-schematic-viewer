@@ -7,7 +7,9 @@ import {
   PALETTE,
   TOKEN_CLASSES,
   type HighlightTokens,
-} from "../v2/highlight";
+} from "../language/highlight";
+import type { Box } from "../ui/tooltip";
+import { applyChanges, merge, type Edit, type Selection } from "./edits";
 
 export interface EditorDiagnostic {
   start: number;
@@ -44,14 +46,29 @@ export interface CanvasEditor {
   getCaretCoords(offset?: number): CaretCoords;
   /** Scrolls the editor so `offset` is visible vertically and horizontally. */
   scrollToOffset(offset: number): void;
+  /** Everything that is selected. The last one is the selection of the text area itself. */
+  selections(): Selection[];
+  select(selections: Selection[]): void;
+  /** Changes the text in one step, for undo too. */
+  edit(edit: Edit): void;
+  /** Is the text changed by a command, or in several places? Then it is no time for suggestions. */
+  isQuiet(): boolean;
+  /** The character at a place in the window, if there is one. */
+  offsetAt(x: number, y: number): number | undefined;
+  /** Where a part of a line is in the window. */
+  boxOf(span: EditorSpan): Box;
+  /** Underlines what a click would follow. */
+  setLink(span: EditorSpan | null): void;
 }
 
-// Must match `.code-editor textarea` CSS in src/style.css.
+// Must match `.code-textarea` in canvas-editor.css.
 const FONT = "13px Consolas, 'Cascadia Mono', 'Courier New', monospace";
 const LINE_HEIGHT = 19;
 const PADDING = 8;
 const TAB_SIZE = 2;
 const MAX_LAYOUT_LINE = 5000;
+const SELECTED = "rgb(64 196 255 / 28%)";
+const LINK = "#40c4ff";
 
 const plainAscii = /^[\x20-\x7e]*$/;
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -126,6 +143,11 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
   let tokens: HighlightTokens | null = null;
   let diagnostics: EditorDiagnostic[] = [];
   let activeSpan: EditorSpan | null = null;
+  let link: EditorSpan | null = null;
+  /** The selections besides that of the text area, which can only have one. */
+  let others: Selection[] = [];
+  /** Set while a command changes the text. */
+  let editing = false;
 
   let charWidth = 7.15;
   let ascent = 10;
@@ -220,6 +242,60 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
     return layout.xs[clamped] ?? clamped * charWidth;
   }
 
+  /** The column at `x`, or undefined past the end of the line. */
+  function colForX(lineText: string, x: number): number | undefined {
+    if (x < 0 || x >= xForCol(lineText, lineText.length)) return undefined;
+    let col = Math.min(Math.floor(x / charWidth), lineText.length - 1);
+    while (col > 0 && xForCol(lineText, col) > x) col--;
+    while (xForCol(lineText, col + 1) <= x) col++;
+    return col;
+  }
+
+  function boxOf({ start, end }: EditorSpan): Box {
+    const line = lineIndexForOffset(lineStarts, start);
+    const lineText = text.slice(lineStarts[line], lineEnd(line));
+    const rect = textarea.getBoundingClientRect();
+    const x = rect.left + PADDING - textarea.scrollLeft;
+    const top = rect.top + PADDING + line * LINE_HEIGHT - textarea.scrollTop;
+    return {
+      left: x + xForCol(lineText, start - lineStarts[line]!),
+      right: x + xForCol(lineText, end - lineStarts[line]!),
+      top,
+      bottom: top + LINE_HEIGHT,
+    };
+  }
+
+  /** The selection of the text area. */
+  function own(): Selection {
+    const { selectionStart, selectionEnd, selectionDirection } = textarea;
+    return selectionDirection === "backward"
+      ? { anchor: selectionEnd, head: selectionStart }
+      : { anchor: selectionStart, head: selectionEnd };
+  }
+
+  function setOthers(next: Selection[]) {
+    if (!others.length && !next.length) return;
+    others = next;
+    textarea.classList.toggle("several", others.length > 0);
+    scheduleDraw();
+  }
+
+  function select(selections: Selection[]) {
+    const all = merge(selections);
+    const { anchor, head } = all.pop()!;
+    // First, as they go when the selection of the text area changes by itself.
+    expected = { anchor, head };
+    setOthers(all);
+    textarea.setSelectionRange(
+      Math.min(anchor, head),
+      Math.max(anchor, head),
+      head < anchor ? "backward" : "forward",
+    );
+    scrollToOffset(head);
+  }
+  /** What the text area should have selected, for the other selections to stay. */
+  let expected: Selection | undefined;
+
   let drawQueued = false;
   function scheduleDraw() {
     if (drawQueued) return;
@@ -294,6 +370,27 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
         const x1 = PADDING + xForCol(lineText, b) - scrollLeft;
         ctx.fillStyle = "rgba(255, 193, 7, 0.14)";
         ctx.fillRect(x0 - 1, lineTop + 1, Math.max(x1 - x0 + 2, charWidth), LINE_HEIGHT - 2);
+      }
+
+      // Several selections, of which the browser would only draw one
+      for (const [i, { anchor, head }] of (others.length ? [...others, own()] : []).entries()) {
+        const [start, stop] = anchor < head ? [anchor, head] : [head, anchor];
+        const x = (offset: number) => PADDING + xForCol(lineText, offset - lineStart) - scrollLeft;
+        if (i < others.length && start < stop && start <= end && stop > lineStart) {
+          ctx.fillStyle = SELECTED;
+          const left = x(Math.max(start, lineStart));
+          const right = stop > end ? x(end) + charWidth / 2 : x(stop);
+          ctx.fillRect(left, lineTop, right - left, LINE_HEIGHT);
+        }
+        if (head < lineStart || head > end) continue;
+        ctx.fillStyle = DEFAULT_TEXT_COLOR;
+        ctx.fillRect(Math.round(x(head)), lineTop + 2, 1, LINE_HEIGHT - 4);
+      }
+
+      if (link && link.start >= lineStart && link.end <= end) {
+        const [x0, x1] = [link.start, link.end].map((at) => xForCol(lineText, at - lineStart));
+        ctx.fillStyle = LINK;
+        ctx.fillRect(PADDING + x0! - scrollLeft, lineTop + LINE_HEIGHT - 3, x1! - x0!, 1);
       }
 
       // 2. Diagnostic squiggles
@@ -385,23 +482,31 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
     if (textarea.value !== text) {
       text = textarea.value;
       lineStarts = computeLineStarts(text);
+      link = null;
+      if (!editing) setOthers([]);
+    }
+  }
+
+  /** Replaces a part of the text in the way of the browser, which keeps it possible to undo. */
+  function write(start: number, end: number, replacement: string) {
+    textarea.focus({ preventScroll: true });
+    textarea.setSelectionRange(start, end);
+    let done = false;
+    try {
+      done = replacement
+        ? document.execCommand("insertText", false, replacement)
+        : start === end || document.execCommand("delete");
+    } catch {
+      // Then without undo.
+    }
+    if (!done) {
+      textarea.setRangeText(replacement, start, end, "end");
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
     }
   }
 
   function replaceRange(start: number, end: number, replacement: string, selectEnd?: number) {
-    textarea.focus({ preventScroll: true });
-    textarea.setSelectionRange(start, end);
-    // execCommand('insertText') keeps the browser's native Ctrl+Z undo stack intact.
-    let inserted = false;
-    try {
-      inserted = document.execCommand("insertText", false, replacement);
-    } catch {
-      inserted = false;
-    }
-    if (!inserted) {
-      textarea.setRangeText(replacement, start, end, "end");
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    }
+    write(start, end, replacement);
     if (selectEnd !== undefined) {
       textarea.setSelectionRange(selectEnd, selectEnd);
     }
@@ -409,47 +514,86 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
     scheduleDraw();
   }
 
-  // Tab indentation (2 spaces) & Shift+Tab outdent & Enter auto-indent
-  textarea.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented) return;
-    if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd;
-      if (event.shiftKey) {
-        const line = lineIndexForOffset(lineStarts, start);
-        const ls = lineStarts[line]!;
-        const leading = textarea.value.slice(ls, ls + 2);
-        const remove = leading === "  " ? 2 : leading.startsWith(" ") ? 1 : 0;
-        if (remove > 0) {
-          replaceRange(ls, ls + remove, "", Math.max(ls, start - remove));
-        }
-      } else {
-        replaceRange(start, end, "  ");
+  /** What was selected before and after each command, as undo and redo only know the part that changed. */
+  const steps: Array<Record<"before" | "after", { text: string; selections: Selection[] }>> = [];
+
+  function restoreSelections(inputType: string) {
+    const side = { historyUndo: "before", historyRedo: "after" }[inputType] as
+      | "before"
+      | "after"
+      | undefined;
+    const step = side && steps.findLast((each) => each[side].text === text);
+    if (step) select(step[side].selections);
+  }
+
+  function edit({ changes, selections }: Edit) {
+    syncText();
+    if (changes.length) {
+      const before = { text, selections: [...others, own()] };
+      const { scrollLeft, scrollTop } = textarea;
+      const { start } = changes[0]!;
+      const { end } = changes.at(-1)!;
+      const moved = changes.map((c) => ({ ...c, start: c.start - start, end: c.end - start }));
+      editing = true;
+      try {
+        write(start, end, applyChanges(text.slice(start, end), moved));
+      } finally {
+        editing = false;
       }
-    } else if (event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd;
-      if (start !== end) return;
-      const line = lineIndexForOffset(lineStarts, start);
-      const ls = lineStarts[line]!;
-      const before = textarea.value.slice(ls, start);
-      const indentMatch = before.match(/^ +/);
-      const baseIndent = indentMatch ? indentMatch[0] : "";
-      const trimmed = before.trimEnd();
-      const extra = trimmed.endsWith(":") ? "  " : "";
-      if (baseIndent || extra) {
-        event.preventDefault();
-        replaceRange(start, end, "\n" + baseIndent + extra);
+      syncText();
+      steps.push({ before, after: { text, selections } });
+      if (steps.length > 200) steps.shift();
+      textarea.scrollTo(scrollLeft, scrollTop);
+    }
+    select(selections);
+  }
+
+  function scrollToOffset(offset: number) {
+    syncText();
+    const clamped = Math.max(0, Math.min(offset, text.length));
+    const line = lineIndexForOffset(lineStarts, clamped);
+    const ls = lineStarts[line]!;
+    const le = lineEnd(line);
+    const lineText = text.slice(ls, le);
+    const targetX = PADDING + xForCol(lineText, clamped - ls);
+    const targetY = PADDING + line * LINE_HEIGHT;
+
+    const viewH = textarea.clientHeight;
+    const viewW = textarea.clientWidth;
+    if (viewH > 0) {
+      if (
+        targetY < textarea.scrollTop + LINE_HEIGHT ||
+        targetY + LINE_HEIGHT > textarea.scrollTop + viewH - LINE_HEIGHT
+      ) {
+        textarea.scrollTop = Math.max(0, targetY - viewH / 2 + LINE_HEIGHT / 2);
       }
     }
-  });
+    if (viewW > 0) {
+      if (targetX < textarea.scrollLeft + 24 || targetX > textarea.scrollLeft + viewW - 24) {
+        textarea.scrollLeft = Math.max(0, targetX - viewW / 2);
+      }
+    }
+    scheduleDraw();
+  }
 
-  textarea.addEventListener("input", () => {
+  textarea.addEventListener("input", (event) => {
     syncText();
+    restoreSelections((event as InputEvent).inputType);
     scheduleDraw();
   });
   textarea.addEventListener("scroll", () => scheduleDraw());
+  // Clicking, or a key that is not for several selections, goes on with that of the text area.
+  document.addEventListener("selectionchange", () => {
+    if (!others.length || editing) return;
+    const { anchor, head } = own();
+    if (anchor !== expected?.anchor || head !== expected.head) setOthers([]);
+    // Another window can have the focus for a while.
+    else if (document.activeElement !== textarea) setOthers([]);
+  });
+  textarea.addEventListener("mousedown", () => setOthers([]));
+  textarea.addEventListener("blur", () => {
+    if (document.activeElement !== textarea) setOthers([]);
+  });
 
   new ResizeObserver(() => {
     measure();
@@ -496,31 +640,27 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
         localY,
       };
     },
-    scrollToOffset(offset: number) {
-      syncText();
-      const clamped = Math.max(0, Math.min(offset, text.length));
-      const line = lineIndexForOffset(lineStarts, clamped);
-      const ls = lineStarts[line]!;
-      const le = lineEnd(line);
-      const lineText = text.slice(ls, le);
-      const targetX = PADDING + xForCol(lineText, clamped - ls);
-      const targetY = PADDING + line * LINE_HEIGHT;
-
-      const viewH = textarea.clientHeight;
-      const viewW = textarea.clientWidth;
-      if (viewH > 0) {
-        if (
-          targetY < textarea.scrollTop + LINE_HEIGHT ||
-          targetY + LINE_HEIGHT > textarea.scrollTop + viewH - LINE_HEIGHT
-        ) {
-          textarea.scrollTop = Math.max(0, targetY - viewH / 2 + LINE_HEIGHT / 2);
-        }
-      }
-      if (viewW > 0) {
-        if (targetX < textarea.scrollLeft + 24 || targetX > textarea.scrollLeft + viewW - 24) {
-          textarea.scrollLeft = Math.max(0, targetX - viewW / 2);
-        }
-      }
+    scrollToOffset,
+    selections: () => [...others, own()],
+    select,
+    edit,
+    isQuiet: () => editing || others.length > 0,
+    offsetAt(x: number, y: number) {
+      const { left, top } = textarea.getBoundingClientRect();
+      const [inX, inY] = [x - left, y - top];
+      // Not on the scroll bars.
+      if (inX < 0 || inY < 0 || inX >= textarea.clientWidth || inY >= textarea.clientHeight)
+        return undefined;
+      const line = Math.floor((inY + textarea.scrollTop - PADDING) / LINE_HEIGHT);
+      if (line < 0 || line >= lineStarts.length) return undefined;
+      const start = lineStarts[line]!;
+      const col = colForX(text.slice(start, lineEnd(line)), inX + textarea.scrollLeft - PADDING);
+      return col === undefined ? undefined : start + col;
+    },
+    boxOf,
+    setLink(span: EditorSpan | null) {
+      if (link?.start === span?.start && link?.end === span?.end) return;
+      link = span;
       scheduleDraw();
     },
   };

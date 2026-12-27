@@ -1,11 +1,11 @@
-import "./style.css";
-import { RAILS } from "./carts";
-import { createBrowser } from "./browser";
+import { RAILS } from "./minecraft/models/carts";
+import { createBrowser } from "./browse/browser";
 import {
   addCommunity,
   addToLocalLibrary,
   entries,
   findEntry,
+  findImported,
   inLibrary,
   isShipped,
   labelsInUse,
@@ -14,26 +14,34 @@ import {
   removeFromLocalLibrary,
   resolveLibraryDocument,
   savedTexts,
+  saveToFile,
   saveToLocalLibrary,
   type Entry,
-} from "./catalog";
-import { createComposer } from "./composer";
+} from "./library/catalog";
+import { createComposer } from "./composer/composer";
 import { attachAutocomplete } from "./editor/autocomplete";
 import { createCanvasEditor, type EditorDiagnostic } from "./editor/canvas-editor";
-import { FRAMES, frameOf } from "./frames";
-import { enableCopy } from "./help";
-import { allItemIds, inventoryHtml, isItem, itemIcons } from "./items";
-import { describeBlock, showHud } from "./block-hud";
-import { createFlight } from "./flight";
-import { createLayout } from "./layout";
-import { confirmButton, element, escape } from "./elements";
-import { exportZip, inferSavePath, normalizeLibPath } from "./local-library";
+import { applyChanges, caret, replaceText, type Change } from "./editor/edits";
+import { attachKeys } from "./editor/keys";
+import { attachLinks, describeDefinition, describeMention, type Hint } from "./editor/links";
+import { createNavigation } from "./editor/navigation";
+import { createRename } from "./editor/rename";
+import { FRAMES, frameOf } from "./minecraft/models/frames";
+import { setUpHelp } from "./panels/help";
+import { allItemIds, isItem, itemIcons } from "./minecraft/items";
+import { inventoryHtml } from "./panels/inventory";
+import { describeBlock, showHud } from "./panels/block-hud";
+import { createFlight } from "./scene/flight";
+import { createLayout } from "./ui/layout";
+import { confirmButton, element, escape } from "./ui/elements";
+import { exportZip, inferSavePath, normalizeLibPath } from "./library/local-library";
 import {
   account,
   addOnline,
   finishSignIn,
   getShared,
   isOnline,
+  isSigningIn,
   refreshLibrary,
   removeAdded,
   removeOnline,
@@ -41,14 +49,26 @@ import {
 } from "./online/account";
 import { createAccountDialog } from "./online/dialog";
 import { isPath } from "./online/shared";
-import { holds, listMaterials } from "./materials";
-import { resolveBlocks, type PlacedBlock, type Vec } from "./blocks";
-import { kindOf, type View } from "./parser";
-import { noteColour } from "./note-marks";
-import { createPicker, describeDocument, findPath } from "./picker";
-import { createPreviews } from "./previews";
-import { parseRoute, schematicHash, type Page } from "./route";
+import { holds, listMaterials } from "./minecraft/materials";
+import { resolveBlocks, type PlacedBlock, type Vec } from "./minecraft/blocks";
+import { kindOf, type View } from "./language/cell";
+import { noteColour } from "./scene/note-marks";
+import { createParts, isWithin } from "./panels/parts";
+import { createPicker, describeDocument, findPath } from "./panels/picker";
+import { createStatus } from "./panels/status";
+import { createPreviews } from "./scene/previews";
 import {
+  addressOf,
+  currentAddress,
+  goTo,
+  onNavigate,
+  parseRoute,
+  schematicAddress,
+  setUpRoutes,
+  type Page,
+} from "./ui/route";
+import {
+  canWaterlog,
   allBlockIds,
   blockstateProperties,
   blockstateSchema,
@@ -56,24 +76,39 @@ import {
   loadResources,
   loadVanillaTweaksResources,
   type ResourcePack,
-} from "./resources";
-import { setUpSettings } from "./settings";
-import { createTooltip } from "./tooltip";
-import type { Diagnostic, DocumentNode, InsertNode } from "./v2/ast";
-import { deleteBuildItems, nudgeInserts } from "./v2/ast-edit";
-import { findCaretTarget, findSpanForBlock } from "./v2/caret-target";
-import { composeDocument, type ComposedScene, type ResolvedParam } from "./v2/compose";
-import type { Value } from "./v2/expr";
-import { formatDocument, reorderDocumentSections } from "./v2/format";
-import { tokenizeSchematic } from "./v2/highlight";
-import { parseDocument } from "./v2/parser";
-import { Viewer } from "./viewer";
+} from "./minecraft/resources";
+import { setUpSettings } from "./panels/settings";
+import { createTabs } from "./ui/tabs";
+import { createTooltip } from "./ui/tooltip";
+import { partsOf, type Diagnostic, type DocumentNode, type InsertNode } from "./language/ast";
+import { deleteBuildItems, nudgeInserts } from "./language/ast-edit";
+import { findCaretTarget, findSpanForBlock } from "./language/caret-target";
+import { composeDocument, type ComposedScene, type ResolvedParam } from "./language/compose";
+import { describeValue, type Value } from "./language/expr";
+import { formatDocument, reorderDocumentSections } from "./language/format";
+import { tokenizeSchematic } from "./language/highlight";
+import { parseDocument } from "./language/parser";
+import {
+  findReferences,
+  readNames,
+  referenceAt,
+  renameDefinition,
+  sameDefinition,
+  type Definition,
+  type Mention,
+  type Reference,
+} from "./language/references";
+import { Viewer } from "./scene/viewer";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const source = $<HTMLTextAreaElement>("source");
 
 const scalarText = (v: Value): string =>
   typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "";
+
+/** A value as it is written in a schematic, but for the quotes. */
+const writtenValue = (v: Value): string =>
+  Array.isArray(v) ? `[${v.map(writtenValue).join(", ")}]` : scalarText(v) || describeValue(v);
 
 const NEW_BUILD_TEMPLATE = `# New build
 tier: build
@@ -96,17 +131,32 @@ function inferView(doc: DocumentNode, size: Vec): View {
       planes.push(entry.value.value.toLowerCase());
     }
   };
-  for (const s of doc.slices) collectPlane(s.options);
+  for (const s of [...doc.slices, ...doc.shapes]) collectPlane(s.options);
   if (doc.build) {
     for (const item of doc.build.items) {
-      if (item.kind === "slice") collectPlane(item.options);
+      if (item.kind !== "insert") collectPlane(item.options);
     }
   }
   if (planes.length > 0 && planes.every((p) => p === "xz") && size[1] <= 3) return "top";
   return "side";
 }
 
+/** A schematic that takes longer than this to compose and show, in ms, follows the text after a pause in the typing. */
+const SLOW = 30;
+/** How long that pause is, in ms. */
+const PAUSE = 250;
+/** How long drawing icons may keep the page waiting at a time, in ms. */
+const DRAW_TIME = 8;
+
 type LayerMode = "all" | "single" | "above" | "below";
+
+/** What was open in this tab, as the address cannot always tell. */
+const OPEN_KEY = "open-schematic";
+const recallOpen = () => sessionStorage.getItem(OPEN_KEY) ?? undefined;
+function rememberOpen(entry?: Entry) {
+  if (entry) sessionStorage.setItem(OPEN_KEY, entry.path);
+  else sessionStorage.removeItem(OPEN_KEY);
+}
 
 async function start() {
   const vtToggle = $<HTMLInputElement>("vt");
@@ -127,16 +177,18 @@ async function start() {
     resources = vanillaResources = await loadResources();
   }
   let itemIcon = itemIcons(resources);
-  let route: Page = parseRoute(window.location.hash).view;
+  let route: Page = parseRoute().view;
   let doc: DocumentNode;
   let scene: ComposedScene;
   let currentView: View = "side";
+  /** The page that the scene was last put on show for. The Composer shows more of it than the Viewer. */
+  let shownFor: Page | undefined;
   let allBlocks: PlacedBlock[] = [];
-  /** The blocks on show: all of them, or those of the chosen layers. */
+  /** The blocks on show: all of them, or those of the chosen layers and parts. */
   let blocks: PlacedBlock[] = [];
   let layerMode: LayerMode = "all";
-  /** The layer that was chosen, counted from 1. The modes that show several include it. */
-  let layer = 1;
+  /** The layer that was chosen, which is its height. The modes that show several include it. */
+  let layer = 0;
   const layerSelect = $<HTMLSelectElement>("layer-mode");
   const layerInput = $<HTMLInputElement>("layer");
   let selectedMaterial: string | undefined;
@@ -144,6 +196,7 @@ async function start() {
   let selectedInstanceIds = new Set<string>();
   let paramOverrides: Record<string, Value> = {};
   const paramsBar = $("params-bar");
+  const status = createStatus($("info"));
 
   const layout = createLayout(
     () => {
@@ -164,7 +217,12 @@ async function start() {
     libraryLabels: labelsInUse,
     resolveLibraryParams: (path) =>
       resolveLibraryDocument(path, isBlock)?.params.map((p) => p.name) ?? [],
+    resolveLibraryParts: (path) => {
+      const part = resolveLibraryDocument(path, isBlock);
+      return part ? partsOf(part) : [];
+    },
   }));
+  attachKeys(editor);
   const previewViewer = new Viewer($<HTMLCanvasElement>("add-preview-canvas"), resources);
   previewViewer.enableControls();
   const icons = document.createElement("canvas");
@@ -219,21 +277,28 @@ async function start() {
 
   /** The blocks whose notes are on show. */
   let marked: PlacedBlock[] = [];
-  /** The note that the pointer is on in the list. */
-  let pointedNote: number | undefined;
+  /** The notes that the pointer is on in the list: several, if they share a number. */
+  let pointedNotes: number[] = [];
+
+  /** Notes that are the same but for the inventory share the number of the first. */
+  function shownNumber(number: number) {
+    const first = scene.notes.get(number)?.first;
+    if (first) for (const [n, note] of scene.notes) if (note === first) return n;
+    return number;
+  }
 
   /** Frames the blocks with notes, each in the colour of its note. */
   function showMarks() {
     const show = $<HTMLInputElement>("badges").checked;
-    const isPointed = (b: PlacedBlock) =>
-      pointedNote !== undefined && b.cell.notes.includes(pointedNote);
+    const pointedOf = (b: PlacedBlock) => b.cell.notes.find((n) => pointedNotes.includes(n));
     marked = blocks.filter(
-      (b) => (show && b.cell.notes.length > 0 && b.primarySlice) || isPointed(b),
+      (b) => (show && b.cell.notes.length > 0 && b.primarySlice) || pointedOf(b),
     );
     viewer.setMarks(
       marked.map((block) => {
-        const strong = isPointed(block);
-        return { block, strong, colour: noteColour(strong ? pointedNote! : block.cell.notes[0]) };
+        const pointed = pointedOf(block);
+        const colour = noteColour(shownNumber(pointed ?? block.cell.notes[0]));
+        return { block, strong: pointed !== undefined, colour };
       }),
       blocks,
     );
@@ -244,7 +309,7 @@ async function start() {
       const spot = viewer.labelSpot(block);
       if (!spot) return "";
       const { x, y, scale, hidden } = spot;
-      const { notes } = block.cell;
+      const notes = block.cell.notes.map(shownNumber);
       return `<span class="badge${hidden ? " hidden" : ""}" style="left:${x}px;top:${y}px;scale:${scale.toFixed(2)};background:${noteColour(notes[0])}">${notes.join(",")}</span>`;
     });
     $("overlay").innerHTML = thinLines() + badges.join("");
@@ -252,20 +317,26 @@ async function start() {
 
   function highlightNotes(numbers: number[]) {
     for (const node of $("notes").querySelectorAll<HTMLElement>("[data-note]"))
-      node.classList.toggle("active", numbers.includes(Number(node.dataset.note)));
+      node.classList.toggle(
+        "active",
+        node.dataset.note!.split(" ").some((n) => numbers.includes(Number(n))),
+      );
   }
 
   function icon(id: string) {
     let url = iconCache.get(id);
     if (!url) {
       if (FRAMES.has(id)) resources.addFrame(id, "");
-      const dirs = kindOf(id)?.dirs ?? "";
+      // Anything else that can turn, such as a head, is seen from the front when it faces south.
+      const dirs = kindOf(id)?.dirs ?? "s";
       const dir =
         id === "redstone_torch" || id === "lever" || id.endsWith("_button")
           ? "u"
           : dirs.includes("e")
             ? "e"
-            : "";
+            : dirs === "s"
+              ? "s"
+              : "";
       const dust = id === "redstone_wire";
       const sample = resolveBlocks(
         [
@@ -287,15 +358,159 @@ async function start() {
   }
 
   const tooltip = createTooltip();
+  const resolveSchematic = (path: string) => resolveLibraryDocument(path, isBlock);
+
+  let names: { of?: DocumentNode; references: Reference[]; mentions: Mention[] } = {
+    references: [],
+    mentions: [],
+  };
+  /** The name at an offset of the text, if it is one with a definition. */
+  function nameAt(offset: number) {
+    if (!doc) return undefined;
+    if (names.of !== doc) names = { of: doc, ...readNames(doc, resolveSchematic) };
+    return referenceAt(names.references, offset);
+  }
+
+  /** What there is to say about the text at an offset. */
+  function hintAt(offset: number): Hint | undefined {
+    const at = nameAt(offset);
+    if (at) {
+      const { start, end, definition, declares } = at;
+      const uses = declares
+        ? names.references.filter((ref) => sameDefinition(ref.definition, definition)).length - 1
+        : undefined;
+      const home = definition.path === undefined ? doc : resolveSchematic(definition.path);
+      const options = { doc: home, isBlock };
+      const html = describeDefinition(definition, options, valueNow(definition), uses);
+      return { start, end, html, opens: declares ? undefined : definition };
+    }
+    const mention = referenceAt(names.mentions, offset);
+    const html = mention && describeMention(mention, { isBlock, isItem, icon, itemIcon });
+    return html ? { start: mention.start, end: mention.end, html } : undefined;
+  }
+
+  /** The value of a param or derived value of the document itself, with what the controls set it to. */
+  function valueNow({ kind, name, path, within }: Definition): string | undefined {
+    if (path || within || !scene) return undefined;
+    const value =
+      kind === "param"
+        ? scene.params.find((p) => p.name === name)?.value
+        : kind === "derived"
+          ? scene.derived[name]
+          : undefined;
+    return value === undefined ? undefined : writtenValue(value);
+  }
+
+  const rename = createRename(editor);
+  source.addEventListener("keydown", (event) => {
+    if (event.key !== "F2" || event.defaultPrevented) return;
+    event.preventDefault();
+    const at = nameAt(source.selectionStart);
+    if (!at) return status.fail("There is no name here that can be renamed.");
+    const { definition } = at;
+    const { name, path } = definition;
+    rename({
+      at,
+      name,
+      refused: path && `"${name}" is from ${path}, so it can only be renamed there.`,
+      apply(next, isTrial) {
+        const result = renameDefinition(doc, definition, next, isBlock, resolveSchematic);
+        if ("problem" in result) return result.problem;
+        if (!isTrial) applyRename(at, result.changes);
+        return undefined;
+      },
+    });
+  });
+
+  function applyRename(at: Reference, changes: Change[]) {
+    const text = source.value;
+    const renamed = applyChanges(text, changes);
+    // Slices that were lined up stay that way with a longer or shorter symbol.
+    const next = formatDocument(text) === text ? formatDocument(renamed) : renamed;
+    // The same names are there, in the same order.
+    const nth = names.references.indexOf(at);
+    const start = findReferences(parseDocument(next, { isBlock }), resolveSchematic)[nth].start;
+    editor.edit({ changes: replaceText(text, next, []).changes, selections: [caret(start)] });
+  }
+
+  /** What is in the editor when nothing was changed yet. */
+  let savedText = "";
+  /** How often something else was opened in the editor. */
+  let timesOpened = 0;
+  const saveButton = $<HTMLButtonElement>("save-local");
+  const hasChanges = () => source.value !== savedText;
+  /** Puts a dot on the button to save while there are changes. */
+  function showChanges() {
+    saveButton.classList.toggle("changed", hasChanges());
+    saveButton.title = hasChanges() ? "There are changes to save (Ctrl+S)" : "Ctrl+S";
+  }
+  // Signing in leaves the page too, and brings back the text.
+  window.addEventListener("beforeunload", (event) => {
+    if (hasChanges() && !isSigningIn()) event.preventDefault();
+  });
+  const unsavedDialog = $<HTMLDialogElement>("unsaved-dialog");
+  /** Asks whether the text may go, if it has changes that are not saved. */
+  function mayReplace(): Promise<boolean> {
+    if (!hasChanges()) return Promise.resolve(true);
+    if (unsavedDialog.open) return Promise.resolve(false);
+    $("unsaved-text").textContent =
+      `Opening another schematic replaces "${doc.title || "Untitled"}", with what you changed in it.`;
+    unsavedDialog.returnValue = "";
+    unsavedDialog.showModal();
+    return new Promise((resolve) => {
+      unsavedDialog.addEventListener(
+        "close",
+        () => resolve(unsavedDialog.returnValue === "discard"),
+        { once: true },
+      );
+    });
+  }
+
+  const navigation = createNavigation<Entry>(
+    () => ({
+      entry: picker.shown(),
+      start: source.selectionStart,
+      end: source.selectionEnd,
+    }),
+    async ({ entry, start, end }) => {
+      if (entry && entry.key !== picker.shown()?.key) {
+        if (!(await mayReplace())) return false;
+        picker.show(findEntry(entry.path) ?? entry);
+      }
+      if (route === "viewer") layout.showSource();
+      source.focus({ preventScroll: true });
+      editor.select([{ anchor: start, head: end }]);
+      syncCaretHighlight();
+      return true;
+    },
+  );
+  source.addEventListener("keydown", (event) => {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const by = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : undefined;
+    // Without a place to go to, these are for the browser.
+    if (!by || !navigation.canGo(by)) return;
+    event.preventDefault();
+    void navigation.step(by);
+  });
+  attachLinks(editor, {
+    hintAt,
+    open({ path, start, end }) {
+      const entry = path === undefined ? picker.shown() : findImported(path);
+      void navigation.go({ entry, start, end });
+    },
+    tooltip,
+  });
 
   function showNotes(block: PlacedBlock, at: { clientX: number; clientY: number }) {
     const html = block.cell.notes
       .map((n) => {
         const { text, inventory } = scene.notes.get(n) ?? { text: "(not described)" };
         const words = text
-          ? `<div class="text"><b style="color:${noteColour(n)}">${n}</b> ${escape(text)}</div>`
+          ? `<div class="text"><b style="color:${noteColour(shownNumber(n))}">${shownNumber(n)}</b> ${escape(text)}</div>`
           : "";
-        return words + (inventory ? inventoryHtml(inventory, itemIcon) : "");
+        return (
+          words + (inventory ? inventoryHtml(inventory, itemIcon, block.cell.id === "crafter") : "")
+        );
       })
       .join("");
     if (!html) return tooltip.hide();
@@ -321,7 +536,9 @@ async function start() {
     tooltip.show(html, outline, at.clientX, at.clientY);
   }
 
-  function renderParamsBar(params: ResolvedParam[]) {
+  function renderParamsBar(all: ResolvedParam[]) {
+    // A list can only be edited in the source.
+    const params = all.filter((p) => !Array.isArray(p.value));
     paramsBar.hidden = params.length === 0;
     if (params.length === 0) {
       paramsBar.replaceChildren();
@@ -395,8 +612,18 @@ async function start() {
     paramsBar.replaceChildren(...controls);
   }
 
+  // What the caret is on stays selected when the text loses the focus, so that you can look around it.
+  let caretSelects = false;
+  /** Set while the text on show has not been composed yet. */
+  let waiting: number | undefined;
+  /** How long it took to compose and show it the last time. */
+  let effort = 0;
+
   function syncCaretHighlight() {
-    if (document.activeElement !== source || !doc || !scene) {
+    if (document.activeElement === source) caretSelects = true;
+    // The blocks do not belong to the text yet.
+    if (waiting) return;
+    if (!caretSelects || !doc || !scene) {
       editor.setActiveSpan(null);
       viewer.highlightCaret("", []);
       return;
@@ -404,7 +631,7 @@ async function start() {
     const target = findCaretTarget(doc, source.selectionStart, allBlocks, scene.instances);
     if (target) {
       editor.setActiveSpan(target.span);
-      const shown = target.blocks.filter((b) => inLayers(b.pos));
+      const shown = target.blocks.filter(onShow);
       viewer.highlightCaret(shown.length ? target.key : "", shown);
     } else {
       editor.setActiveSpan(null);
@@ -412,8 +639,13 @@ async function start() {
     }
   }
 
+  function clearCaretHighlight() {
+    caretSelects = false;
+    editor.setActiveSpan(null);
+    viewer.highlightCaret("", []);
+  }
+
   source.addEventListener("focus", syncCaretHighlight);
-  source.addEventListener("blur", syncCaretHighlight);
   source.addEventListener("click", syncCaretHighlight);
   source.addEventListener("keyup", syncCaretHighlight);
   document.addEventListener("selectionchange", () => {
@@ -439,6 +671,7 @@ async function start() {
   }
 
   function selectInstance(instanceId: string | null, additive = false) {
+    clearCaretHighlight();
     if (!instanceId) {
       if (!additive) selectedInstanceIds.clear();
     } else if (additive) {
@@ -456,19 +689,22 @@ async function start() {
   }
 
   const previews = createPreviews({
-    render: ({ size, view, blocks }, width, height) =>
-      iconViewer.snapshotScene(size, view, blocks, width, height).toDataURL(),
+    *render({ size, view, blocks }, width, height) {
+      return (yield* iconViewer.snapshotSteps(size, view, blocks, width, height)).toDataURL();
+    },
     ensureFrame: (id, item) => {
       resources.addFrame(id, item);
     },
   });
   const browser = createBrowser(
     previews,
-    (entry) => {
-      window.location.hash = schematicHash(linkPath(entry));
-      applyRoute("viewer");
+    async (entry) => {
       // Opening it again would only throw away any edits.
-      if (entry.key !== picker.shown()?.key) picker.show(entry);
+      const isOther = entry.key !== picker.shown()?.key;
+      if (isOther && !(await mayReplace())) return;
+      goTo(schematicAddress(linkPath(entry)));
+      applyRoute("viewer");
+      if (isOther) picker.show(entry);
     },
     () => picker.shown(),
   );
@@ -476,8 +712,7 @@ async function start() {
   const composer = createComposer({
     getSource: () => source.value,
     applySource: (nextSource, keepSelectionIndices) => {
-      source.value = nextSource;
-      update(false, keepSelectionIndices);
+      changeSource(nextSource, keepSelectionIndices);
     },
     onSelectInstance: selectInstance,
     previews,
@@ -491,32 +726,62 @@ async function start() {
 
   const inLayers = ([, y]: Vec) => {
     if (route !== "viewer" || layerMode === "all") return true;
-    if (layerMode === "above") return y >= layer - 1;
-    return layerMode === "below" ? y < layer : y === layer - 1;
+    if (layerMode === "above") return y >= layer;
+    return layerMode === "below" ? y <= layer : y === layer;
   };
 
-  /** Puts the blocks of the chosen layers on show, and lists what they take to build. */
-  function showLayers() {
-    const height = scene.size[1];
-    layer = Math.max(1, Math.min(layer, height));
+  const partsPanel = $("parts");
+  const partsButton = $<HTMLButtonElement>("parts-button");
+  const parts = createParts({
+    tree: $("parts-tree"),
+    showAll: $<HTMLButtonElement>("parts-show-all"),
+    onChange: () => showChosen(),
+    onPoint: (path) => {
+      const list = path ? allBlocks.filter((b) => isWithin(b.part, path) && inLayers(b.pos)) : [];
+      viewer.highlightComponent(list.length ? `part:${path}` : "", list);
+    },
+  });
+  // On a phone it would cover most of the build.
+  let partsOpen =
+    localStorage.getItem("parts-open") === "1" && !window.matchMedia("(max-width: 480px)").matches;
+  function openParts(open: boolean) {
+    partsOpen = open;
+    partsPanel.hidden = !open || !parts.useful;
+    partsButton.hidden = !parts.useful;
+    partsButton.ariaExpanded = String(open);
+  }
+  partsButton.addEventListener("click", () => {
+    const open = Boolean(partsPanel.hidden);
+    localStorage.setItem("parts-open", open ? "1" : "0");
+    openParts(open);
+  });
 
-    $("layers-bar").hidden = height < 2;
+  const onShow = ({ pos, part }: { pos: Vec; part?: string }) =>
+    inLayers(pos) && (route !== "viewer" || parts.shows(part));
+
+  /** Puts the blocks of the chosen layers and parts on show, and lists what they take to build. */
+  function showChosen() {
+    shownFor = route;
+    const top = scene.size[1] - 1;
+    layer = Math.max(0, Math.min(layer, top));
+
+    $("layers-bar").hidden = top < 1;
     layerSelect.value = layerMode;
     $("layer-stepper").hidden = layerMode === "all";
-    layerInput.max = String(height);
+    layerInput.max = String(top);
     layerInput.value = String(layer);
-    $<HTMLButtonElement>("layer-down").disabled = layer === 1;
-    $<HTMLButtonElement>("layer-up").disabled = layer === height;
-    const [from, to] = [layerMode === "above" ? layer : 1, layerMode === "below" ? layer : height];
+    $<HTMLButtonElement>("layer-down").disabled = layer === 0;
+    $<HTMLButtonElement>("layer-up").disabled = layer === top;
+    const [from, to] = [layerMode === "above" ? layer : 0, layerMode === "below" ? layer : top];
     $("layer-text").textContent =
       layerMode === "all"
         ? ""
         : layerMode === "single" || from === to
-          ? `of ${height}`
-          : `Shows ${from}–${to} of ${height}`;
+          ? `of 0–${top}`
+          : `Shows ${from}–${to} of 0–${top}`;
 
     tooltip.hide();
-    blocks = allBlocks.filter((b) => inLayers(b.pos));
+    blocks = allBlocks.filter(onShow);
     viewer.setBlocks(scene.size, currentView, blocks);
     showMarks();
     renderMaterials();
@@ -525,18 +790,34 @@ async function start() {
   }
 
   function renderMaterials() {
-    const cells = scene.cells.filter(({ pos }) => inLayers(pos)).map(({ cell }) => cell);
+    const cells = scene.cells.filter(onShow).map(({ cell }) => cell);
     const materials = listMaterials(cells, scene.legend);
     if (!materials.some(({ id }) => id === selectedMaterial)) selectedMaterial = undefined;
     const total = materials.reduce((sum, { count }) => sum + count, 0);
     $("materials-total").textContent =
-      `${total.toLocaleString()} ${layerMode === "all" ? "in total" : layerMode === "single" ? "in this layer" : "in these layers"}`;
+      `${total.toLocaleString()} ${parts.anyHidden ? "on show" : layerMode === "all" ? "in total" : layerMode === "single" ? "in this layer" : "in these layers"}`;
     $("materials").innerHTML = materials
       .map(({ id, name, symbols, count }) => {
         const stacks = count > 64 ? `, ${Math.floor(count / 64)} × 64 + ${count % 64}` : "";
-        return `<button type="button" class="entry${count ? "" : " unused"}" data-material="${escape(id)}" aria-pressed="${id === selectedMaterial}" title="${escape(id)}${stacks}"><img alt="" src="${icon(id)}"><code>${escape(symbols.join(" "))}</code><span>${escape(name)}</span><b>${count.toLocaleString()}</b></button>`;
+        return `<button type="button" class="entry${count ? "" : " unused"}" data-material="${escape(id)}" aria-pressed="${id === selectedMaterial}" title="${escape(id)}${stacks}"><img alt="" ${iconCache.has(id) ? `src="${icon(id)}"` : `data-icon="${escape(id)}"`}><code>${escape(symbols.join(" "))}</code><span>${escape(name)}</span><b>${count.toLocaleString()}</b></button>`;
       })
       .join("");
+    drawIcons();
+  }
+
+  let iconTimer = 0;
+  /** Draws the pictures of the materials that do not have one yet, a few at a time, if the list is open. */
+  function drawIcons() {
+    clearTimeout(iconTimer);
+    if ($("materials").hidden) return;
+    iconTimer = window.setTimeout(() => {
+      const start = performance.now();
+      for (const image of $("materials").querySelectorAll<HTMLImageElement>("[data-icon]")) {
+        if (performance.now() - start > DRAW_TIME) return drawIcons();
+        image.src = icon(image.dataset.icon!);
+        image.removeAttribute("data-icon");
+      }
+    });
   }
 
   $("materials").addEventListener("click", (event) => {
@@ -544,15 +825,17 @@ async function start() {
     if (!entry) return;
     const id = entry.dataset.material;
     selectedMaterial = id === selectedMaterial ? undefined : id;
+    clearCaretHighlight();
     for (const node of $("materials").querySelectorAll<HTMLElement>("[data-material]"))
       node.ariaPressed = String(node.dataset.material === selectedMaterial);
     updateSelectedOutline();
   });
-  const materialsSection = $<HTMLDetailsElement>("materials-section");
-  materialsSection.open = localStorage.getItem("materials-open") === "1";
-  materialsSection.addEventListener("toggle", () => {
-    localStorage.setItem("materials-open", materialsSection.open ? "1" : "0");
-    if (materialsSection.open || !selectedMaterial) return;
+  createTabs<"notes" | "materials">($("details-tabs"), undefined, (tab) => {
+    const isMaterials = tab === "materials";
+    $("notes").hidden = isMaterials;
+    for (const id of ["materials", "materials-total"]) $(id).hidden = !isMaterials;
+    drawIcons();
+    if (isMaterials || !selectedMaterial) return;
     // An outline would be hard to get rid of with its material out of sight.
     selectedMaterial = undefined;
     renderMaterials();
@@ -560,43 +843,47 @@ async function start() {
   });
   layerSelect.addEventListener("change", () => {
     layerMode = layerSelect.value as LayerMode;
-    showLayers();
+    showChosen();
   });
   const goToLayer = (next: number) => {
     layer = next;
-    showLayers();
+    showChosen();
   };
   $("layer-down").addEventListener("click", () => goToLayer(layer - 1));
   $("layer-up").addEventListener("click", () => goToLayer(layer + 1));
   layerInput.addEventListener("input", () => {
     const next = layerInput.valueAsNumber;
     // Not while the number is still being typed.
-    if (Number.isInteger(next) && next >= 1 && next <= scene.size[1]) goToLayer(next);
+    if (Number.isInteger(next) && next >= 0 && next < scene.size[1]) goToLayer(next);
   });
   layerInput.addEventListener("change", () =>
-    goToLayer(Math.round(layerInput.valueAsNumber) || layer),
+    goToLayer(
+      Number.isNaN(layerInput.valueAsNumber) ? layer : Math.round(layerInput.valueAsNumber),
+    ),
   );
 
   /** Starts a newly opened schematic with everything on show. */
   function clearViewOptions() {
     layerMode = "all";
-    layer = 1;
+    layer = 0;
+    parts.clear();
     selectedMaterial = undefined;
   }
 
   function composeAndRender(rebuildParamControls: boolean, keepSelectionIndices?: number[]) {
     scene = composeDocument(doc, {
       paramOverrides,
-      resolveSchematic: (path) => resolveLibraryDocument(path, isBlock),
+      resolveSchematic,
       isBlock,
       isItem,
+      canWaterlog,
     });
 
     for (const placed of scene.cells) {
       const frame = frameOf(placed.cell);
       if (frame && !resources.addFrame(frame.id, frame.item)) {
         scene.warnings.push({
-          message: `${frame.item} has no flat texture, so its frame is drawn empty.`,
+          message: `${frame.item} has no texture, so its frame is drawn empty.`,
         });
       }
     }
@@ -630,7 +917,10 @@ async function start() {
         if (!validIds.has(id)) selectedInstanceIds.delete(id);
       }
     }
-    showLayers();
+    $("parts-note").hidden = Boolean(doc.build) || !scene.cells.length;
+    parts.sync(scene.parts, new Set(allBlocks.map((b) => b.part ?? "")));
+    openParts(partsOpen);
+    showChosen();
     composer.sync(doc, scene, selectedInstanceIds);
 
     const tokens = tokenizeSchematic(source.value, { doc, isBlock });
@@ -651,7 +941,7 @@ async function start() {
     if (rebuildParamControls) renderParamsBar(scene.params);
     describeDocument(doc, scene.size, (label) => {
       browser.filterBy(label);
-      window.location.hash = "#/browse";
+      goTo(addressOf({ view: "browse" }));
     });
     nameTab();
 
@@ -674,28 +964,73 @@ async function start() {
       messageList(scene.warnings, "warn");
     const fixBtn = messagesEl.querySelector<HTMLButtonElement>('[data-fix="section-order"]');
     fixBtn?.addEventListener("click", () => {
-      source.value = reorderDocumentSections(source.value);
-      update(false);
+      replaceSource(reorderDocumentSections(source.value));
     });
-    $("notes").innerHTML = [...scene.notes]
+    const onCrafters = new Set(
+      scene.cells.flatMap(({ cell }) => (cell.id === "crafter" ? cell.notes : [])),
+    );
+    const rows = new Map<number, number[]>();
+    for (const number of scene.notes.keys()) {
+      const shown = shownNumber(number);
+      rows.set(shown, [...(rows.get(shown) ?? []), number]);
+    }
+    $("notes").innerHTML = [...rows]
       .sort((a, b) => a[0] - b[0])
-      .map(([n, { text, inventory }]) => {
-        const slots = inventory ? inventoryHtml(inventory, itemIcon) : "";
-        return `<b data-note="${n}" style="background:${noteColour(n)}">${n}</b><div data-note="${n}">${slots}${escape(text)}</div>`;
+      .map(([n, same]) => {
+        const slots = same.map((number) => {
+          const { inventory } = scene.notes.get(number)!;
+          if (!inventory) return "";
+          return `<div data-note="${number}">${inventoryHtml(inventory, itemIcon, onCrafters.has(number))}</div>`;
+        });
+        const all = same.join(" ");
+        return `<b data-note="${all}" style="background:${noteColour(n)}">${n}</b><div data-note="${all}"><div class="inventories">${slots.join("")}</div>${escape(scene.notes.get(n)!.text)}</div>`;
       })
       .join("");
-    $("notes-title").hidden = !scene.notes.size;
+    if (!scene.notes.size) $("notes").append(element("p", "There are no notes.", "muted"));
   }
 
   function update(resetParams = false, keepSelectionIndices?: number[]) {
+    clearTimeout(waiting);
+    waiting = undefined;
+    const started = performance.now();
     tooltip.hide();
     if (resetParams) paramOverrides = {};
+    // Text that was replaced rather than typed leaves the caret at its end.
+    if (document.activeElement !== source) caretSelects = false;
     doc = parseDocument(source.value, { isBlock });
     const validNames = new Set(doc.params.map((p) => p.name));
     for (const key of Object.keys(paramOverrides)) {
       if (!validNames.has(key)) delete paramOverrides[key];
     }
+    showChanges();
     composeAndRender(true, keepSelectionIndices);
+    effort = performance.now() - started;
+  }
+
+  /** Puts another version of the text in the editor, which can be undone. */
+  function replaceSource(next: string) {
+    editor.edit(replaceText(source.value, next, editor.selections().slice(-1)));
+  }
+
+  /** The same from outside the text, for the Composer, which keeps the focus and what is selected. */
+  function changeSource(next: string, keepSelectionIndices?: number[]) {
+    const focused = document.activeElement as HTMLElement | null;
+    if (next !== source.value) replaceSource(next);
+    if (focused !== source) {
+      source.blur();
+      focused?.focus({ preventScroll: true });
+    }
+    update(false, keepSelectionIndices);
+  }
+
+  /** Follows what is typed: at once if that is quick enough, and otherwise the colours at once and the rest later. */
+  function updateWhileTyping() {
+    if (effort < SLOW) return update();
+    showChanges();
+    clearTimeout(waiting);
+    waiting = window.setTimeout(update, PAUSE);
+    doc = parseDocument(source.value, { isBlock });
+    editor.setTokens(tokenizeSchematic(source.value, { doc, isBlock }), []);
   }
 
   /** Problems show under the source, or with the scene in the Composer or if the source is hidden. */
@@ -705,13 +1040,16 @@ async function start() {
   }
 
   function nameTab() {
+    // The help names itself, after its topic.
+    if (route === "help") return;
     const page = route === "browse" ? "Browse" : doc?.title || "Untitled";
     document.title = `${page} · Redstone TextSchematics`;
   }
 
-  // Route handling: `#/` for the Viewer, `#/browse` and `#/compose`
   function applyRoute(next: Page) {
     flight.stop();
+    // The Composer selects whole components instead.
+    if (next === "compose" && route !== next) caretSelects = false;
     route = next;
     document.body.dataset.route = route;
     $("nav-viewer").ariaCurrent = route === "viewer" ? "page" : null;
@@ -720,50 +1058,52 @@ async function start() {
     if (doc) nameTab();
     // At the start there is no schematic yet to mark as the one on show.
     browser.setVisible(route === "browse" && doc !== undefined);
-    if (route === "browse") return layout.restore();
+    if (route === "browse" || route === "help") return layout.restore();
     const slot = route === "compose" ? $("compose-source-slot") : $("viewer-source-slot");
     if (editor.element.parentElement !== slot) slot.append(editor.element);
     placeMessages();
     editor.refresh();
     viewer.highlight(null);
-    // The Composer always shows every layer.
-    if (doc && scene) {
-      showLayers();
+    // The Composer always shows every layer and part.
+    if (doc && scene && route !== shownFor) {
+      showChosen();
       composer.sync(doc, scene, selectedInstanceIds);
     }
     viewer.draw();
   }
 
-  // The address bar links to the schematic on show, and so does the Viewer tab, which
+  // The address bar links to the schematic on show, and so does the Viewer in the top bar, which
   // keeps the link while the Composer is open.
-  function setLink(hash: string) {
-    $<HTMLAnchorElement>("nav-viewer").setAttribute("href", hash);
+  function setLink(address: string) {
+    $<HTMLAnchorElement>("nav-viewer").setAttribute("href", address);
     // Replaced, not pushed: going Back should not reload a schematic over your edits.
-    if (route === "viewer") history.replaceState(null, "", hash);
+    if (route === "viewer") history.replaceState(null, "", address);
   }
-  const unknownLink = (path: string) =>
-    ($("info").textContent = `There is no schematic at "${path}".`);
+  const unknownLink = (path: string) => status.fail(`There is no schematic at "${path}".`);
 
   const exportZipBtn = $<HTMLButtonElement>("export-zip");
   function refreshExportButton() {
     const count = Object.keys(savedTexts()).length;
-    exportZipBtn.textContent = count > 0 ? `Export (${count}) .zip` : "Export (.zip)";
+    exportZipBtn.textContent = count > 0 ? `Export zip (${count})` : "Export zip";
     exportZipBtn.disabled = count === 0;
   }
   refreshExportButton();
   onCatalogChange(refreshExportButton);
   exportZipBtn.addEventListener("click", () => exportZip(savedTexts()));
 
-  const accountDialog = createAccountDialog(() => source.value);
+  const accountDialog = createAccountDialog(() => ({
+    text: source.value,
+    path: picker.shown()?.path,
+  }));
 
-  /** Does something with the library, and says how that went. */
-  async function manage(work: () => unknown, done: string) {
-    $("info").textContent = "…";
+  /** Does something with the library, and says how that went: `done`, or what the work returns. */
+  async function manage(work: () => unknown, done?: string) {
+    status.busy();
     try {
-      await work();
-      $("info").textContent = done;
+      const result = await work();
+      status.say(done ?? String(result));
     } catch (error) {
-      $("info").textContent = (error as Error).message;
+      status.fail(error);
     }
   }
 
@@ -778,21 +1118,26 @@ async function start() {
     const say = (text: string) => element("span", text, "muted");
     const copyLink = button("Copy link", () =>
       manage(
-        () =>
-          navigator.clipboard.writeText(
-            location.origin + location.pathname + schematicHash(linkPath(entry)),
-          ),
+        () => navigator.clipboard.writeText(location.origin + schematicAddress(linkPath(entry))),
         "The link is copied.",
       ),
     );
 
-    if (origin === "shipped") return [];
+    const saveCopy = button("Save a copy", () => askWhereToSave(`${path}-2`));
+
+    if (origin === "shipped") return savesInPlace(entry) ? [copyLink, saveCopy] : [copyLink];
     if (origin === "community") {
       const copy = inLibrary(path);
       const add = (text: string, done: string) =>
         button(
           text,
-          () => manage(() => (account() ? addOnline(path) : addToLocalLibrary(entry)), done),
+          () =>
+            manage(async () => {
+              if (!account()) return addToLocalLibrary(entry);
+              await addOnline(path);
+              // An older copy in this browser would go before it.
+              removeFromLocalLibrary(path);
+            }, done),
           "primary-btn",
         );
       return [
@@ -819,20 +1164,26 @@ async function start() {
     return [
       say(origin === "online" ? "Yours, online" : "Yours, only in this browser"),
       ...(origin === "online" ? [copyLink] : []),
+      saveCopy,
       confirmButton("Delete", "Really delete?", () =>
         manage(remove, "Deleted. The text is still here, until you open another schematic."),
       ),
     ];
   }
 
-  $("new-build").addEventListener("click", () => {
+  $("new-build").addEventListener("click", async () => {
+    if (!(await mayReplace())) return;
     source.value = NEW_BUILD_TEMPLATE;
+    savedText = source.value;
+    timesOpened++;
+    // The text that these were in cannot be opened again.
+    navigation.forget(({ entry }) => entry === undefined);
     clearViewOptions();
     selectedInstanceIds.clear();
     picker.move();
     update(true, [0]);
     if (route !== "compose") {
-      window.location.hash = "#/compose";
+      goTo(addressOf({ view: "compose" }));
     }
     viewer.reset();
   });
@@ -865,11 +1216,14 @@ async function start() {
     saveConfirm.disabled = !path || problem !== undefined;
   }
 
-  $("save-local").addEventListener("click", () => {
-    const shown = picker.shown();
-    const mine =
-      shown && !shown.path.startsWith("@") && ["online", "browser"].includes(shown.origin);
-    let path = mine ? shown.path : inferSavePath(source.value);
+  /** Whether you made it. */
+  const isMine = ({ origin, path }: Entry) =>
+    !path.startsWith("@") && (origin === "online" || origin === "browser");
+  /** Whether saving changes the schematic itself, rather than to ask for a place. */
+  const savesInPlace = (entry: Entry) =>
+    isMine(entry) || (import.meta.env.DEV && entry.origin === "shipped");
+
+  function askWhereToSave(path = inferSavePath(source.value)) {
     if (account() && isShipped(path)) path += "-2";
     savePathInput.value = path;
     $("save-places").hidden = !account();
@@ -878,7 +1232,8 @@ async function start() {
     checkSave();
     saveDialog.showModal();
     savePathInput.select();
-  });
+  }
+  saveButton.addEventListener("click", saveShown);
   saveForm.addEventListener("input", checkSave);
   $("save-sign-in").addEventListener("click", () => {
     saveDialog.close();
@@ -888,19 +1243,49 @@ async function start() {
   saveDialog.addEventListener("click", (event) => {
     if (event.target === saveDialog) saveDialog.close();
   });
+
+  /** Saves to your library, and returns what to say about it. */
+  async function save(path: string, text: string, online: boolean) {
+    const before = timesOpened;
+    if (online) {
+      await saveOnline(path, text);
+      // It would hide the one online.
+      removeFromLocalLibrary(path);
+    } else saveToLocalLibrary(path, text);
+    // Something else can be open by now, as the server takes a while.
+    if (timesOpened !== before) return `Saved "${path}".`;
+    picker.move(findEntry(path));
+    return online
+      ? `Saved "${path}" online. The link in the address bar works for everyone.`
+      : `Saved "${path}" in this browser.`;
+  }
+
+  /** Saves to where the schematic came from, and asks where to if you cannot change it there. */
+  function saveShown() {
+    const text = source.value;
+    const shown = picker.shown();
+    if (!shown || !savesInPlace(shown)) return askWhereToSave();
+    const { path, origin } = shown;
+    if (isMine(shown)) return void manage(() => save(path, text, origin === "online"));
+    void manage(() => saveToFile(path, text), `Saved to schematics/${path}.txt.`);
+  }
+  window.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+    if (event.key.toLowerCase() !== "s") return;
+    // Also without anything to save, as the browser would save the page.
+    event.preventDefault();
+    if (event.repeat || route === "browse" || route === "help") return;
+    if (document.querySelector("dialog[open]")) return;
+    saveShown();
+  });
+
   saveForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const path = normalizeLibPath(savePathInput.value);
     if (!path || pathProblem(path)) return checkSave();
-    const online = savesOnline();
-    const text = source.value;
     saveConfirm.disabled = true;
     try {
-      if (online) {
-        await saveOnline(path, text);
-        // It would hide the one online.
-        removeFromLocalLibrary(path);
-      } else saveToLocalLibrary(path, text);
+      status.say(await save(path, source.value, savesOnline()));
     } catch (error) {
       saveNote.textContent = (error as Error).message;
       saveNote.classList.add("error");
@@ -908,10 +1293,6 @@ async function start() {
       return;
     }
     saveDialog.close();
-    picker.move(findEntry(path));
-    $("info").textContent = online
-      ? `Saved "${path}" online. The link in the address bar works for everyone.`
-      : `Saved "${path}" in this browser.`;
   });
 
   // Hovering outlines the component's non-air voxel shell (in Composer) or block (in Viewer),
@@ -923,8 +1304,12 @@ async function start() {
     tooltip.hide();
     // Focus the 3D canvas so keyboard shortcuts (Arrows, PgUp/PgDn, Delete) work immediately.
     canvas.focus({ preventScroll: true });
+    // Else the outline that shows where Tab went stays until the focus has been elsewhere.
+    canvas.classList.add("clicked");
     if (event.button === 0) downPos = [event.clientX, event.clientY];
   });
+
+  canvas.addEventListener("blur", () => canvas.classList.remove("clicked"));
 
   canvas.addEventListener("pointerup", (event) => {
     if (viewer.flying) return void (downPos = null);
@@ -936,7 +1321,7 @@ async function start() {
     downPos = null;
     if (dist >= 5) return;
 
-    const block = viewer.pick(event.offsetX, event.offsetY, blocks);
+    const block = pick(event.offsetX, event.offsetY);
 
     if (route === "compose") {
       selectInstance(block?.instanceId ?? null, event.shiftKey);
@@ -954,7 +1339,7 @@ async function start() {
     }
 
     // Viewer mode: jump caret directly to the clicked block's cell (or placing `insert`).
-    if (!block) return;
+    if (!block) return clearCaretHighlight();
     const span = findSpanForBlock(block, scene.instances, false);
     if (!span) return;
     // For slice cells with trailing note numbers (e.g. `Bt:u 1`), land right after the block token.
@@ -970,8 +1355,16 @@ async function start() {
   canvas.addEventListener("pointermove", (event) => {
     if (viewer.flying) return;
     if (event.buttons) return tooltip.hide();
-    pointAt(viewer.pick(event.offsetX, event.offsetY, blocks), event);
+    pointAt(pick(event.offsetX, event.offsetY), event);
   });
+
+  /** The block at a place on the canvas. Any block can be selected in the Composer, also one that is see-through. */
+  const pick = (x: number, y: number) =>
+    viewer.pick(
+      x,
+      y,
+      route === "compose" ? blocks : blocks.filter(({ cell }) => cell.interactive !== false),
+    );
 
   /** Outlines and describes the block under the pointer, or under the crosshair. */
   function pointAt(block: PlacedBlock | undefined, at: { clientX: number; clientY: number }) {
@@ -1001,8 +1394,20 @@ async function start() {
     viewer.highlight(null);
     highlightNotes([]);
     showHud($("block-hud"), []);
-    // Whatever it said has been read by now.
-    $("info").textContent = "";
+  });
+
+  // Undo and redo work in the Composer without going to the text first.
+  window.addEventListener("keydown", (event) => {
+    if (route !== "compose" || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    const focused = event.target as HTMLElement;
+    if (focused.matches("input, textarea") || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    source.focus({ preventScroll: true });
+    document.execCommand(key === "y" || event.shiftKey ? "redo" : "undo");
+    source.blur();
+    focused.focus({ preventScroll: true });
   });
 
   // Composer keyboard shortcuts: Arrow keys (camera-aligned XZ), PageUp/PageDown (Y), Delete, Escape.
@@ -1039,9 +1444,7 @@ async function start() {
         source.value,
         selectedEntries.map((e) => e.inst.astNode.span),
       );
-      source.value = next;
-      update(false, []);
-      if (document.activeElement === source) source.blur();
+      changeSource(next, []);
       return;
     }
 
@@ -1083,16 +1486,18 @@ async function start() {
     event.preventDefault();
     const res = nudgeInserts(source.value, inserts, delta);
     if (res.text !== source.value) {
-      source.value = res.text;
-      update(
-        false,
+      changeSource(
+        res.text,
         selectedEntries.map((e) => e.idx),
       );
-      if (document.activeElement === source) source.blur();
     }
   });
 
-  source.addEventListener("input", () => update(false));
+  source.addEventListener("input", updateWhileTyping);
+  // Everything outside the text works with the scene that belongs to it.
+  source.addEventListener("blur", () => {
+    if (waiting) update();
+  });
   $("messages").addEventListener("click", (event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-offset]");
     if (!target) return;
@@ -1105,10 +1510,7 @@ async function start() {
   });
   const doFormat = () => {
     const formatted = formatDocument(source.value);
-    if (formatted !== source.value) {
-      source.value = formatted;
-      update(false);
-    }
+    if (formatted !== source.value) replaceSource(formatted);
   };
   $("format").addEventListener("click", doFormat);
   $("format-compose").addEventListener("click", doFormat);
@@ -1146,7 +1548,7 @@ async function start() {
     onStep() {
       const { left, top, width, height } = canvas.getBoundingClientRect();
       const at = { clientX: left + width / 2, clientY: top + height / 2 };
-      pointAt(viewer.pick(width / 2, height / 2, blocks), at);
+      pointAt(pick(width / 2, height / 2), at);
     },
     onSpeed(speed) {
       $("flight-speed").textContent = `${speed.toFixed(speed < 10 ? 1 : 0)} blocks per second`;
@@ -1161,13 +1563,14 @@ async function start() {
   setUpSettings({
     onHoverStyle: (style, width) => viewer.setHoverStyle(style, width),
     onNotes: showMarks,
+    onHitboxes: (show) => viewer.setHitboxes(show),
   });
   const pointAtNote = (event: PointerEvent) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-note]");
-    const note = event.type === "pointerleave" || !row ? undefined : Number(row.dataset.note);
-    if (note === pointedNote) return;
-    pointedNote = note;
-    highlightNotes(note === undefined ? [] : [note]);
+    const notes = event.type === "pointerleave" || !row ? "" : row.dataset.note!;
+    if (notes === pointedNotes.join(" ")) return;
+    pointedNotes = notes ? notes.split(" ").map(Number) : [];
+    highlightNotes(pointedNotes);
     showMarks();
   };
   $("notes").addEventListener("pointerover", pointAtNote);
@@ -1175,6 +1578,7 @@ async function start() {
   vtToggle.addEventListener("change", async () => {
     const useVt = vtToggle.checked;
     vtToggle.disabled = true;
+    $("stage-loader").hidden = false;
     try {
       resources = useVt
         ? (vtResources ??= await loadVanillaTweaksResources())
@@ -1194,52 +1598,88 @@ async function start() {
       composeAndRender(false);
     } catch (error) {
       vtToggle.checked = !useVt;
-      $("info").textContent = error instanceof Error ? error.message : String(error);
+      status.fail(error);
     } finally {
       vtToggle.disabled = false;
+      $("stage-loader").hidden = true;
     }
   });
 
-  $("info").textContent = "";
   describeCamera();
   viewer.enableControls();
   applyRoute(route);
   const back = await finishSignIn();
-  const asked = parseRoute(window.location.hash).path;
-  const found = asked === undefined ? undefined : await findShared(asked);
+  const asked = parseRoute().path;
+  // Signing in may have started from a page that does not link to what was open.
+  const wanted = asked ?? (back ? back.open?.path : recallOpen());
+  const found = wanted === undefined ? undefined : await findShared(wanted);
   // A visit without a link keeps a clean address until a schematic is picked.
-  let linking = found !== undefined;
+  let linking = asked !== undefined && found !== undefined;
+  document.body.classList.remove("starting");
+  $("stage-loader").hidden = true;
+  /** The families of which the variants are loaded. */
+  const withVariants = new Set<string>();
   const picker = createPicker(
     {
       onPick(entry) {
         source.value = entry.text;
+        savedText = source.value;
+        timesOpened++;
+        rememberOpen(entry);
+        navigation.forget((place) => place.entry === undefined);
         clearViewOptions();
-        if (linking) setLink(schematicHash(linkPath(entry)));
+        if (linking) setLink(schematicAddress(linkPath(entry)));
         linking = true;
         selectedInstanceIds.clear();
         update(true);
         viewer.reset();
       },
-      onMove: (entry) => setLink(schematicHash(entry && linkPath(entry))),
+      onMove(entry) {
+        // Once saved, that is the text to compare with.
+        if (entry) savedText = entry.text;
+        showChanges();
+        rememberOpen(entry);
+        setLink(schematicAddress(entry && linkPath(entry)));
+      },
+      mayReplace,
+      loadVariants,
       editorText: () => source.value,
       actions: placeActions,
     },
     found,
   );
   // Signing in leads back to the page it started from.
-  applyRoute(parseRoute(window.location.hash).view);
+  applyRoute(parseRoute().view);
+  if (back) followHelp();
+  if (asked === undefined && found) setLink(schematicAddress(linkPath(found)));
+  // What was open is not in the library, such as a new build.
+  if (back?.open && asked === undefined && !found) {
+    picker.move();
+    savedText = NEW_BUILD_TEMPLATE;
+  }
+  browser.prepare();
   if (asked !== undefined && !found) {
-    setLink("#/");
+    setLink(schematicAddress());
     unknownLink(asked);
   }
-  if (back?.text !== undefined && back.text !== source.value) {
-    source.value = back.text;
+  if (back?.open && back.open.text !== source.value) {
+    source.value = back.open.text;
     update(true);
   }
   if (back?.problem) accountDialog.show(back.problem);
-  else if (back && account()) $("info").textContent = `Signed in as ${account()!.user.name}.`;
+  else if (back && account()) status.say(`Signed in as ${account()!.user.name}.`);
   // The library from the last visit is there already, so a server that is away does no harm.
   else if (account()) refreshLibrary().catch(console.warn);
+
+  /** Loads the variants of what someone shares once, as the server only sends them for a path. */
+  async function loadVariants({ path, familyId }: Entry) {
+    if (path === familyId || withVariants.has(familyId)) return;
+    withVariants.add(familyId);
+    await getShared(path).then(addCommunity, (error) => {
+      withVariants.delete(familyId);
+      console.warn(error);
+    });
+  }
 
   /** Finds what a link leads to, which may be something that somebody else shares. */
   async function findShared(path: string): Promise<Entry | undefined> {
@@ -1253,25 +1693,50 @@ async function start() {
     }
   }
 
-  window.addEventListener("hashchange", async () => {
-    const { hash } = window.location;
-    const { view, path } = parseRoute(hash);
+  onNavigate(async () => {
+    const address = currentAddress();
+    const { view, path } = parseRoute();
     applyRoute(view);
     const shown = picker.shown();
     if (view !== "viewer" || (shown && path === linkPath(shown))) return;
     // Going back to an address without a link does not bring back what was shown then.
     if (path === undefined) return setLink($("nav-viewer").getAttribute("href")!);
     const entry = await findShared(path);
-    if (hash !== window.location.hash) return;
-    if (entry) return picker.show(entry);
+    if (address !== currentAddress()) return;
+    if (entry) {
+      const may = await mayReplace();
+      // The address can change while the question is open.
+      if (address !== currentAddress()) return;
+      if (may) return picker.show(entry);
+      const link = $("nav-viewer").getAttribute("href")!;
+      return history.replaceState(null, "", link);
+    }
     history.replaceState(null, "", $<HTMLAnchorElement>("nav-viewer").getAttribute("href"));
     unknownLink(path);
   });
 }
 
-enableCopy($("help"), $<HTMLButtonElement>("copy-help"));
+setUpRoutes();
+const followHelp = setUpHelp($("help"), $("help-page"));
 
-start().catch((error: Error) => {
-  console.error(error);
-  $("info").textContent = error.message;
-});
+function startApp() {
+  start().catch((error: Error) => {
+    console.error(error);
+    for (const loader of document.querySelectorAll(".loader")) {
+      loader.classList.add("failed");
+      loader.textContent = `The app could not start: ${error.message}`;
+    }
+  });
+}
+
+if (parseRoute().view !== "help") startApp();
+else {
+  // A window with only the help needs nothing of the game, until someone goes on to another page.
+  const stop = onNavigate(() => {
+    const { view } = parseRoute();
+    if (view === "help") return;
+    stop();
+    document.body.dataset.route = view;
+    startApp();
+  });
+}

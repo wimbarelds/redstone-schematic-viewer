@@ -1,0 +1,37 @@
+# Instant 2x2 piston door
+tier: build
+category: doors
+layout: 3d
+tags: 2x2, instant
+
+legend:
+  R  = redstone_wire
+  Rb = redstone_block
+  S  = smooth_stone
+  N  = note_block
+  G  = white_stained_glass
+  W  = white_wool
+  Sp = sticky_piston
+  P  = piston
+  Ph = piston_head
+  Ob = observer
+  Lv = lever
+
+# The door is open here
+slice "door" { plane: xy }:
+  | .    | R | R    | R    | . | R    | S    | P:e  | .    |
+  | R    | S | Sp:d | Sp:d | R | Ob:u | Ob:e | P:d  | Ob:d |
+  | S    | . | W    | W    | S | R    | R    | .    | P:w  |
+  | N    | W | .    | .    | W | S    | P:d* | Rb 2 | R:*  |
+  | Sp:e | W | .    | .    | W | Sp:w | Ph:d | Sp:u | G    |
+
+slice "lever" { plane: xy }:
+  | Lv:s 1 |
+
+build:
+  insert "door"
+  insert "lever" { at: [8, 0, 1] }
+
+notes:
+  1 = Flip the lever to close the door, and again to open it. A button counts as two flips
+  2 = Place this redstone block last when you build the door, or it locks up

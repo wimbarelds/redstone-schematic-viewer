@@ -1,0 +1,285 @@
+/** Source span (UTF-16 offsets and 1-based line/column) for diagnostics and surgical AST edits. */
+import type { Attributes } from "./tags";
+
+export interface Span {
+  start: number;
+  end: number;
+  line: number;
+  col: number;
+}
+
+export interface Diagnostic {
+  message: string;
+  span?: Span;
+  /** Optional quick-fix identifier surfaced in the UI. */
+  fix?: "section-order";
+}
+
+// ---------------------------------------------------------------------------
+// Expression AST
+// ---------------------------------------------------------------------------
+
+export type BinaryOp =
+  | "||"
+  | "&&"
+  | "=="
+  | "!="
+  | "<"
+  | "<="
+  | ">"
+  | ">="
+  | "+"
+  | "-"
+  | "*"
+  | "/"
+  | "%";
+
+export type UnaryOp = "-" | "!";
+
+export type ScopeQualifier = "inner" | "outer" | "global";
+
+export type ExprNode =
+  | { kind: "number"; value: number; span: Span }
+  | { kind: "string"; value: string; span: Span }
+  | { kind: "boolean"; value: boolean; span: Span }
+  | { kind: "null"; span: Span }
+  | { kind: "ident"; name: string; span: Span }
+  | { kind: "scoped-ident"; scope: ScopeQualifier; name: string; span: Span }
+  | { kind: "placeholder"; span: Span }
+  | { kind: "angle"; degrees: 0 | 90 | 180 | 270; raw: string; span: Span }
+  | { kind: "unary"; op: UnaryOp; operand: ExprNode; span: Span }
+  | { kind: "binary"; op: BinaryOp; left: ExprNode; right: ExprNode; span: Span }
+  | {
+      kind: "conditional";
+      condition: ExprNode;
+      whenTrue: ExprNode;
+      whenFalse: ExprNode;
+      span: Span;
+    }
+  | { kind: "pipe"; left: ExprNode; right: ExprNode; span: Span }
+  | { kind: "call"; callee: string; calleeSpan: Span; args: ExprNode[]; span: Span }
+  | { kind: "array"; elements: ExprNode[]; span: Span }
+  | { kind: "index"; list: ExprNode; index: ExprNode; span: Span }
+  | { kind: "object"; entries: ObjectEntryNode[]; span: Span };
+
+export interface ObjectEntryNode {
+  key: string;
+  keySpan: Span;
+  value: ExprNode;
+  span: Span;
+}
+
+export interface OptionsBagNode {
+  entries: ObjectEntryNode[];
+  span: Span;
+}
+
+// ---------------------------------------------------------------------------
+// Document AST
+// ---------------------------------------------------------------------------
+
+export type Tier = "component" | "build";
+export type Plane = "xy" | "xz" | "zy";
+export type SignedAxis = "x" | "-x" | "y" | "-y" | "z" | "-z";
+export type OverlapPolicy = "error" | "replace" | "keep";
+export type OverlapMode = "bounding-box" | "non-air";
+
+export interface ParamDeclNode {
+  name: string;
+  nameSpan: Span;
+  defaultValue: ExprNode;
+  options?: OptionsBagNode;
+  span: Span;
+}
+
+export interface DerivedDeclNode {
+  name: string;
+  nameSpan: Span;
+  expr: ExprNode;
+  span: Span;
+}
+
+export interface ImportDeclNode {
+  alias: string;
+  aliasSpan: Span;
+  path: string;
+  pathSpan: Span;
+  span: Span;
+}
+
+export interface LegendEntryNode {
+  symbol: string;
+  symbolSpan: Span;
+  /** The block, or the source of `expr` when the entry is computed. */
+  blockId: string;
+  /** Set for `X = {expr}`, which is read where the symbol is used. */
+  expr?: ExprNode;
+  blockIdSpan: Span;
+  span: Span;
+}
+
+export interface RawCellToken {
+  raw: string;
+  notes: number[];
+  span: Span;
+}
+
+export interface RawGridRow {
+  cells: RawCellToken[];
+  line: number;
+  span: Span;
+}
+
+export interface SliceNode {
+  kind: "slice";
+  name?: string;
+  nameSpan?: Span;
+  options?: OptionsBagNode;
+  /** Blank-line-separated layers stacked along the plane's implicit orthogonal axis. */
+  layers: RawGridRow[][];
+  span: Span;
+}
+
+export interface InsertNode {
+  kind: "insert";
+  /** String literal ("ab", "smooth_stone") or variable expression (clock, floor-block). */
+  target: ExprNode;
+  options?: OptionsBagNode;
+  span: Span;
+}
+
+/** `draw` adds an outline to a shape, and `punch` cuts one out of it. */
+export interface ShapeStepNode {
+  kind: "draw" | "punch";
+  /** The name of another shape, or the points of a polygon. */
+  target: ExprNode;
+  /** The word `polygon`, if `target` is its points. */
+  polygonSpan?: Span;
+  options?: OptionsBagNode;
+  span: Span;
+}
+
+export interface ShapeNode {
+  kind: "shape";
+  name?: string;
+  nameSpan?: Span;
+  options?: OptionsBagNode;
+  params?: ParamDeclNode[];
+  derived?: DerivedDeclNode[];
+  steps: ShapeStepNode[];
+  span: Span;
+}
+
+export type ComposeItemNode = InsertNode | SliceNode | ShapeNode;
+
+export interface SubcomponentNode {
+  kind: "subcomponent";
+  name: string;
+  nameSpan: Span;
+  options?: OptionsBagNode;
+  params?: ParamDeclNode[];
+  derived?: DerivedDeclNode[];
+  legend?: LegendEntryNode[];
+  slices?: SliceNode[];
+  items: ComposeItemNode[];
+  span: Span;
+}
+
+export interface BuildNode {
+  kind: "build";
+  options?: OptionsBagNode;
+  items: ComposeItemNode[];
+  span: Span;
+}
+
+export interface NoteDeclNode {
+  number: number;
+  inventoryExpr?: ExprNode;
+  text: string;
+  span: Span;
+}
+
+const BLOCKS = { draw: ["block", "fill", "border"], punch: ["border"] };
+
+/**
+ * Does it have blocks, or is it only an outline for other shapes to draw? It can also get them from one of `shapes`
+ * that it draws. Those of an import are only known once it is composed.
+ */
+export function hasBlocks(shape: ShapeNode, shapes: ShapeNode[], without = new Set<ShapeNode>()) {
+  // Each is looked at once, as many can draw the same one.
+  if (without.has(shape)) return false;
+  without.add(shape);
+  return shape.steps.some(({ kind, options, target }): boolean => {
+    if (options?.entries.some(({ key }) => BLOCKS[kind].includes(key))) return true;
+    if (kind === "punch" || target.kind !== "string") return false;
+    const drawn = shapes.find(({ name }) => name === target.value);
+    return drawn !== undefined && hasBlocks(drawn, shapes, without);
+  });
+}
+
+/** What to say if it has blocks. An outline lies the way of the shape that draws it. */
+export const needsPlane = ({ name, span }: ShapeNode) =>
+  `Line ${span.line}: a shape needs a plane, such as shape${name ? ` "${name}"` : ""} { plane: xz } to lie flat (or xy or zy to stand up).`;
+
+export interface DocumentPart {
+  name: string;
+  kind: "subcomponent" | "slice" | "shape";
+  params: string[];
+  /** Is it a shape without blocks, which only another shape can use? */
+  outline?: boolean;
+}
+
+/** The parts of a document that others can name: its subcomponents, and its named slices and shapes. */
+export const partsOf = (doc: DocumentNode): DocumentPart[] => [
+  ...doc.subcomponents.map(({ name, params = [] }) => ({
+    name,
+    kind: "subcomponent" as const,
+    params: params.map((p) => p.name),
+  })),
+  ...doc.slices.flatMap(({ name }) => (name ? [{ name, kind: "slice" as const, params: [] }] : [])),
+  ...doc.shapes.flatMap((shape) =>
+    shape.name
+      ? [
+          {
+            name: shape.name,
+            kind: "shape" as const,
+            params: (shape.params ?? []).map((p) => p.name),
+            outline: !hasBlocks(shape, doc.shapes),
+          },
+        ]
+      : [],
+  ),
+];
+
+/** Everything that a document defines to be placed, in the order it was written. */
+export const definedParts = (doc: DocumentNode) =>
+  [...doc.slices, ...doc.shapes, ...doc.subcomponents].sort((a, b) => a.span.start - b.span.start);
+
+/** Splits `fan.inner-loop` into the import it names and the part of that schematic. */
+export function importedPart(doc: DocumentNode, target: string) {
+  const dot = target.indexOf(".");
+  const from = dot > 0 && doc.imports.find((i) => i.alias === target.slice(0, dot));
+  return from ? { from, part: target.slice(dot + 1) } : undefined;
+}
+
+export interface DocumentNode {
+  source: string;
+  title?: string;
+  variant?: string;
+  tier?: Tier;
+  tags: string[];
+  attributes: Attributes;
+  /** Free text about the schematic: see description.ts. */
+  description?: string;
+  imports: ImportDeclNode[];
+  params: ParamDeclNode[];
+  derived: DerivedDeclNode[];
+  legend: LegendEntryNode[];
+  slices: SliceNode[];
+  shapes: ShapeNode[];
+  subcomponents: SubcomponentNode[];
+  build?: BuildNode;
+  notes: NoteDeclNode[];
+  errors: Diagnostic[];
+  warnings: Diagnostic[];
+}

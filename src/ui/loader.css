@@ -1,0 +1,207 @@
+/*
+ * The loading icon: a block that turns into the next one, face by face, with "Loading ..." floating below it. All
+ * that moves is opacity and transform, which browsers can keep up while the app has its hands full with starting.
+ */
+.loader {
+  /* Three blocks. Each has all of its faces after 0.4 s, and stays for another 0.3 s. */
+  --round: 2.1s;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 7px;
+  pointer-events: none;
+  /* Not worth showing for what takes no time. */
+  animation: loader-appear 0.3s 0.2s both;
+
+  /* What went wrong, in its place. */
+  &.failed {
+    padding: 24px;
+    text-align: center;
+    pointer-events: auto;
+  }
+}
+
+.loader-cube {
+  position: relative;
+  width: 96px;
+  height: 96px;
+
+  /* A light line around it, so that it stands out on every background. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: #e8e8e8;
+    opacity: 0.65;
+    clip-path: polygon(
+      48px 8px,
+      86.25px 27.1px,
+      86.25px 68.9px,
+      48px 88px,
+      9.75px 68.9px,
+      9.75px 27.1px
+    );
+  }
+
+  /* The top, the left and the right. Each is a square, put in its place by where its sides go. */
+  i {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+  }
+  i,
+  i::before,
+  i::after {
+    width: 48px;
+    height: 48px;
+    background: url("../../mcmeta/atlas/loader.png") 0 calc(var(--texture) * 25%) / 100% 500%;
+    image-rendering: pixelated;
+  }
+  i:nth-child(1) {
+    --face: 0;
+    --texture: 0;
+    transform: matrix(0.75, 0.375, -0.75, 0.375, 48, 10.5);
+  }
+  i:nth-child(2) {
+    --face: 1;
+    --texture: 1;
+    transform: matrix(0.75, 0.375, 0, 0.8125, 12, 28.5);
+    filter: brightness(0.8);
+  }
+  i:nth-child(3) {
+    --face: 2;
+    --texture: 1;
+    transform: matrix(0.75, -0.375, 0, 0.8125, 48, 46.5);
+    filter: brightness(0.6);
+  }
+  /* The grass block is always there. The other two cover it: the first until the second does, which then fades. */
+  i::before,
+  i::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    animation: var(--round) linear infinite both;
+  }
+  i::before {
+    --texture: 2;
+    animation-name: loader-second;
+    animation-delay: calc(0.5s + 0.14s * var(--face));
+  }
+  i::after {
+    --texture: 3;
+    animation-name: loader-third;
+    animation-delay: calc(1.2s + 0.14s * var(--face));
+  }
+  i:not(:first-child)::after {
+    --texture: 4;
+  }
+}
+
+/* A pixel of the letters is 2 on the screen. */
+.loader-text {
+  position: relative;
+  width: 90px;
+  height: 22px;
+  animation: loader-float var(--round) ease-in-out infinite;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 -2px;
+    width: 78px;
+    background: url("./loading-text.svg") 0 0 / 100% 100%;
+  }
+  /* The dots, of which there is one more for each block. */
+  b,
+  b::before,
+  b::after {
+    position: absolute;
+    width: 2px;
+    height: 4px;
+    background: linear-gradient(#e8e8e8 50%, #6a6f76 50%);
+    box-shadow: 0 0 0 2px #0d0e10;
+  }
+  b {
+    top: 14px;
+    left: 80px;
+  }
+  b::before,
+  b::after {
+    content: "";
+    left: 4px;
+    opacity: 0;
+    animation: var(--round) steps(1) infinite;
+  }
+  b::before {
+    animation-name: loader-second-dot;
+    animation-delay: 0.9s;
+  }
+  b::after {
+    left: 8px;
+    animation-name: loader-third-dot;
+    animation-delay: 1.6s;
+  }
+}
+
+@keyframes loader-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes loader-second {
+  0% {
+    opacity: 0;
+  }
+  6.67%,
+  40% {
+    opacity: 1;
+  }
+  40.01%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes loader-third {
+  0% {
+    opacity: 0;
+  }
+  6.67%,
+  33.33% {
+    opacity: 1;
+  }
+  40%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes loader-second-dot {
+  0% {
+    opacity: 1;
+  }
+  66.67%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes loader-third-dot {
+  0% {
+    opacity: 1;
+  }
+  33.33%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes loader-float {
+  50% {
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loader-text {
+    animation: none;
+  }
+}

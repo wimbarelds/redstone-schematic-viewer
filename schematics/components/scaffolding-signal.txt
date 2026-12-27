@@ -13,15 +13,16 @@ legend:
   L  = lever
   S  = smooth_stone
 
-slice { plane: xy }:
-  | .    | La 4   | . | .     |
-  | .    | Ob:u   | . | .     |
-  | .    | Sf     | . | .     |
-  | .    | Sf     | . | .     |
-  | .    | Sf     | . | .     |
-  | Sf 3 | Sf     | . | .     |
-  | S    | Td:u 2 | R | L:u 1 |
-  | .    | .      | S | S     |
+build:
+  slice { plane: xy }:
+    | .    | La 4   | . | .     |
+    | .    | Ob:u   | . | .     |
+    | .    | Sf     | . | .     |
+    | .    | Sf     | . | .     |
+    | .    | Sf     | . | .     |
+    | Sf 3 | Sf     | . | .     |
+    | S    | Td:u 2 | R | L:u 1 |
+    | .    | .      | S | S     |
 
 notes:
   1 = Input

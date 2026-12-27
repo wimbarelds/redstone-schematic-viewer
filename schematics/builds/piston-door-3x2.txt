@@ -1,0 +1,58 @@
+# 3x2 piston door
+tier: build
+category: doors
+layout: 3d
+author: Wim
+
+legend:
+  Y  = yellow_concrete
+  Sp = sticky_piston
+  Ph = piston_head
+  S  = smooth_stone
+  G  = white_stained_glass
+  R  = redstone_wire
+  Rt = redstone_torch
+  T  = target
+  Pp = polished_blackstone_pressure_plate
+  Ob = observer
+  Cb = waxed_copper_bulb
+  Cm = comparator
+
+# The door is closed here: the torch keeps all six pistons extended
+slice "door" { plane: xy }:
+  | . | . | R     | R     | R | R      | . | .     | .     | . | . |
+  | . | R | G     | G     | G | Sp:d*  | . | .     | .     | . | . |
+  | R | G | .     | .     | Y | Ph:ds  | Y | .     | .     | . | . |
+  | G | R | Sp:e* | Ph:es | Y | Y      | Y | Ph:ws | Sp:w* | R | . |
+  | R | G | Sp:e* | Ph:es | Y | Y      | Y | Ph:ws | Sp:w* | G | R |
+  | G | R | .     | .     | Y | Ph:us  | Y | .     | .     | R | G |
+  | . | G | R     | .     | . | Sp:u*  | . | .     | R     | G | . |
+  | . | . | G     | R     | R | Rt:u 3 | R | R     | G     | . | . |
+  | . | . | .     | G     | T | S      | T | G     | .     | . | . |
+
+# Under each plate, a bulb that is lit for as long as someone is on the plate
+slice "plate" { plane: zy }:
+  | . | .    | Pp 1 |
+  | . | .    | Ob:d |
+  | S | Cm:n | Cb 2 |
+  | R | G    | .    |
+  | S | .    | .    |
+
+slice "link" { plane: zy }:
+  | R | R |
+  | S | S |
+
+subcomponent "sensor":
+  insert "plate" { at: [0, 1, 0], repeat: { x: 3 } }
+  insert "link" { at: [1, 0, 1], overlap-mode: non-air }
+
+build { overlap-mode: non-air }:
+  insert "smooth_stone" { at: [3, 4, 0], repeat: { x: 5, z: 9 } }
+  insert "door" { at: [0, 1, 4], overlap: replace }
+  insert "sensor" { at: [4, 0, 1], overlap: replace }
+  insert "sensor" { at: [4, 0, 5], flip: z, overlap: replace }
+
+notes:
+  1 = Step on any plate to open the door. It closes when all plates are free again
+  2 = Has to be off while nobody is on the plate above it, or the door stays open
+  3 = Goes out as soon as one of the bulbs is lit, and all pistons pull back

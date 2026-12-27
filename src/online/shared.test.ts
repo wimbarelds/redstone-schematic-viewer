@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { composeDocument } from "../v2/compose";
-import { parseDocument } from "../v2/parser";
+import { composeDocument } from "../language/compose";
+import { parseDocument } from "../language/parser";
 import { isPath, replacePaths, splitPath, usedPaths } from "./shared";
 
 describe("shared paths", () => {
@@ -30,12 +30,14 @@ describe("schematics by strangers", () => {
     const scene = composeDocument(doc(40), {
       resolveSchematic: (path) => doc(Number(path.match(/\d+$/)![0])),
     });
-    expect(scene.errors.some(({ message }) => message.includes("inserts in all"))).toBe(true);
+    expect(scene.errors.some(({ message }) => message.includes("inserts and shapes in all"))).toBe(
+      true,
+    );
   });
 
   it("does not hang on huge inventories", () => {
     for (const list of ['["stone"] >> pad(pow(10, 400))', '[stack("stone", pow(10, 400))]']) {
-      const text = `legend:\n  S = stone\nslice { plane: xy }:\n  | S 1 |\nnotes:\n  1 = { inventory: ${list} } Many`;
+      const text = `legend:\n  S = stone\nbuild:\n  slice { plane: xy }:\n    | S 1 |\nnotes:\n  1 = { inventory: ${list} } Many`;
       expect(composeDocument(parseDocument(text)).errors).toHaveLength(1);
     }
   });

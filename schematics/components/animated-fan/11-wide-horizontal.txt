@@ -1,0 +1,88 @@
+# Animated fan
+variant: 11 wide horizontal
+tier: component
+layout: 3d
+author: Wim
+tags: buildstone, animation
+
+params:
+  exploded = false
+
+legend:
+  Td = pale_oak_trapdoor
+  Bk = black_concrete
+  Bw = polished_blackstone_brick_wall
+  Ob = observer
+  N  = note_block
+  H  = hopper
+  Pr = powered_rail
+  G  = glass
+  L  = lever
+  Rt = redstone_torch
+
+slice "trapdoors" { plane: xz }:
+  | .    | .    | Td:n | Td:n | Td:n | Td:n | Td:n | Td:n | Td:n | .    | .    |
+  | .    | Td:w | Td:n | Td:n | Td:n | Td:n | Td:n | Td:n | Td:n | Td:e | .    |
+  | Td:w | Td:w | Td:n | Td:n | Td:n | Td:n | Td:n | Td:n | Td:n | Td:e | Td:e |
+  | Td:w | Td:w | Td:w | Td:w | Td:n | Td:n | Td:n | Td:e | Td:e | Td:e | Td:e |
+  | Td:w | Td:w | Td:w | Td:w | Td:n | Td:n | Td:n | Td:e | Td:e | Td:e | Td:e |
+  | Td:w | Td:w | Td:w | Td:w | Td:w | .    | Td:e | Td:e | Td:e | Td:e | Td:e |
+  | Td:w | Td:w | Td:w | Td:w | Td:s | Td:s | Td:s | Td:e | Td:e | Td:e | Td:e |
+  | Td:w | Td:w | Td:w | Td:w | Td:s | Td:s | Td:s | Td:e | Td:e | Td:e | Td:e |
+  | Td:w | Td:w | Td:s | Td:s | Td:s | Td:s | Td:s | Td:s | Td:s | Td:e | Td:e |
+  | .    | Td:w | Td:s | Td:s | Td:s | Td:s | Td:s | Td:s | Td:s | Td:e | .    |
+  | .    | .    | Td:s | Td:s | Td:s | Td:s | Td:s | Td:s | Td:s | .    | .    |
+
+slice "hub" { plane: xy }:
+  | Bw |
+  | Bk |
+
+subcomponent "blades":
+  insert "black_concrete" { repeat: { x: 11, z: 11 } }
+  insert "trapdoors" { at: [0, 1, 0] }
+  insert "hub" { at: [5, 1, 5], overlap-mode: non-air }
+
+subcomponent "pixel-drivers" { overlap: replace }:
+  insert "observer:u" { at: [2, 0, 0], repeat: { x: 7, z: 11 } }
+  insert "observer:u" { at: [1, 0, 1], repeat: { x: 9, z: 9 } }
+  insert "observer:u" { at: [0, 0, 2], repeat: { x: 11, z: 7 } }
+  insert "air" { at: [5, 0, 5] }
+
+subcomponent "animation-slices":
+  slice { plane: xz, at: [0, 1, 0] }:
+    | .    | .    | Pr:e | Pr:e | Pr:e | Ob:e | N    | N    | N    | .    | .    |
+    | .    | N    | N    | Ob:e | N    | Ob:e | N    | Ob:e | N    | N    | .    |
+    | N    | N    | N    | Ob:e | N    | Ob:e | N    | Ob:e | N    | N    | Pr:n |
+    | N    | Ob:n | Ob:n | H:d  | N    | Ob:e | Ob:e | H:d  | Ob:s | Ob:s | Pr:n |
+    | N    | N    | N    | Ob:n | Ob:e | Ob:e | Ob:s | N    | N    | N    | Pr:n |
+    | Ob:n | Ob:n | Ob:n | Ob:n | Ob:n | G    | Ob:s | Ob:s | Ob:s | Ob:s | Ob:s |
+    | Pr:n | N    | N    | N    | Ob:n | Ob:w | Ob:w | Ob:s | N    | N    | N    |
+    | Pr:n | Ob:n | Ob:n | H:d  | Ob:w | Ob:w | N    | H:d  | Ob:s | Ob:s | N    |
+    | Pr:n | N    | N    | Ob:w | N    | Ob:w | N    | Ob:w | N    | N    | N    |
+    | .    | N    | N    | Ob:w | N 3  | Ob:w | N    | Ob:w | N    | N    | .    |
+    | .    | .    | N    | N    | N    | Ob:w | Pr:e | Pr:e | Pr:e | .    | .    |
+  insert "glass" { at: [2, 0, 0], repeat: { x: 3 } }
+  insert "glass" { at: [10, 0, 2], repeat: { z: 3 } }
+  insert "glass" { at: [0, 0, 6], repeat: { z: 3 } }
+  insert "glass" { at: [6, 0, 10], repeat: { x: 3 } }
+
+# Sends pulses into the loop above it, and stops them again
+slice "starter" { plane: xz }:
+  | L:w 1 | N      | .    | N    | Ob:w | N    |
+  | .     | Ob:s   | .    | N    | .    | Ob:n |
+  | .     | Ob:s   | Ob:e | N    | Ob:e | Ob:e |
+
+  | .     | Rt:u 2 | .    | .    | .    | .    |
+  | .     | .      | .    | Ob:u | .    | .    |
+  | .     | .      | .    | .    | .    | .    |
+
+build:
+  insert "starter" { at: [1, 0, 8] }
+  insert "animation-slices" { at: [0, exploded ? 4 : 1, 0], overlap-mode: non-air }
+  insert "pixel-drivers" { at: [0, exploded ? 8 : 3, 0] }
+  insert "blades" { at: [0, exploded ? 11 : 4, 0] }
+
+notes:
+  1 = Turns the fan on, with three blades, and off again
+  2 = While the lever is off, the torch keeps the note blocks above it powered, so that no pulse gets past them. When it goes out, that is the first pulse
+  3 = The other two pulses come in here, 8 game ticks apart. There is one loop for all pixels, also those around the hub, and a pulse goes round it in 24 game ticks
