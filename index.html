@@ -320,6 +320,14 @@
               <span>Hitboxes<small class="muted">Of mobs and minecarts</small></span></label
             >
             <label
+              ><input id="legend-keys" type="checkbox" />
+              <span
+                >Show legend key in material list<small class="muted"
+                  >What the text calls each block</small
+                ></span
+              ></label
+            >
+            <label
               ><input id="vt" type="checkbox" />
               <span
                 >Vanilla Tweaks<small class="muted"
@@ -330,6 +338,20 @@
                 ></span
               ></label
             >
+            <label
+              title="How much darker the sides of blocks are than the top. 100% is like in the game."
+            >
+              <span>Side shading</span>
+              <input id="side-shading" type="range" min="0" max="150" step="10" value="100" />
+              <output id="side-shading-text" for="side-shading"></output>
+            </label>
+            <label
+              title="How dark it is in the corners where blocks meet. 100% is like in the game."
+            >
+              <span>Corner shading</span>
+              <input id="corner-shading" type="range" min="0" max="150" step="10" value="100" />
+              <output id="corner-shading-text" for="corner-shading"></output>
+            </label>
             <fieldset id="hover-settings">
               <legend>Block under the pointer</legend>
               <label

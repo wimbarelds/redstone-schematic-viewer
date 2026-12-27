@@ -21,12 +21,23 @@ export interface BlockModelElement {
   to: number[];
   rotation?: { origin: Triple; axis: Axis; angle: number; rescale?: boolean };
   faces?: Partial<Record<Direction, Face>>;
+  /** Has all faces lit as if they face this way. Dust, torches and plants are as bright as the top of a block. */
+  shade_direction_override?: Direction;
 }
 
 type Textures = Record<string, string | { sprite: string }>;
 type Transform = { rotation?: Triple; translation?: Triple; scale?: Triple };
 /** How the model is turned for each way that an item is shown, such as "gui". */
 type Display = Record<string, Transform | undefined>;
+
+const FACING: Record<Direction, Triple> = {
+  up: [0, 1, 0],
+  down: [0, -1, 0],
+  north: [0, 0, -1],
+  south: [0, 0, 1],
+  west: [-1, 0, 0],
+  east: [1, 0, 0],
+};
 
 /** Which of the numbers of a UV each corner takes. */
 const CORNERS = {
@@ -54,6 +65,8 @@ export class BlockModel {
   private display: Display;
   /** Whether it is a flat picture, made of the textures layer0, layer1 and so on. */
   private generated = false;
+  /** Whether it is darker in the corners between blocks, which it is if no model says anything about it. */
+  private darkens: boolean | undefined;
 
   constructor(
     textures: Textures = {},
@@ -69,7 +82,9 @@ export class BlockModel {
 
   static fromJson(json: Record<string, any>) {
     const parent = json.parent === undefined ? undefined : Identifier.parse(json.parent);
-    return new BlockModel(json.textures, json.elements, parent, json.display);
+    const model = new BlockModel(json.textures, json.elements, parent, json.display);
+    model.darkens = json.ambientocclusion;
+    return model;
   }
 
   /** How it is turned to be shown as an item in a slot. */
@@ -96,7 +111,7 @@ export class BlockModel {
   }
 
   private elementQuads(
-    { from, to, faces, rotation }: BlockModelElement,
+    { from, to, faces, rotation, shade_direction_override: litAs }: BlockModelElement,
     atlas: Atlas,
     cull: Cull,
     tint?: (index: number) => Color,
@@ -124,7 +139,7 @@ export class BlockModel {
         u0 + Math.max(uv[0], uv[2]),
         v0 + Math.max(uv[1], uv[3]),
       ];
-      quads.push(new Quad(vertices, color, limit));
+      quads.push(new Quad(vertices, color, limit, litAs && FACING[litAs], this.darkens ?? true));
     };
 
     addFace(
@@ -224,6 +239,7 @@ export class BlockModel {
 
     parent.flatten(models);
     this.elements ??= parent.elements;
+    this.darkens ??= parent.darkens;
     this.textures = { ...parent.textures, ...this.textures };
     const ways = new Set([...Object.keys(parent.display), ...Object.keys(this.display)]);
     this.display = Object.fromEntries(

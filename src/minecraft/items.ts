@@ -17,6 +17,15 @@ const items = definitions as Json;
 
 export const isItem = (id: string) => Object.hasOwn(items, id);
 
+/** Blocks whose item has quite another name. */
+const PLACED_BY: Record<string, string> = { redstone_wire: "redstone", tripwire: "string" };
+
+/** The item that places a block, if there is one: for a wall torch, that is the torch. */
+export function itemOfBlock(id: string): string | undefined {
+  const item = PLACED_BY[id] ?? (isItem(id) ? id : id.replace("wall_", ""));
+  return isItem(item) && item !== "air" ? item : undefined;
+}
+
 let cachedItemIds: string[] | null = null;
 /** All valid Minecraft item IDs, sorted alphabetically. */
 export function allItemIds(): string[] {

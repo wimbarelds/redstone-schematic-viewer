@@ -270,6 +270,12 @@ build:
     expect(completeAt(`${head}fan.in<caret>`)?.items[0]?.insertText).toBe('"fan.inner-loop"');
   });
 
+  it("puts a name that is complete before longer ones", () => {
+    const first = (line: string) => completeAt(`legend:\n  X = ${line}<caret>`)?.items[0]?.label;
+    for (const name of ["stone", "lever", "repeater", "glass", "piston"])
+      expect(first(name)).toBe(name);
+  });
+
   it("offers the states of a block that is inserted by name", () => {
     const at = (line: string) => {
       const full = `subcomponent "a":\n  insert ${line}`;
