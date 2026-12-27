@@ -317,7 +317,8 @@ h2 {
 #settings-button {
   display: grid;
 }
-#view-buttons svg {
+#view-buttons svg,
+.part-eye svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
@@ -1010,8 +1011,129 @@ body.panel-collapsed #collapse::before {
 #layer-mode {
   padding: 5px 8px;
 }
+/* Beside the buttons, with a tree like that of the layers in an image editor. */
+#parts {
+  position: absolute;
+  top: 10px;
+  right: 56px;
+  display: flex;
+  flex-direction: column;
+  width: min(250px, 100% - 90px);
+  max-height: calc(100% - 20px);
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #0006;
+}
+#parts[hidden] {
+  display: none;
+}
+#parts header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+#parts h2 {
+  margin: 0;
+  font-size: 13px;
+}
+#parts-show-all {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+/* With everything on show, there is nothing to bring back. */
+#parts-show-all:disabled {
+  visibility: hidden;
+}
+#parts-tree {
+  overflow: auto;
+  padding: 4px;
+  overscroll-behavior: contain;
+}
+#parts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#parts ul ul {
+  margin-left: 14px;
+}
+.part {
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+}
+.part:hover {
+  background: #ffffff10;
+}
+#parts .part button {
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.part-eye {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+}
+.part-eye svg {
+  width: 17px;
+  height: 17px;
+}
+#parts .part-eye[aria-pressed="false"] {
+  color: var(--muted);
+}
+.part-name {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 3px 6px 3px 20px;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.part-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The arrow of a part with parts of its own. */
+.part-name[aria-expanded]::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 4px 0 -14px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: -45deg;
+}
+.part-name[aria-expanded="true"]::before {
+  rotate: 45deg;
+}
+.part.out-of-sight .part-name {
+  color: var(--muted);
+  opacity: 0.7;
+}
+#parts-button[aria-expanded="true"] {
+  background: var(--accent);
+  color: #06222f;
+}
 /* Phones. */
 @container (max-width: 480px) {
+  #parts {
+    top: 54px;
+    right: 10px;
+    max-height: calc(100% - 110px);
+  }
   #view-buttons,
   .button-stack {
     grid-auto-flow: column;
@@ -1029,7 +1151,7 @@ body.panel-collapsed #collapse::before {
   }
 }
 /* The mouse cannot reach these then. */
-#stage.flying :is(#layers-bar, #collapse) {
+#stage.flying :is(#layers-bar, #collapse, #parts) {
   display: none;
 }
 #canvas {
@@ -1379,25 +1501,47 @@ button[aria-pressed="true"] {
   background: #c6c6c6;
   border-radius: 4px;
 }
+/* One pixel of the game is 2px here. A bevel runs from "top" to "bottom", with "corner" where they meet. */
+.inventory .slot,
+.inventory.crafter .slot:not(.disabled)::before {
+  background:
+    linear-gradient(var(--corner) 0 0) 100% 0 / 2px 2px,
+    linear-gradient(var(--corner) 0 0) 0 100% / 2px 2px,
+    linear-gradient(var(--top) 0 0) 0 0 / 100% 2px,
+    linear-gradient(var(--top) 0 0) 0 0 / 2px 100%,
+    linear-gradient(var(--bottom) 0 0) 0 100% / 100% 2px,
+    linear-gradient(var(--bottom) 0 0) 100% 0 / 2px 100%,
+    var(--face);
+  background-repeat: no-repeat;
+}
 .inventory .slot {
+  --top: #373737;
+  --bottom: #fff;
+  --corner: #8b8b8b;
+  --face: #8b8b8b;
   position: relative;
   width: 36px;
   height: 36px;
-  background: #8b8b8b;
-  border: 2px solid;
-  border-color: #373737 #fff #fff #373737;
+  padding: 2px;
   box-sizing: border-box;
 }
-/* A crafter slot that has been switched off. */
-.inventory .slot.disabled::after {
+/* Slots of a crafter have a second bevel inside the first, behind the item. */
+.inventory.crafter .slot:not(.disabled)::before {
+  --top: #adadad;
+  --bottom: #737373;
   content: "";
   position: absolute;
-  inset: 4px;
-  background: #5a5a5a;
-  border: 2px solid;
-  border-color: #a8a8a8 #373737 #373737 #a8a8a8;
+  inset: 2px;
+}
+/* A crafter slot that has been switched off is raised instead of sunken. */
+.inventory .slot.disabled {
+  --top: #fff;
+  --bottom: #8b8b8b;
+  --corner: #b2b2b2;
+  --face: #c6c6c6;
 }
 .inventory img {
+  position: relative;
   display: block;
   width: 32px;
   height: 32px;
@@ -1405,8 +1549,8 @@ button[aria-pressed="true"] {
 }
 .inventory i {
   position: absolute;
-  right: 1px;
-  bottom: -2px;
+  right: 3px;
+  bottom: 0;
   color: #fff;
   font: bold 14px/1 monospace;
   text-shadow: 2px 2px #3f3f3f;

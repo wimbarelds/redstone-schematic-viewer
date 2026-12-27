@@ -3,6 +3,9 @@ import { Mesh, Structure, StructureRenderer } from "deepslate";
 import type { Quad, Resources } from "deepslate";
 import { mat4, vec3 } from "gl-matrix";
 import type { PlacedBlock, Vec } from "./blocks";
+import { createMeshDrawer, MAX_U16_QUADS, type MeshRenderer } from "./draw-mesh";
+import { hitboxOf } from "./hitboxes";
+import { slopeLiquids } from "./liquids";
 import {
   createMarkPainter,
   createMeasure,
@@ -17,7 +20,6 @@ import { fallbackProperties } from "./resources";
 import { buildVoxelShellTriangles } from "./voxel-outline";
 
 const FOV = (70 * Math.PI) / 180; // matches deepslate's projection
-const MAX_U16_QUADS = 16383;
 
 interface TransparentBatch {
   mesh: Mesh;
@@ -30,7 +32,7 @@ interface TransparentBatch {
   indexType: number;
 }
 
-interface InternalRenderer {
+interface InternalRenderer extends MeshRenderer {
   shaderProgram: WebGLProgram;
   atlasTexture: WebGLTexture;
   resources: Resources;
@@ -39,12 +41,7 @@ interface InternalRenderer {
   };
   setShader(shader: WebGLProgram): void;
   setTexture(texture: WebGLTexture, pixelSize?: number): void;
-  setVertexAttr(name: string, size: number, buffer?: WebGLBuffer): void;
   prepareDraw(viewMatrix: mat4): void;
-  drawMesh(
-    mesh: Mesh,
-    options: { pos?: boolean; color?: boolean; texture?: boolean; normal?: boolean },
-  ): void;
 }
 
 /** The full cube of a block, the edges of its model, or a line around how it looks on screen. */
@@ -97,8 +94,11 @@ export class Viewer {
   private renderer: StructureRenderer;
   private resources: Resources;
   private structure = new Structure([1, 1, 1]);
+  private hitboxes: Box[] = [];
+  private showHitboxes = false;
   private gl: WebGLRenderingContext;
   private uint32Indices: boolean;
+  private drawMesh: ReturnType<typeof createMeshDrawer>;
   private transparent: TransparentBatch | null = null;
   private maskProg: MaskProgram;
   private silhouetteProg: SilhouetteProgram;
@@ -151,6 +151,7 @@ export class Viewer {
     this.gl = canvas.getContext("webgl", { preserveDrawingBuffer: true })!;
     if (!this.gl) throw new Error("WebGL is not available in this browser.");
     this.uint32Indices = Boolean(this.gl.getExtension("OES_element_index_uint"));
+    this.drawMesh = createMeshDrawer(this.gl, this.uint32Indices);
     this.renderer = new StructureRenderer(this.gl, this.structure, resources, {
       useInvisibleBlockBuffer: false,
     });
@@ -296,6 +297,7 @@ export class Viewer {
     for (const { pos, id, properties } of blocks) {
       structure.addBlock(pos, "minecraft:" + id, { ...fallbackProperties(id), ...properties });
     }
+    this.hitboxes = blocks.map(hitboxOf).filter((box) => box !== undefined);
     const resized = size.join() !== this.size.join();
     // Another kind of view has another head-on side, so the 2D camera has to start over.
     const reframe = this.moved
@@ -528,6 +530,7 @@ export class Viewer {
       const { projMatrix: projection } = this.renderer as unknown as { projMatrix: mat4 };
       const flat = this.orthographic;
       const on = { projection, view: this.matrix, width, height, ratio, flat };
+      if (this.showHitboxes) this.painter.hitboxes(this.hitboxes, on);
       if (this.marks.length) {
         this.painter.marks(this.marks, on);
       }
@@ -659,13 +662,12 @@ export class Viewer {
     const chunks = subInternal.chunkBuilder.chunks.flatMap((x) =>
       (x ?? []).flatMap((y) => (y ?? []).flatMap((chunk) => (chunk ? [chunk] : []))),
     );
-    const attrs = { pos: true, color: true, texture: true, normal: true };
     subInternal.setShader(subInternal.shaderProgram);
     subInternal.setTexture(subInternal.atlasTexture, subInternal.resources.getPixelSize?.());
     subInternal.prepareDraw(this.matrix);
     for (const chunk of chunks) {
-      if (!chunk.mesh.isEmpty()) subInternal.drawMesh(chunk.mesh, attrs);
-      if (!chunk.transparentMesh.isEmpty()) subInternal.drawMesh(chunk.transparentMesh, attrs);
+      this.drawMesh(subInternal, chunk.mesh);
+      this.drawMesh(subInternal, chunk.transparentMesh);
     }
 
     // Fill clear glass interiors so clear glass cubes get an outer contour rather than hollow frames.
@@ -731,7 +733,13 @@ export class Viewer {
       for (const y of x) {
         if (!y) continue;
         for (const chunk of y) {
-          if (chunk && !chunk.transparentMesh.isEmpty()) {
+          if (!chunk) continue;
+          slopeLiquids(chunk.transparentMesh.quads, this.structure);
+          // Lava is not see-through, so it is in a mesh that is ready to be drawn.
+          if (slopeLiquids(chunk.mesh.quads, this.structure)) {
+            chunk.mesh.rebuild(gl, { pos: true, color: true, texture: true, normal: true });
+          }
+          if (!chunk.transparentMesh.isEmpty()) {
             for (const q of chunk.transparentMesh.quads) quads.push(q);
           }
         }
@@ -844,7 +852,6 @@ export class Viewer {
     const chunks = renderer.chunkBuilder.chunks.flatMap((x) =>
       (x ?? []).flatMap((y) => (y ?? []).flatMap((chunk) => (chunk ? [chunk] : []))),
     );
-    const attrs = { pos: true, color: true, texture: true, normal: true };
     // Preserve premultiplied Porter-Duff alpha in the transparent WebGL framebuffer.
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     renderer.setShader(renderer.shaderProgram);
@@ -852,7 +859,7 @@ export class Viewer {
     renderer.prepareDraw(matrix);
     gl.depthMask(true);
     for (const chunk of chunks) {
-      if (!chunk.mesh.isEmpty()) renderer.drawMesh(chunk.mesh, attrs);
+      this.drawMesh(renderer, chunk.mesh);
     }
     gl.depthMask(false);
     this.drawTransparent(renderer, matrix);
@@ -952,6 +959,11 @@ export class Viewer {
   }
 
   /** How to show which block the pointer is on. The width is in pixels. */
+  setHitboxes(show: boolean) {
+    this.showHitboxes = show;
+    this.draw();
+  }
+
   setHoverStyle(style: HoverStyle, width: number) {
     this.hoverStyle = style;
     this.hoverWidth = width;

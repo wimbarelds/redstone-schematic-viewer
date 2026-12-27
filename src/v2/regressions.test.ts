@@ -108,6 +108,49 @@ notes:
 });
 
 describe("state shorthand", () => {
+  it("turns any block that has a facing, and leaves others alone", () => {
+    const scene = run(`legend:
+  Sk = skeleton_wall_skull
+  St = oak_stairs
+  S  = stone
+slice { plane: xy }:
+  | Sk:w | St:n | S |
+`);
+    expect(scene.errors).toEqual([]);
+    const states = resolveBlocks(scene.cells, scene.size).blocks.map((b) => b.properties);
+    expect(states).toEqual([{ facing: "west" }, { facing: "north" }, {}]);
+  });
+
+  it("joins stairs in a corner like in the game", () => {
+    const scene = run(`legend:
+  St = oak_stairs
+slice { plane: xz }:
+  | St:su | St:su | St:wu |
+  | St:eu | .     | St:wu |
+  | St:eu | St:nu | St:nu |
+
+  | St:n | St:n | St:n[shape=straight] |
+  | St:w | .    | St:e |
+  | St:w | St:s | St:s |
+`);
+    expect(scene.errors).toEqual([]);
+    const joined = resolveBlocks(scene.cells, scene.size)
+      .blocks.filter(({ properties }) => (properties.shape ?? "straight") !== "straight")
+      .map(({ pos, properties: { facing, half, shape } }) => [pos.join(), facing, half, shape]);
+    expect(joined).toHaveLength(7);
+    expect(joined).toEqual(
+      expect.arrayContaining([
+        ["0,0,0", "south", "top", "outer_left"],
+        ["2,0,0", "west", "top", "outer_left"],
+        ["2,0,2", "north", "top", "outer_left"],
+        ["0,0,2", "east", "top", "outer_left"],
+        ["0,1,0", "north", undefined, "inner_left"],
+        ["2,1,2", "south", undefined, "inner_left"],
+        ["0,1,2", "west", undefined, "inner_left"],
+      ]),
+    );
+  });
+
   it("reads a powered comparator and a lit copper bulb", () => {
     const scene = composeDocument(
       parseDocument(`legend:
@@ -127,6 +170,34 @@ slice { plane: xy }:
       [undefined, undefined, "true"],
       [undefined, undefined, undefined],
       [undefined, "true", undefined],
+    ]);
+  });
+
+  it("reads a locked and a powered repeater, in cells and in inserts", () => {
+    const scene = composeDocument(
+      parseDocument(`legend:
+  Rp = repeater
+slice "row" { plane: xy }:
+  | Rp:w | Rp:w2= | Rp:w* |
+build:
+  insert "row"
+  insert "row" { at: [3, 0, 0], flip: x }
+  insert "repeater:e4=*" { at: [6, 0, 0] }
+`),
+    );
+    expect(scene.errors).toEqual([]);
+    const states = resolveBlocks(scene.cells, scene.size)
+      .blocks.sort((a, b) => a.pos[0] - b.pos[0])
+      .map((b) => b.properties);
+    // In the game, "facing" of a repeater is the side it reads from.
+    expect(states.map((p) => [p.facing, p.delay, p.locked, p.powered])).toEqual([
+      ["east", "1", "false", "false"],
+      ["east", "2", "true", "false"],
+      ["east", "1", "false", "true"],
+      ["west", "1", "false", "true"],
+      ["west", "2", "true", "false"],
+      ["west", "1", "false", "false"],
+      ["west", "4", "true", "true"],
     ]);
   });
 });
@@ -650,5 +721,153 @@ build:
     const src = 'legend:\n  R = redstone_dust\nbuild:\n  insert "redstone_dust"\n';
     expect(formatDocument(src)).toContain("R = redstone_dust");
     expect(messages(src)).toEqual([]);
+  });
+
+  it("does not connect walls to signs or carpets", () => {
+    const { cells, size } = run(`build:
+  insert "polished_tuff_wall" { at: [1, 0, 0] }
+  insert "warped_wall_sign:s" { at: [0, 0, 0] }
+  insert "brown_carpet" { at: [2, 0, 0] }
+`);
+    const wall = resolveBlocks(cells, size).blocks.find((b) => b.id === "polished_tuff_wall");
+    expect(wall?.properties).toMatchObject({ east: "none", west: "none" });
+  });
+
+  it("draws sheep, alone or sharing a cell, and turns them along", () => {
+    const { cells, size, errors } = run(`legend:
+  To = torch
+  Sh = lime_sheep
+slice "pen" { plane: xz }:
+  | To+Sh:e | Sh:n | Sh |
+build:
+  insert "pen" { rotate: 90cw }
+`);
+    expect(errors).toEqual([]);
+    const sheep = resolveBlocks(cells, size).blocks.filter((b) => b.id === "lime_sheep");
+    expect(sheep.map((b) => b.properties.facing)).toEqual(["south", "east", "south"]);
+    const upwards = run("legend:\n  Sh = red_sheep\n  S = stone\nslice:\n  | S+Sh:u |\n");
+    expect(upwards.errors.map((e) => e.message).join()).toContain("a mob can only face n e s w");
+  });
+
+  it("stands frogs and golems on the block that shares their cell", () => {
+    const { cells, size, errors } = run(`legend:
+  Td = iron_trapdoor
+  Fr = warm_frog
+  Ig = iron_golem
+slice { plane: xz }:
+  | Td+Fr:e | Td:u+Fr | Td:*+Fr | Ig |
+`);
+    expect(errors).toEqual([]);
+    const mobs = resolveBlocks(cells, size).blocks.filter((b) => /frog|golem/.test(b.id));
+    expect(mobs.map((b) => b.properties.lift)).toEqual(["3", "0", "0", "0"]);
+  });
+
+  it("connects panes to glass", () => {
+    const { cells, size } = run(`legend:
+  Gp = glass_pane
+  G = glass
+  Sg = lime_stained_glass
+slice { plane: xz }:
+  | G | Gp | Sg |
+`);
+    const pane = resolveBlocks(cells, size).blocks.find((b) => b.id === "glass_pane");
+    expect(pane?.properties).toMatchObject({ east: "true", west: "true", north: "false" });
+  });
+
+  it("connects dust to a target block", () => {
+    const { cells, size } = run(`legend:
+  R = redstone_wire
+  T = target
+slice { plane: xz }:
+  | .  | T |
+  | R  | R |
+`);
+    const dust = resolveBlocks(cells, size).blocks.find((b) => b.pos[0] === 1 && b.pos[2] === 1);
+    expect(dust?.properties).toMatchObject({ north: "side", west: "side", east: "none" });
+  });
+
+  it("shows the badge of a note in any layer of a slice, once for each note", () => {
+    const { cells } = run(`legend:
+  S = stone
+slice "layers" { plane: xz }:
+  | S 1 | S 2 |
+
+  | S   | S 2 |
+build:
+  insert "layers"
+notes:
+  1 = Only below
+  2 = In both layers
+`);
+    const badges = cells.filter((c) => c.primarySlice && c.cell.notes.length);
+    expect(badges.map((c) => [c.cell.notes, c.pos])).toEqual([
+      [[1], [0, 0, 0]],
+      [[2], [1, 1, 0]],
+    ]);
+  });
+
+  it("takes the level of water and lava after the symbol", () => {
+    const legend = `legend:
+  Wa = water
+  La = lava
+slice { plane: xz }:
+`;
+    const { cells, size, errors } = run(`${legend}  | Wa | Wa:7 | La:{1 + 2} |\n`);
+    expect(errors).toEqual([]);
+    const levels = resolveBlocks(cells, size).blocks.map((b) => b.properties.level);
+    expect(levels).toEqual([undefined, "7", "3"]);
+    for (const wrong of ["Wa:16", "Wa:e", "Wa:3[level=2]"])
+      expect(run(`${legend}  | ${wrong} |\n`).errors[0]?.message).toMatch(/level/);
+  });
+
+  it("marks the blocks of a slice or an insert that the pointer goes through", () => {
+    const { cells, errors } = run(`legend:
+  G = glass
+slice "wall" { plane: xy, interactive: false }:
+  | G |
+build:
+  insert "wall"
+  insert "wall" { at: [1, 0, 0], interactive: true }
+  insert "stone" { at: [2, 0, 0], interactive: false, rotate: 90cw }
+  insert "stone" { at: [3, 0, 0] }
+`);
+    expect(errors).toEqual([]);
+    expect(cells.map(({ cell }) => cell.interactive)).toEqual([false, true, false, undefined]);
+    const wrong = run('build:\n  insert "stone" { interactive: 3 }\n');
+    expect(wrong.errors[0]?.message).toMatch(/interactive must be true or false/);
+  });
+
+  it("takes the side that the top of a crafter faces as a second letter", () => {
+    const orientations = (row: string, options = "") => {
+      const { cells, size, errors } = run(`legend:
+  C = crafter
+slice "a" { plane: xz }:
+  | ${row} |
+build:
+  insert "a" { at: [0, 0, 0]${options} }
+`);
+      const found = resolveBlocks(cells, size).blocks.map(
+        ({ properties: p }) => p.orientation + (p.triggered === "true" ? "*" : ""),
+      );
+      return errors[0]?.message ?? found.join(" ");
+    };
+    expect(orientations("C:un | C:ue | C:us | C:uw")).toBe("up_north up_east up_south up_west");
+    expect(orientations("C:dn | C:de | C:ds | C:dw")).toBe(
+      "down_north down_east down_south down_west",
+    );
+    expect(orientations("C:n | C:e | C:s | C:w | C:eu")).toBe(
+      "north_up east_up south_up west_up east_up",
+    );
+    expect(orientations("C:u | C:d | C | C:* | C:ue* | C:w*")).toBe(
+      "up_north down_north south_up south_up* up_east* west_up*",
+    );
+    // Like in game, a crafter turns along as a whole, also if its top is not written down.
+    expect(orientations("C:ue*", ", rotate: 90cw")).toBe("up_south*");
+    expect(orientations("C:u", ", rotate: 90cw")).toBe("up_east");
+    expect(orientations("C:uw", ", rotate: 90cw")).toBe("up_north");
+    expect(orientations("C:uw", ", flip: x")).toBe("up_east");
+    expect(orientations("C:e*", ", rotate: 90cw")).toBe("south_up*");
+    expect(orientations("C:uu")).toMatch(/at its n, e, s or w side/);
+    expect(orientations("C:en")).toMatch(/always up/);
   });
 });

@@ -1,7 +1,8 @@
 // Bidirectional shorthand + raw `[k=v]` blockstate property model for slice cell autocomplete.
 import { CARTS } from "../carts";
 import { FRAMES } from "../frames";
-import { kindOf } from "../parser";
+import { MOBS } from "../mobs";
+import { crafterLetters, crafterOrientation, isBareState, kindOf, LIQUIDS } from "../parser";
 import type { BlockstateSchema } from "../resources";
 
 export interface PropOption {
@@ -131,13 +132,7 @@ export function parseRawCellToken(blockId: string, rawToken: string): ParsedCell
   const symbol = colon === -1 ? basePart : basePart.slice(0, colon);
   const state = colon === -1 ? "" : basePart.slice(colon + 1);
 
-  const bare =
-    (blockId === "redstone_wire" && state.startsWith("*")) ||
-    (blockId === "crafter" && state.startsWith("*")) ||
-    (blockId.endsWith("copper_bulb") && state.startsWith("*")) ||
-    (blockId === "note_block" && state.startsWith("*")) ||
-    (blockId.endsWith("_trapdoor") && state.startsWith("*")) ||
-    (FRAMES.has(blockId) && state.startsWith("="));
+  const bare = isBareState(blockId, state);
   const dir = bare ? "" : state.charAt(0);
   const setting = bare ? state : state.slice(1);
 
@@ -150,6 +145,10 @@ function shorthandPropNames(blockId: string): Set<string> {
   const kind = kindOf(blockId);
   if (!kind) return set;
 
+  if (LIQUIDS.has(blockId)) {
+    set.add("level");
+    return set;
+  }
   if (blockId.endsWith("copper_bulb")) {
     set.add("lit");
     return set;
@@ -176,18 +175,21 @@ function shorthandPropNames(blockId: string): Set<string> {
     return set;
   }
 
+  if (blockId === "crafter") return set.add("orientation").add("triggered");
   if (kind.dirs) set.add("facing");
-  if (blockId === "repeater") set.add("delay");
+  if (blockId === "repeater") set.add("delay").add("locked").add("powered");
   else if (blockId === "comparator") set.add("mode").add("powered");
   else if (blockId === "redstone_torch") set.add("lit");
   else if (blockId === "piston" || blockId === "sticky_piston") set.add("extended");
-  else if (blockId === "dropper" || blockId === "dispenser" || blockId === "crafter") {
+  else if (blockId === "dropper" || blockId === "dispenser") {
     set.add("triggered");
   } else if (blockId === "lever" || blockId.endsWith("_button")) {
     set.add("powered");
   } else if (blockId.endsWith("_trapdoor")) {
     set.add("half");
     set.add("open");
+  } else if (blockId.endsWith("_stairs")) {
+    set.add("half");
   } else if (blockId === "piston_head") {
     set.add("type");
   }
@@ -230,6 +232,12 @@ function makeOptionList(
       title: DIR_FULL[d] ?? d,
     }));
   }
+  if (isShorthand && propName === "orientation") {
+    return values.map((value) => {
+      const letters = crafterLetters(value);
+      return { value, label: letters, title: `${value} (:${letters})` };
+    });
+  }
   if (isShorthand && propName === "shape" && blockId === "rail") {
     return RAIL_SHAPES_ALL;
   }
@@ -256,15 +264,15 @@ export function getBlockPropertyGroups(
   const specs: PropertySpec[] = [];
   const seen = new Set<string>();
 
-  // Entities (`item_frame`, `glow_item_frame`, minecarts) only use shorthand facing (no `[k=v]` props).
-  if (FRAMES.has(blockId) || CARTS.has(blockId)) {
+  // Entities (`item_frame`, `glow_item_frame`, minecarts, mobs) only use shorthand facing (no `[k=v]` props).
+  if (FRAMES.has(blockId) || CARTS.has(blockId) || MOBS.has(blockId)) {
     const values = makeOptionList(blockId, "facing", [], true);
     return {
       primary: [
         {
           name: "facing",
           values,
-          defaultValue: FRAMES.has(blockId) ? "south" : "east",
+          defaultValue: CARTS.has(blockId) ? "east" : "south",
           shorthand: true,
         },
       ],
@@ -272,8 +280,7 @@ export function getBlockPropertyGroups(
     };
   }
 
-  // Ensure shorthand facing appears even when Minecraft splits standing/wall IDs (redstone_torch)
-  // or uses `orientation` (crafter).
+  // Ensure shorthand facing appears even when Minecraft splits standing/wall IDs (redstone_torch).
   if (shortSet.has("facing") && !schema.properties.has("facing")) {
     const values = makeOptionList(blockId, "facing", [], true);
     specs.push({
@@ -340,10 +347,15 @@ export function readCellProperties(
   if (blockId === "redstone_torch") {
     out.facing = parsed.dir ? (DIR_FULL[parsed.dir] ?? "up") : "up";
     out.lit = parsed.setting === "-" ? "false" : "true";
-  } else if (FRAMES.has(blockId)) {
+  } else if (FRAMES.has(blockId) || MOBS.has(blockId)) {
     out.facing = parsed.dir ? (DIR_FULL[parsed.dir] ?? "south") : "south";
   } else if (CARTS.has(blockId)) {
     out.facing = parsed.dir ? (DIR_FULL[parsed.dir] ?? "east") : "east";
+  } else if (LIQUIDS.has(blockId)) {
+    out.level = parsed.setting || "0";
+  } else if (blockId === "crafter") {
+    out.orientation = crafterOrientation(parsed.dir, parsed.setting);
+    out.triggered = String(parsed.setting.endsWith("*"));
   } else if (blockId.endsWith("copper_bulb")) {
     out.lit = parsed.setting === "*" ? "true" : "false";
   } else if (blockId === "note_block") {
@@ -397,16 +409,20 @@ export function readCellProperties(
       out.facing = DIR_FULL[parsed.dir]!;
     }
     if (blockId === "repeater") {
-      out.delay = /^[1-4]$/.test(parsed.setting) ? parsed.setting : "1";
+      out.delay = parsed.setting.match(/^[1-4]/)?.[0] ?? "1";
+      out.locked = String(parsed.setting.includes("="));
+      out.powered = String(parsed.setting.includes("*"));
     } else if (blockId === "comparator") {
       out.mode = parsed.setting.includes("-") ? "subtract" : "compare";
       out.powered = parsed.setting.includes("*") ? "true" : "false";
     } else if (blockId === "piston" || blockId === "sticky_piston") {
       out.extended = parsed.setting === "*" ? "true" : "false";
-    } else if (blockId === "dropper" || blockId === "dispenser" || blockId === "crafter") {
+    } else if (blockId === "dropper" || blockId === "dispenser") {
       out.triggered = parsed.setting === "*" ? "true" : "false";
     } else if (blockId === "lever" || blockId.endsWith("_button")) {
       out.powered = parsed.setting === "*" ? "true" : "false";
+    } else if (blockId.endsWith("_stairs")) {
+      out.half = parsed.setting === "u" ? "top" : "bottom";
     } else if (blockId === "piston_head") {
       out.type = parsed.setting === "s" ? "sticky" : "normal";
     }
@@ -443,7 +459,16 @@ export function applyCellProperty(
     delete rawProps[propName];
     current[propName] = nextValue;
 
-    if (blockId.endsWith("copper_bulb")) {
+    if (LIQUIDS.has(blockId)) {
+      dir = "";
+      setting = nextValue === "0" ? "" : nextValue;
+    } else if (blockId === "crafter") {
+      delete rawProps.orientation;
+      delete rawProps.triggered;
+      const letters = crafterLetters(current.orientation ?? "south_up");
+      dir = letters.charAt(0);
+      setting = letters.slice(1) + (current.triggered === "true" ? "*" : "");
+    } else if (blockId.endsWith("copper_bulb")) {
       dir = "";
       setting = nextValue === "true" ? "*" : "";
     } else if (blockId === "note_block") {
@@ -497,7 +522,7 @@ export function applyCellProperty(
       dir = DIR_SHORT[nextValue] ?? nextValue;
       // Preserve any `=item` suffix on the item frame.
       setting = parsed.setting.startsWith("=") ? parsed.setting : "";
-    } else if (CARTS.has(blockId)) {
+    } else if (CARTS.has(blockId) || MOBS.has(blockId)) {
       dir = DIR_SHORT[nextValue] ?? nextValue;
       setting = "";
     } else {
@@ -509,16 +534,21 @@ export function applyCellProperty(
       }
 
       if (blockId === "repeater") {
-        setting = current.delay && current.delay !== "1" ? current.delay : "";
+        const delay = current.delay && current.delay !== "1" ? current.delay : "";
+        const locked = current.locked === "true" ? "=" : "";
+        setting = delay + locked + (current.powered === "true" ? "*" : "");
       } else if (blockId === "comparator") {
         const subtract = current.mode === "subtract" ? "-" : "";
         setting = subtract + (current.powered === "true" ? "*" : "");
       } else if (blockId === "piston" || blockId === "sticky_piston") {
         setting = current.extended === "true" ? "*" : "";
-      } else if (blockId === "dropper" || blockId === "dispenser" || blockId === "crafter") {
+      } else if (blockId === "dropper" || blockId === "dispenser") {
         setting = current.triggered === "true" ? "*" : "";
       } else if (blockId === "lever" || blockId.endsWith("_button")) {
         setting = current.powered === "true" ? "*" : "";
+      } else if (blockId.endsWith("_stairs")) {
+        setting = current.half === "top" ? "u" : "";
+        if (setting) dir ||= DIR_SHORT[current.facing ?? ""] ?? "n";
       } else if (blockId === "piston_head") {
         setting = current.type === "sticky" ? "s" : "";
       }

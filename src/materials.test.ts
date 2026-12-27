@@ -49,6 +49,25 @@ describe("materials", () => {
     ).toEqual({ sticky_piston: 1, piston_head: 0, oak_slab: 3, oak_door: 1, candle: 3 });
   });
 
+  it("leaves out air and bedrock, but not what shares their cell", () => {
+    const legend = new Map([
+      ["B", "bedrock"],
+      ["_", "air"],
+    ]);
+    const frame = { id: "item_frame", dir: "u", item: "" };
+    const listed = listMaterials([cell("bedrock", { frame }), cell("stone")], legend);
+    expect(listed.map(({ id, count }) => [id, count])).toEqual([
+      ["item_frame", 1],
+      ["stone", 1],
+    ]);
+  });
+
+  it("counts a sheep that shares a cell", () => {
+    const shared = cell("torch", { mob: { id: "lime_sheep", dir: "e" } });
+    expect(counts([shared])).toEqual({ torch: 1, lime_sheep: 1 });
+    expect(holds(shared, "lime_sheep")).toBe(true);
+  });
+
   it("counts carts and frames that share a cell", () => {
     const shared = cell("rail", {
       cart: { id: "hopper_minecart", dir: "e" },

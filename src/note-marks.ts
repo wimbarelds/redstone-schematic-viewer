@@ -414,6 +414,18 @@ export function createMarkPainter(gl: WebGLRenderingContext, program: WebGLProgr
       }
       end();
     },
+    /** Draws the edges of these boxes, like the game does for hitboxes. */
+    hitboxes(boxes: Box[], on: MarkView) {
+      begin(on);
+      for (const box of boxes) {
+        setBox(box, 1.5 * on.ratio);
+        gl.disable(gl.DEPTH_TEST);
+        draw(edges, "#ffffff", 0.3);
+        gl.enable(gl.DEPTH_TEST);
+        draw(edges, "#ffffff", 1);
+      }
+      end();
+    },
     /** Draws the edges of the block at a position, or these lines within it. */
     wireframe([x, y, z]: Vec, lines: Line[] | undefined, width: number, on: MarkView) {
       if (lines && shape?.lines !== lines) {

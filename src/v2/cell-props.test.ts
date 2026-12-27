@@ -36,6 +36,36 @@ describe("cell-props", () => {
     expect(tok).toBe("C:e");
   });
 
+  it("writes a repeater's delay, lock and power as shorthand", () => {
+    const schema = blockstateSchema("repeater");
+    let tok = "Rp:w[powered=true]";
+    tok = applyCellProperty("repeater", tok, schema, "powered", "true");
+    expect(tok).toBe("Rp:w*");
+    tok = applyCellProperty("repeater", tok, schema, "delay", "2");
+    tok = applyCellProperty("repeater", tok, schema, "locked", "true");
+    expect(tok).toBe("Rp:w2=*");
+    expect(readCellProperties("repeater", tok, schema)).toMatchObject({
+      facing: "west",
+      delay: "2",
+      locked: "true",
+      powered: "true",
+    });
+    tok = applyCellProperty("repeater", tok, schema, "delay", "1");
+    tok = applyCellProperty("repeater", tok, schema, "powered", "false");
+    expect(tok).toBe("Rp:w=");
+  });
+
+  it("writes stairs that are upside down in short", () => {
+    const schema = blockstateSchema("oak_stairs");
+    expect(applyCellProperty("oak_stairs", "St", schema, "half", "top")).toBe("St:nu");
+    expect(applyCellProperty("oak_stairs", "St:nu", schema, "facing", "east")).toBe("St:eu");
+    expect(applyCellProperty("oak_stairs", "St:eu", schema, "half", "bottom")).toBe("St:e");
+    expect(readCellProperties("oak_stairs", "St:eu", schema)).toMatchObject({
+      facing: "east",
+      half: "top",
+    });
+  });
+
   it("handles trapdoor shorthand (facing, half, open) plus raw waterlogged", () => {
     const schema = blockstateSchema("oak_trapdoor");
     let tok = "Ot";
@@ -93,5 +123,30 @@ describe("cell-props", () => {
 
     const cartSchema = blockstateSchema("hopper_minecart");
     expect(applyCellProperty("hopper_minecart", "Mc", cartSchema, "facing", "north")).toBe("Mc:n");
+  });
+
+  it("writes the level of water after the symbol", () => {
+    const schema = blockstateSchema("water");
+    expect(applyCellProperty("water", "Wa", schema, "level", "3")).toBe("Wa:3");
+    expect(applyCellProperty("water", "Wa[level=5]", schema, "level", "4")).toBe("Wa:4");
+    expect(applyCellProperty("water", "Wa:3", schema, "level", "0")).toBe("Wa");
+    expect(readCellProperties("water", "Wa:3", schema).level).toBe("3");
+  });
+
+  it("writes how a crafter is turned in one or two letters", () => {
+    const schema = blockstateSchema("crafter");
+    const turn = (token: string, to: string) =>
+      applyCellProperty("crafter", token, schema, "orientation", to);
+    expect(turn("Cr", "up_east")).toBe("Cr:ue");
+    expect(turn("Cr:ue*", "west_up")).toBe("Cr:w*");
+    expect(turn("Cr[orientation=up_east]", "up_north")).toBe("Cr:u");
+    expect(applyCellProperty("crafter", "Cr:ds", schema, "triggered", "true")).toBe("Cr:ds*");
+    expect(readCellProperties("crafter", "Cr:ds*", schema)).toMatchObject({
+      orientation: "down_south",
+      triggered: "true",
+    });
+    const { primary } = getBlockPropertyGroups("crafter", schema);
+    expect(primary.map(({ name }) => name)).not.toContain("facing");
+    expect(primary[0]!.values.map(({ label }) => label)).toHaveLength(12);
   });
 });

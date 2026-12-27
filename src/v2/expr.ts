@@ -729,7 +729,21 @@ class ExprParser {
         span: this.span(tok.start, ident.end),
       };
     }
-    return this.parsePrimary();
+    return this.parseIndexed();
+  }
+
+  /** `colors[0]`: one item of a list. */
+  private parseIndexed(): ExprNode {
+    let node = this.parsePrimary();
+    while (this.peek().kind === "lbracket" && !this.peek().spaceBefore) {
+      this.next();
+      const index = this.parseTernary();
+      const close = this.peek();
+      if (close.kind !== "rbracket") this.fail('Expected "]" after the index.', close);
+      this.next();
+      node = { kind: "index", list: node, index, span: this.span(node.span.start, close.end) };
+    }
+    return node;
   }
 
   private parsePrimary(): ExprNode {
@@ -1122,6 +1136,8 @@ function hasPlaceholder(node: ExprNode): boolean {
       return node.args.some(hasPlaceholder);
     case "array":
       return node.elements.some(hasPlaceholder);
+    case "index":
+      return hasPlaceholder(node.list) || hasPlaceholder(node.index);
     case "object":
       return node.entries.some((e) => hasPlaceholder(e.value));
     default:
@@ -1276,6 +1292,22 @@ export function evalExpr(node: ExprNode, env: EvalEnv): Value {
     }
     case "array":
       return node.elements.map((el) => evalExpr(el, env));
+    case "index": {
+      const list = evalExpr(node.list, env);
+      if (!Array.isArray(list)) {
+        throw new EvalError(
+          `Only a list has items to pick with "[...]", not ${describeValue(list)}.`,
+          node.list.span,
+        );
+      }
+      const index = asNumber(evalExpr(node.index, env), "An index", node.index.span);
+      const item = list[index];
+      if (item === undefined) {
+        const range = list.length ? `they go from 0 to ${list.length - 1}` : "it is empty";
+        throw new EvalError(`The list has no item ${index}: ${range}.`, node.index.span);
+      }
+      return item;
+    }
     case "object": {
       const out: Record<string, Value> = {};
       for (const entry of node.entries) {

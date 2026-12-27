@@ -3,7 +3,7 @@
 // are kept apart from it, until you add them.
 import { deleteLocalSchematic, loadLocalLibrary, saveLocalSchematic } from "./local-library";
 import { account, onAccountChange } from "./online/account";
-import { usedPaths, type SharedPage } from "./online/shared";
+import { SAVE_TO_FILE, usedPaths, type SharedPage } from "./online/shared";
 import { ATTRIBUTES, readAttribute, readTags, type Attribute, type Attributes } from "./tags";
 import type { DocumentNode, Tier } from "./v2/ast";
 import { parseDocument } from "./v2/parser";
@@ -146,7 +146,11 @@ export function rebuildCatalog() {
     fam.variants.sort((a, b) => {
       const aStd = a.variant?.toLowerCase() === "standard" ? 0 : 1;
       const bStd = b.variant?.toLowerCase() === "standard" ? 0 : 1;
-      return aStd - bStd || (a.variant ?? "").localeCompare(b.variant ?? "");
+      // Numbers in order, so that "9 wide" comes before "11 wide".
+      return (
+        aStd - bStd ||
+        (a.variant ?? "").localeCompare(b.variant ?? "", undefined, { numeric: true })
+      );
     });
   }
 
@@ -226,6 +230,14 @@ export function saveToLocalLibrary(path: string, text: string): Entry {
   const clean = saveLocalSchematic(path, text);
   notifyCatalogChange();
   return entryByPath.get(clean)!;
+}
+
+/** Writes a schematic that comes with the app to its file, which only the dev server can do. */
+export async function saveToFile(path: string, text: string) {
+  const answer = await fetch(`${SAVE_TO_FILE}/${path}`, { method: "PUT", body: text });
+  if (!answer.ok) throw new Error(`Not saved: ${(await answer.text()) || answer.statusText}`);
+  builtInFiles[`../schematics/${path}.txt`] = text;
+  notifyCatalogChange();
 }
 
 /** Adds a copy of what someone shares to this browser, along with the parts it uses. */

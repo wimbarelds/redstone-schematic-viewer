@@ -1,0 +1,71 @@
+# Animated fan
+variant: 11 wide
+tier: component
+layout: 3d
+author: Wim
+tags: buildstone, animation
+
+imports:
+  fan = "components/animated-fan/9-wide"
+
+params:
+  exploded = false
+
+legend:
+  Td = pale_oak_trapdoor
+  W  = stripped_pale_oak_wood
+  Ob = observer
+  N  = note_block
+  H  = hopper
+  R  = redstone_wire
+  Pr = powered_rail
+  G  = glass
+  Bc = brown_carpet
+
+slice "trapdoors" { plane: xy }:
+  | .     | .     | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | .     | .     |
+  | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu |
+  | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu |
+  | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu |
+  | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu |
+  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | W     | Td:nu | Td:nu | Td:nu | Td:nu | Td:nu |
+  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  |
+  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  |
+  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  |
+  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  |
+  | .     | .     | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | Td:n  | .     | .     |
+
+subcomponent "blades":
+  insert "deepslate_tiles" { repeat: { x: 11, y: 11 } }
+  insert "trapdoors" { at: [0, 0, 1] }
+  insert "fan.hub" { at: [5, 5, 2] }
+
+subcomponent "pixel-drivers" { overlap: replace }:
+  insert "observer:s" { at: [2, 0, 0], repeat: { x: 7, y: 11 } }
+  insert "observer:s" { at: [0, 1, 0], repeat: { x: 11, y: 9 } }
+  insert "air" { at: [4, 4, 0], repeat: { x: 3, y: 3 } }
+
+slice "animation-slices" { plane: xy }:
+  | .    | .    | .    | .    | .    | .    | Bc   | Bc   | .    | .    | .    |
+  | Bc   | Bc   | Pr:e | Pr:e | Pr:e | Ob:e | N    | N    | Ob:e | .    | .    |
+  | N    | N    | N    | Ob:e | N    | Ob:e | N    | Ob:e | R    | R    | Pr:e |
+  | Ob:u | N    | N    | Ob:e | N    | Ob:e | N    | Ob:e | N 2  | N    | Ob:d |
+  | N    | Ob:u | Ob:u | H:d  | N    | Ob:e | Ob:e | H:d  | Ob:d | Ob:d | N    |
+  | N    | N    | N    | Ob:u | .    | .    | .    | N    | N    | N    | N    |
+  | Ob:u | Ob:u | Ob:u | Ob:u | .    | .    | .    | Ob:d | Ob:d | Ob:d | Ob:d |
+  | N    | N    | N    | N    | .    | .    | .    | Ob:d | N    | N    | N    |
+  | N    | Ob:u | Ob:u | H:d  | Ob:w | Ob:w | N    | H:d  | Ob:d | Ob:d | N    |
+  | Ob:u | N    | N    | Ob:w | N    | Ob:w | N    | Ob:w | N    | N    | Ob:d |
+  | Pr:e | Pr:e | N    | Ob:w | N    | Ob:w | N    | Ob:w | N    | N    | N    |
+  | G    | G    | Ob:w | N    | N    | Ob:w | Pr:e | Pr:e | Pr:e | .    | .    |
+  | .    | .    | .    | .    | .    | .    | G    | G    | G    | .    | .    |
+
+build:
+  insert "fan.inner-loop" { at: [2, 2, 0] }
+  insert "brown_carpet" { at: [5, 6, 1], overlap-mode: non-air }
+  insert "animation-slices" { at: [0, 0, exploded ? 5 : 1], overlap-mode: non-air }
+  insert "pixel-drivers" { at: [0, 1, exploded ? 8 : 2], overlap-mode: non-air }
+  insert "blades" { at: [0, 1, exploded ? 11 : 3] }
+
+notes:
+  2 = Outer loop, for all other pixels. A pulse comes by here 2 game ticks after it does at the mark of the inner loop, so that they turn together

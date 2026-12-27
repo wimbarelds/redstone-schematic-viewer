@@ -1,0 +1,51 @@
+# 0-tick pulse generator
+tier: component
+category: signals
+layout: 3d
+author: carbsna
+tags: pulse, timing, 0-tick
+
+legend:
+  R  = redstone_wire
+  Rt = redstone_torch
+  Rp = repeater
+  Rb = redstone_block
+  A  = polished_andesite
+  Sp = sticky_piston
+  Sl = slime_block
+  Lv = lever
+
+# The pistons pass the slime back and forth
+slice "unit" { plane: xy }:
+  | Sp:e | .  | Sl | Sp:w |
+  | .    | Rb | Sl | A    |
+
+# Starts the next unit one step later
+slice "link" { plane: xy }:
+  | R | Rp:s |
+  | A | A    |
+
+# The generator is switched off here
+slice "circuit" { plane: xz }:
+  | R   | Rt:n-   |
+  | .   | .       |
+  | R:* | Lv:s* 1 |
+  | .   | .       |
+  | R   | .       |
+  | R   | .       |
+  | R   | .       |
+  | R   | .       |
+  | R 2 | .       |
+
+build { overlap-mode: non-air }:
+  insert "bedrock" { at: [0, 0, 0], repeat: { x: 4, z: 9 } }
+  insert "circuit" { at: [2, 1, 0] }
+  insert "unit" { at: [0, 2, 0], repeat: { z: 3 }, repeat-gap: { z: 1 } }
+  insert "link" { at: [2, 1, 1], repeat: { z: 2 }, repeat-gap: { z: 1 } }
+  insert "polished_andesite" { at: [0, 3, 5], repeat: { x: 2 }, repeat-gap: { x: 2 } }
+  # Needed for the timing
+  insert "scaffolding" { at: [0, 4, 0], repeat: { x: 2, z: 6 }, repeat-gap: { x: 2 } }
+
+notes:
+  1 = Turn off to start the generator
+  2 = Output: a 0-tick pulse in every game tick. The dust can be up to 6 blocks longer

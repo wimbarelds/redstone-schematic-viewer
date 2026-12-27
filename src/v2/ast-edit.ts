@@ -418,6 +418,8 @@ function blocksOf(scene: ComposedScene): string {
         cell.rawProps,
         cell.cart,
         cell.frame,
+        cell.mob,
+        cell.interactive,
       ]);
     })
     .sort()

@@ -3,19 +3,27 @@ import type { HoverStyle } from "./viewer";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const KEYS = { style: "hover-style", width: "hover-width", notes: "show-notes" };
+const KEYS = {
+  style: "hover-style",
+  width: "hover-width",
+  notes: "show-notes",
+  hitboxes: "show-hitboxes",
+};
 
 interface SettingsCallbacks {
   /** Runs at once too, with what was saved. */
   onHoverStyle: (style: HoverStyle, width: number) => void;
   onNotes: () => void;
+  /** Runs at once too, with what was saved. */
+  onHitboxes: (show: boolean) => void;
 }
 
-export function setUpSettings({ onHoverStyle, onNotes }: SettingsCallbacks) {
+export function setUpSettings({ onHoverStyle, onNotes, onHitboxes }: SettingsCallbacks) {
   const button = $("settings-button");
   const panel = $("settings");
   const width = $<HTMLInputElement>("hover-width");
   const notes = $<HTMLInputElement>("badges");
+  const hitboxes = $<HTMLInputElement>("hitboxes");
   const styles = [...panel.querySelectorAll<HTMLInputElement>('[name="hover-style"]')];
 
   const savedStyle = localStorage.getItem(KEYS.style);
@@ -39,6 +47,11 @@ export function setUpSettings({ onHoverStyle, onNotes }: SettingsCallbacks) {
     localStorage.setItem(KEYS.notes, notes.checked ? "1" : "0");
     onNotes();
   });
+  hitboxes.checked = localStorage.getItem(KEYS.hitboxes) === "1";
+  hitboxes.addEventListener("change", () => {
+    localStorage.setItem(KEYS.hitboxes, hitboxes.checked ? "1" : "0");
+    onHitboxes(hitboxes.checked);
+  });
   panel.addEventListener("beforetoggle", (event) => {
     if ((event as ToggleEvent).newState !== "open") return;
     const { left, top } = button.getBoundingClientRect();
@@ -46,4 +59,5 @@ export function setUpSettings({ onHoverStyle, onNotes }: SettingsCallbacks) {
     panel.style.right = `${document.documentElement.clientWidth - left + 8}px`;
   });
   applyHover();
+  onHitboxes(hitboxes.checked);
 }

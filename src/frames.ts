@@ -1,5 +1,6 @@
 // Item frames are entities in game, so deepslate has no model for them mounted on a wall. Each frame, with the item
 // in it, is registered as a block model of its own: see addFrame in resources.ts.
+import type { FrameItem } from "./frame-items";
 import type { Cell } from "./parser";
 
 type Json = Record<string, any>;
@@ -21,21 +22,14 @@ export function frameOf(cell: Cell): Frame | undefined {
 }
 
 /** The frame is modelled hanging on the south wall of its cell, facing north. */
-export function frameModel(frame: string, item: string, template: Json[], texture?: string): Json {
-  const elements = [...template];
-  if (texture)
-    elements.push({
-      from: [4, 4, 15.1],
-      to: [12, 12, 15.5],
-      faces: { north: { uv: [0, 0, 16, 16], texture: "#item" } },
-    });
+export function frameModel(frame: string, template: Json[], item?: FrameItem): Json {
   return {
     textures: {
       wood: "minecraft:block/birch_planks",
       back: `minecraft:block/${frame}`,
-      ...(texture && { item: `minecraft:${texture}` }),
+      ...item?.textures,
     },
-    elements,
+    elements: [...template, ...(item?.elements ?? [])],
   };
 }
 

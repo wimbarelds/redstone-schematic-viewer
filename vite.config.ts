@@ -1,6 +1,8 @@
 import { defineConfig } from "vite-plus";
+import { saveToFile } from "./scripts/save-to-file";
 
 export default defineConfig({
+  plugins: [saveToFile()],
   fmt: { ignorePatterns: ["mcmeta/**", "public/**", "dist/**"] },
   lint: {
     ignorePatterns: ["mcmeta/**", "public/**", "dist/**"],

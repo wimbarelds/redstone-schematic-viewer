@@ -1,7 +1,8 @@
 import { CARTS, RAILS } from "../../carts";
 import { FRAMES } from "../../frames";
+import { MOBS } from "../../mobs";
 import type { Inventory, Stack } from "../../items";
-import { kindOf, type Cell, type Dir } from "../../parser";
+import { isBareState, kindOf, LIQUIDS, type Cell, type Dir } from "../../parser";
 import type { Diagnostic, ExprNode, Span } from "../ast";
 import {
   EvalError,
@@ -116,7 +117,7 @@ export function parseCellToken(
   };
   const [rawBase, rider, ...rest] = token.split("+");
   if (rest.length) {
-    return fail("a cell holds at most one rider, a minecart on a rail or an item frame.");
+    return fail("a cell holds at most one rider: a minecart on a rail, an item frame or a mob.");
   }
   const { clean: base, rawProps } = extractRawProps(rawBase, span, errors);
   const cleanBase = base.replace(/^minecraft:/, "");
@@ -132,15 +133,10 @@ export function parseCellToken(
   if (!id) return fail(`"${symbol}" is not in the legend.`);
 
   const kind = kindOf(id);
-  const bare =
-    (id === "redstone_wire" && state.startsWith("*")) ||
-    (id === "crafter" && state.startsWith("*")) ||
-    (id.endsWith("copper_bulb") && state.startsWith("*")) ||
-    (id === "note_block" && state.startsWith("*")) ||
-    (id.endsWith("_trapdoor") && state.startsWith("*")) ||
-    (FRAMES.has(id) && state.startsWith("="));
+  const bare = isBareState(id, state);
   const dir = bare ? "" : state.charAt(0);
   const setting = bare ? state : state.slice(1);
+  if (dir && LIQUIDS.has(id)) return fail(`${id} takes a level from 0 (source) to 15.`);
   if (dir && !ALL_DIRS.includes(dir)) return fail("direction must be one of n e s w u d.");
   if (kind) {
     if (!dir && kind.dirs && !kind.optional) {
@@ -154,6 +150,7 @@ export function parseCellToken(
       );
     }
     if (setting && !kind.setting?.test(setting)) {
+      if (LIQUIDS.has(id)) return fail(`${id} takes a level from 0 (source) to 15.`);
       return fail(`"${setting}" is not a valid setting for ${id}.`);
     }
   } else if (setting) {
@@ -168,9 +165,23 @@ export function parseCellToken(
   if (id === "rail" && /[ew]/.test(setting) && !"ns".includes(dir)) {
     return fail('a curved rail is written north or south first, such as "ne" or "sw".');
   }
+  if (LIQUIDS.has(id) && setting && rawProps?.level) {
+    return fail("the level is given twice.");
+  }
   const across = (d: string) => ("ns".includes(d) ? "ew" : "ns");
   if (id === "chest" && setting && !across(dir).includes(setting)) {
     return fail("a chest joins to one of its sides, not its front or back.");
+  }
+  if (
+    id === "crafter" &&
+    /^[neswu]/.test(setting) &&
+    "ud".includes(dir) === setting.startsWith("u")
+  ) {
+    return fail(
+      "ud".includes(dir)
+        ? `the top of a crafter that faces ${dir === "u" ? "up" : "down"} is at its n, e, s or w side.`
+        : "the top of a crafter that faces sideways is always up.",
+    );
   }
   if (FRAMES.has(id) && setting && !isItem(setting.slice(1))) {
     return fail(`"${setting.slice(1)}" is not a Minecraft item id.`);
@@ -199,6 +210,13 @@ export function parseCellToken(
       return cell;
     }
     const cartDir = cartState;
+    if (cartId && MOBS.has(cartId)) {
+      if (more.length || cartDir.length > 1 || (cartDir && !HORIZONTAL.includes(cartDir))) {
+        return fail("a mob can only face n e s w.");
+      }
+      cell.mob = { id: cartId, dir: cartDir as Dir | "" };
+      return cell;
+    }
     if (!RAILS.has(id)) return fail("only a rail can have a minecart on it.");
     if (!cartId || !CARTS.has(cartId)) return fail(`"${cartSymbol}" is not a minecart.`);
     if (more.length || cartDir.length > 1 || (cartDir && !HORIZONTAL.includes(cartDir))) {

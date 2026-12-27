@@ -26,18 +26,25 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
 - **Browse:** search the library by name, category, tag, author or block, with filters for each of them.
   Picking a schematic opens it in the Viewer.
 - **Viewer:** Hover a block for its state, in the corner of the scene, and its notes,
-  or edit the source beside the view, with completion and highlighting. Drag the divider to resize the source
+  or edit the source beside the view, with completion and highlighting. Click a block to find it in the source, or
+  put the caret on any part of the source to outline its blocks: they stay selected until you select something else
+  or click beside the build. Drag the divider to resize the source
   panel, or hide it. The buttons on the scene fill the window with it,
   reset the view or show it in 2D.
   **Fly** moves you through the build like a spectator in Minecraft: look with the mouse, move with WASD, Space and
   Shift, scroll to change speed and press Escape to stop. The layers menu shows
-  a single layer, or the build from a layer up or down. Notes and materials
-  are docked below the scene. **Materials** counts the blocks on show: click one to outline it in the scene.
+  a single layer, or the build from a layer up or down. The parts button opens a tree of what the build is made of:
+  click an eye to hide or show a part, or Alt+click it to see only that part. Point at a part to outline its blocks.
+  Notes and materials
+  are docked below the scene. **Materials** counts the blocks on show, except air and bedrock: click one to outline it in the scene.
   Blocks with a note have a frame in the colour of that note: point at a note in the list to make its blocks stand out.
   The gear opens the settings: notes, Vanilla Tweaks textures, and how the block under the pointer is outlined.
 - **Composer:** place components and single blocks with **Add Component**, then move, rotate, flip,
   repeat or group them. With items selected, the arrow keys move them in the horizontal plane, Page Up and
   Page Down move them up and down (hold Shift for 5 blocks), Delete removes them and Escape clears the selection.
+- **Saving:** Ctrl+S saves to where the schematic came from: online, or in this browser. It asks for a place if there
+  is none yet. If you run the app with `vp dev`, it writes the schematics of this repository to their files in
+  `schematics/`.
 - **Your library:** **Save to Library** keeps a schematic online if you are signed in, and otherwise in this
   browser. **Export** downloads all that you saved or added as a zip. Unsaved edits are lost when you pick another
   schematic, and saving under an existing name replaces it.
@@ -100,13 +107,14 @@ To download everything that is stored: `pnpm wrangler d1 export DB --remote --ou
   - `derived:` evaluates expressions and `>>` pipe chains (`items = delay-ticks / 8 >> round >> clamp(1, 320)`). All binary operators require surrounding spaces; `_` acts as a pipe placeholder (`>> stack("cobblestone", _)`).
 - **Slices:** `slice ["name"] { plane: xy | xz | zy }:` holds indented pipe-delimited table rows (`| S | Rp:e2 | . |`; blank cells or `.` are air). Blank lines between indented rows stack additional layers along the plane's orthogonal axis (`+z` for `xy`, `+y` for `xz`, `+x` for `zy`). Cells support `{expr}` interpolation (`Rp:e{rem}`) and raw Minecraft blockstate overrides (`Cb[lit=true]`, `Cp[level=7]`).
 - **Composition (`imports:`, `subcomponent`, `build`):**
-  - `imports:` (top-level only) binds library schematics (`clock = "components/etho-hopper-clock"`).
-  - `subcomponent "name" { stack: z }:` defines a private reusable assembly; `build:` is the root scene. A subcomponent may declare its own `params:`, `derived:`, `legend:` and local named `slice`s (in that order) before its `insert` / inline `slice:` body.
-  - `insert <target> { ... }` places a local slice/subcomponent, imported schematic, or any Minecraft block ID as an implicit 1×1×1 component (`insert "smooth_stone" { repeat: { x: 6, z: 4 } }`).
+  - `imports:` (top-level only) binds library schematics (`clock = "components/etho-hopper-clock"`). A dot picks one part of it, a subcomponent or a named slice, in quotes: `insert "fan.inner-loop"`. The part keeps the legend, notes and parameter defaults of its own file, and `params:` sets what the subcomponent itself declares.
+  - `subcomponent "name" { stack: z }:` defines a reusable assembly; `build:` is the root scene. A subcomponent may declare its own `params:`, `derived:`, `legend:` and local named `slice`s (in that order) before its `insert` / inline `slice:` body.
+  - `insert <target> { ... }` places a local slice/subcomponent, imported schematic, or any Minecraft block ID as an implicit 1×1×1 component (`insert "smooth_stone" { repeat: { x: 6, z: 4 } }`). `insert "air"` with `overlap: replace` clears blocks.
   - `params:` on an `insert` must name parameters that the target declares. They are read for each repeated copy, with `repeat-index-x`, `repeat-index-y`, and `repeat-index-z` always available (`0` on non-repeating axes), plus `repeat-index` on single-axis repeats.
-  - Options: `at: [x, y, z]`, `rotate: 90cw | 90ccw | 180 | 270`, `flip: x | z`, `repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]`, `repeat-step`, `repeat-gap`, `overlap: error | replace | keep` (default `error`), `overlap-mode: bounding-box | non-air` (default `bounding-box`), `repeat-overlap`, and `params: { ... }`.
+  - Options: `at: [x, y, z]`, `rotate: 90cw | 90ccw | 180 | 270`, `flip: x | z`, `repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]`, `repeat-step`, `repeat-gap`, `overlap: error | replace | keep` (default `error`), `overlap-mode: bounding-box | non-air` (default `bounding-box`), `repeat-overlap`, `interactive: false` (the pointer goes through to what is behind; also on a `slice`), and `params: { ... }`.
+- **Lists:** `colors = ["white", "orange", "red"]`, and `colors[index]` picks one. The first is `colors[0]`, like `repeat-index`. Join text with `+`: `Sg = colors[index] + "_stained_glass"`.
 - **Values and scopes:** block IDs are built-in values, so `legend:` entries and parameters can use them unquoted (`Sk = sticky-block`). A subcomponent sees its own names, then the document's; `inner.`, `outer.` and `global.` pick one explicitly. Choose between values with `a ? b : c`, for example `repeat-index >> even ? slime_block : honey_block`.
-- **Block cell notation:** `symbol[:direction[setting]]` (e.g. `Rp:e2`, `Cm:w-`, `Sp:e*`, `Dr:u*`, `Cb:*`, `N:*`, `Rt:e-`, `Ph:es`, `R:*7`, `Td:wu*`, `Ch:se Ch:sw`, `Rl:e+M`, `Cm:w+If:e=diamond`). A trailing number attaches a note (`H:e 1`).
+- **Block cell notation:** `symbol[:direction[setting]]` (e.g. `Rp:e2`, `Rp:e2=*` for a repeater that is locked and powered, `Cm:w-`, `Sp:e*`, `Dr:u*`, `Cb:*`, `N:*`, `Rt:e-`, `Ph:es`, `R:*7`, `Td:wu*`, `St:eu` for upside-down stairs (corners join by themselves), `Ch:se Ch:sw`, `Rl:e+M`, `Wa:3` for water that flowed 3 blocks, `Cr:ue` for a crafter facing up with its top to the east, `Cm:w+If:e=diamond`, `To+Sh:e`). A trailing number attaches a note (`H:e 1`).
 - **Notes & inventories:** `1 = { inventory: [stack("cobblestone", items) >> pad(5)] } Some text` (or literal slots `['cobblestone:41', '', null]`).
 
 The renderer draws the layout only; it does not simulate redstone.

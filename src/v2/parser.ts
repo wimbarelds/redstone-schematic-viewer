@@ -556,7 +556,15 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
 
     const targetRes = parseExpr(source, pos, targetEnd, sourceMap);
     if (targetRes.error || !targetRes.node) {
-      if (targetRes.error) errors.push(targetRes.error);
+      const written = source.slice(pos, targetEnd);
+      const alias = written.match(/^([^\s."']+)\.[\w.-]+$/)?.[1];
+      if (doc.imports.some((i) => i.alias === alias)) {
+        addError(
+          `Line ${line.lineNo}: a part of an import is written in quotes: insert "${written}".`,
+          pos,
+          targetEnd,
+        );
+      } else if (targetRes.error) errors.push(targetRes.error);
       return { nextIdx: lineIdx + 1 };
     }
 

@@ -37,6 +37,9 @@ export interface SharedPage {
   next?: string;
 }
 
+/** Where the dev server takes in schematics to write to their files. */
+export const SAVE_TO_FILE = "/__schematics";
+
 export const MAX_TEXT = 64 * 1024;
 export const MAX_SAVED = 500;
 

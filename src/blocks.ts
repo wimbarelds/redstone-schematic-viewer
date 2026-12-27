@@ -1,8 +1,11 @@
 // Turns 3D composed cells into Minecraft block states ready for deepslate rendering.
 import { doubleChestId } from "./chests";
 import { CARTS, RAILS } from "./carts";
+import { liftOf, MOBS } from "./mobs";
 import type { Frame } from "./frames";
 import type { Cell, Dir } from "./parser";
+import { crafterOrientation, LIQUIDS } from "./parser";
+import { blockstateSchema } from "./resources";
 import type { CellProvenance, PlacedCell } from "./v2/compose";
 
 export type Vec = [number, number, number];
@@ -18,6 +21,8 @@ export interface PlacedBlock {
   instanceId?: string;
   /** Source AST provenance in the root document (for editor caret -> 3D highlighting). */
   provenance?: CellProvenance;
+  /** The parts of the build it belongs to: see `ScenePart`. */
+  part?: string;
 }
 
 const NAMES: Record<Dir, string> = {
@@ -60,6 +65,7 @@ const NOT_SOLID = new Set([
   "piston_head",
   ...RAILS,
   ...CARTS,
+  ...MOBS,
 ]);
 
 export function resolveBlocks(
@@ -72,24 +78,18 @@ export function resolveBlocks(
     cells.set(item.pos.join(), item.cell);
   }
   const at = ([x, y, z]: Vec, [dx, dy, dz]: Vec) => cells.get([x + dx, y + dy, z + dz].join());
-  const blocks = placed.flatMap(({ pos, cell, primarySlice, instanceId, provenance }) => {
+  const blocks = placed.flatMap(({ pos, cell, primarySlice, instanceId, provenance, part }) => {
     const [rawId, baseProps] = withCart(cell, blockState(cell, pos, at, flatDust));
     const properties = cell.rawProps ? { ...baseProps, ...cell.rawProps } : baseProps;
     const entries: PlacedBlock[] = [
-      { pos, id: rawId, properties, cell, primarySlice, instanceId, provenance },
+      { pos, id: rawId, properties, cell, primarySlice, instanceId, provenance, part },
     ];
-    // A frame beside a block fills the same cell as it.
-    if (cell.frame) {
-      entries.push({
-        pos,
-        id: cell.frame.id,
-        properties: frameState(cell.frame),
-        cell,
-        primarySlice,
-        instanceId,
-        provenance,
-      });
-    }
+    // These fill the same cell as the block.
+    const share = (id: string, properties: Record<string, string>) =>
+      entries.push({ pos, id, properties, cell, primarySlice, instanceId, provenance, part });
+    if (cell.frame) share(cell.frame.id, frameState(cell.frame));
+    if (cell.mob)
+      share(cell.mob.id, { facing: NAMES[cell.mob.dir || "s"], lift: liftOf(cell, properties) });
     return entries;
   });
   return { size, blocks };
@@ -132,6 +132,8 @@ function blockState(
   const dir = cell.dir || "s";
   const facing = NAMES[dir];
   const back = NAMES[OPPOSITE[dir]];
+  if (MOBS.has(id)) return [id, { facing, lift: "0" }];
+  if (LIQUIDS.has(id) && setting) return [id, { level: setting }];
   // A trapdoor takes optional facing (n/e/s/w), half (u = top, default bottom), and * for open.
   if (id.endsWith("_trapdoor")) {
     const turned = cell.dir && !"ud".includes(cell.dir) ? facing : "east";
@@ -143,6 +145,7 @@ function blockState(
     const type = cell.dir === "u" ? (setting === "d" ? "double" : "top") : "bottom";
     return [id, { type, waterlogged: "false" }];
   }
+  if (id.endsWith("_stairs")) return [id, stairState(cell, pos, at)];
   if (id.endsWith("_button")) {
     const face = dir === "u" ? "floor" : dir === "d" ? "ceiling" : "wall";
     return [
@@ -162,7 +165,15 @@ function blockState(
       return [id, { facing, enabled: "true" }];
     // In game, "facing" of a repeater or comparator is its input side.
     case "repeater":
-      return [id, { facing: back, delay: setting || "1", locked: "false", powered: "false" }];
+      return [
+        id,
+        {
+          facing: back,
+          delay: setting.match(/^[1-4]/)?.[0] ?? "1",
+          locked: String(setting.includes("=")),
+          powered: String(setting.includes("*")),
+        },
+      ];
     case "comparator":
       return [
         id,
@@ -232,16 +243,49 @@ function blockState(
     }
     // A crafter's direction is the side it crafts towards.
     case "crafter": {
-      const orientation = dir === "u" ? "up_north" : dir === "d" ? "down_north" : `${facing}_up`;
-      return [id, { orientation, crafting: "false", triggered: String(setting === "*") }];
+      const orientation = crafterOrientation(dir, setting);
+      return [id, { orientation, crafting: "false", triggered: String(setting.endsWith("*")) }];
     }
     case "amethyst_cluster":
       return [id, { facing: NAMES[dir || "u"], waterlogged: "false" }];
     case "redstone_lamp":
       return [id, { lit: "false" }];
-    default:
-      return [id, {}];
+    // Signs, heads and so on: a direction is where it faces.
+    default: {
+      const turns = cell.dir && blockstateSchema(id).properties.get("facing")?.includes(facing);
+      return [id, turns ? { facing } : {}];
+    }
   }
+}
+
+/** Where stairs face and which half they are in, or undefined for any other block. */
+function stairsIn(cell?: Cell): { dir: keyof typeof STEP; top: boolean } | undefined {
+  if (!cell?.id.endsWith("_stairs")) return;
+  const { facing, half } = cell.rawProps ?? {};
+  const dir = (facing?.charAt(0) ?? (cell.dir || "n")) as keyof typeof STEP;
+  return { dir, top: half ? half === "top" : cell.setting === "u" };
+}
+
+/** Stairs join in a corner like in the game: with stairs across theirs that are in front of or behind them. */
+function stairState(cell: Cell, pos: Vec, at: Lookup): Record<string, string> {
+  const { dir, top } = stairsIn(cell)!;
+  const state = { ...(cell.dir && { facing: NAMES[dir] }), ...(top && { half: "top" }) };
+  const beside = (side: Dir) => {
+    const found = stairsIn(at(pos, STEP3D[side]));
+    return found?.top === top ? found.dir : undefined;
+  };
+  const left = { n: "w", w: "s", s: "e", e: "n" }[dir as "n" | "e" | "s" | "w"];
+  for (const [kind, side] of [
+    ["outer", dir],
+    ["inner", OPPOSITE[dir]],
+  ] as const) {
+    const other = beside(side);
+    if (!other || other === dir || other === OPPOSITE[dir]) continue;
+    // Not if the stairs go on straight at that side.
+    if (beside(kind === "outer" ? OPPOSITE[other] : other) === dir) continue;
+    return { ...state, shape: `${kind}_${other === left ? "left" : "right"}` };
+  }
+  return state;
 }
 
 /** Which half of a double chest this is, if its other half is beside it and joins back. */
@@ -333,6 +377,8 @@ function paneState(id: string, pos: Vec, at: Lookup): [string, Record<string, st
     const conn =
       !!neighbor &&
       (isSolid(neighbor) ||
+        neighbor.id === "glass" ||
+        neighbor.id.endsWith("_glass") ||
         neighbor.id.endsWith("_pane") ||
         neighbor.id === "iron_bars" ||
         neighbor.id.endsWith("_wall"));
@@ -356,13 +402,15 @@ const isSolid = (cell?: Cell) =>
   !cell.id.endsWith("_fence") &&
   !cell.id.endsWith("_wall") &&
   !cell.id.endsWith("_button") &&
+  !cell.id.endsWith("_sign") &&
+  !cell.id.endsWith("_carpet") &&
   !cell.id.endsWith("_pressure_plate");
 
 /** Does dust lying on the `from` side of this neighbour point into it? */
 function connects(cell: Cell | undefined, from: Dir) {
   if (!cell) return false;
   if (
-    ["redstone_wire", "redstone_torch", "redstone_block", "lever", "comparator"].includes(
+    ["redstone_wire", "redstone_torch", "redstone_block", "lever", "comparator", "target"].includes(
       cell.id,
     ) ||
     cell.id.endsWith("_button")

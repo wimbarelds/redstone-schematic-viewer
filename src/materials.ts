@@ -17,6 +17,9 @@ const NAMES: Record<string, string> = {
   tnt_minecart: "TNT minecart",
 };
 
+/** What nobody has to collect, so it is left out of the list. */
+const IGNORED = new Set(["air", "cave_air", "void_air", "bedrock"]);
+
 /** Block states that stand for several of an item in one block. */
 const PILES = ["candles", "eggs", "pickles"];
 
@@ -53,10 +56,11 @@ export function listMaterials(cells: Cell[], legend: Map<string, string>): Mater
     // These share the cell with the block.
     if (cell.cart) material(cell.cart.id).count++;
     if (cell.frame) material(cell.frame.id).count++;
+    if (cell.mob) material(cell.mob.id).count++;
   }
-  return [...materials.values()];
+  return [...materials.values()].filter(({ id }) => !IGNORED.has(id));
 }
 
 /** Whether a cell holds this block, alone or along with another. */
 export const holds = (cell: Cell, id: string) =>
-  cell.id === id || cell.cart?.id === id || cell.frame?.id === id;
+  [cell.id, cell.cart?.id, cell.frame?.id, cell.mob?.id].includes(id);

@@ -2,10 +2,18 @@
 import { ATTRIBUTES, LAYOUTS, type Attribute } from "../tags";
 import { CARTS, RAILS } from "../carts";
 import { FRAMES } from "../frames";
-import { kindOf } from "../parser";
+import { MOBS } from "../mobs";
+import { kindOf, LIQUIDS } from "../parser";
 import type { BlockstateSchema } from "../resources";
-import type { DocumentNode, LegendEntryNode, SubcomponentNode } from "./ast";
+import {
+  importedPart,
+  type DocumentNode,
+  type LegendEntryNode,
+  type partsOf,
+  type SubcomponentNode,
+} from "./ast";
 import { getBlockPropertyGroups, readCellProperties, type BlockPropertyGroups } from "./cell-props";
+import { BLOCK_ALIASES } from "./parser";
 
 export type CompletionKind =
   | "keyword"
@@ -44,6 +52,8 @@ export interface CompletionContext {
   /** The tags or attribute values in use, the most common first. */
   libraryLabels?: (name: "tags" | Attribute) => string[];
   resolveLibraryParams?: (path: string) => string[];
+  /** The subcomponents and named slices of a library schematic. */
+  resolveLibraryParts?: (path: string) => ReturnType<typeof partsOf>;
   /** True when user explicitly invoked completion (Ctrl+Space). */
   explicit?: boolean;
 }
@@ -238,6 +248,12 @@ const INSERT_OPTION_KEYS: CompletionItem[] = [
     detail: "override child params",
     kind: "property",
   },
+  {
+    label: "interactive",
+    insertText: "interactive: false",
+    detail: "false: point at what is behind it",
+    kind: "property",
+  },
 ];
 
 const SLICE_OPTION_KEYS: CompletionItem[] = [
@@ -254,6 +270,12 @@ const SLICE_OPTION_KEYS: CompletionItem[] = [
     label: "overlap-mode",
     insertText: "overlap-mode: ",
     detail: "bounding-box | non-air",
+    kind: "property",
+  },
+  {
+    label: "interactive",
+    insertText: "interactive: false",
+    detail: "false: point at what is behind it",
     kind: "property",
   },
 ];
@@ -283,6 +305,15 @@ const PARAM_OPTION_KEYS: CompletionItem[] = [
 ];
 
 const OPTION_VALUES: Record<string, CompletionItem[]> = {
+  interactive: [
+    {
+      label: "false",
+      insertText: "false",
+      detail: "point at what is behind it",
+      kind: "value",
+    },
+    { label: "true", insertText: "true", detail: "point at its blocks (default)", kind: "value" },
+  ],
   plane: [
     { label: "xy", insertText: "xy", detail: "side view (stacks +z)", kind: "value" },
     { label: "xz", insertText: "xz", detail: "top view (stacks +y)", kind: "value" },
@@ -552,6 +583,18 @@ function collectScopeVarItems(
   return out;
 }
 
+/** The imports that an `insert` can name, each with its parts: `fan`, `fan.inner-loop`. */
+const importItems = (ctx: CompletionContext, write: (name: string) => string): CompletionItem[] =>
+  (ctx.doc?.imports ?? []).flatMap(({ alias, path }) => [
+    { label: alias, insertText: write(alias), detail: `import ${path}`, kind: "variable" as const },
+    ...(ctx.resolveLibraryParts?.(path) ?? []).map(({ name, kind }) => ({
+      label: `${alias}.${name}`,
+      insertText: write(`${alias}.${name}`),
+      detail: `${kind} of ${path}`,
+      kind: "component" as const,
+    })),
+  ]);
+
 function rankAndFilter(items: CompletionItem[], prefix: string, limit = 30): CompletionItem[] {
   const q = prefix.toLowerCase();
   if (!q) return items.slice(0, limit);
@@ -582,7 +625,12 @@ function stateSuggestionsForBlock(blockId: string): CompletionItem[] {
       out.push({ label: d, insertText: d, detail: `facing ${dirNames[d]}`, kind: "state" });
     }
   }
-  if (blockId === "repeater") {
+  if (LIQUIDS.has(blockId)) {
+    for (let level = 0; level <= 8; level++) {
+      const detail = level === 0 ? "source" : level === 8 ? "falling" : `flowed ${level} far`;
+      out.push({ label: String(level), insertText: String(level), detail, kind: "state" });
+    }
+  } else if (blockId === "repeater") {
     for (const d of ["e", "w", "n", "s"]) {
       for (const t of ["1", "2", "3", "4"]) {
         out.push({
@@ -592,7 +640,21 @@ function stateSuggestionsForBlock(blockId: string): CompletionItem[] {
           kind: "state",
         });
       }
+      for (const [mark, name] of [
+        ["*", "powered"],
+        ["=", "locked"],
+      ]) {
+        const label = `${d}${mark}`;
+        out.push({ label, insertText: label, detail: `${dirNames[d]}, ${name}`, kind: "state" });
+      }
     }
+  } else if (blockId === "crafter") {
+    for (const front of ["u", "d"])
+      for (const top of ["n", "e", "s", "w"]) {
+        const detail = `facing ${dirNames[front]}, top to the ${dirNames[top]}`;
+        out.push({ label: front + top, insertText: front + top, detail, kind: "state" });
+      }
+    out.push({ label: "*", insertText: "*", detail: "triggered", kind: "state" });
   } else if (blockId === "comparator") {
     for (const d of ["e", "w", "n", "s"]) {
       out.push({
@@ -642,7 +704,6 @@ function stateSuggestionsForBlock(blockId: string): CompletionItem[] {
     blockId === "sticky_piston" ||
     blockId === "dropper" ||
     blockId === "dispenser" ||
-    blockId === "crafter" ||
     blockId === "lever" ||
     blockId.endsWith("_button")
   ) {
@@ -651,12 +712,103 @@ function stateSuggestionsForBlock(blockId: string): CompletionItem[] {
     out.push({ label: "e*", insertText: "e*", detail: "east, open", kind: "state" });
     out.push({ label: "eu*", insertText: "eu*", detail: "east, top half, open", kind: "state" });
     out.push({ label: "*", insertText: "*", detail: "open", kind: "state" });
+  } else if (blockId.endsWith("_stairs")) {
+    for (const d of ["e", "w", "n", "s"]) {
+      const detail = `${dirNames[d]}, upside down`;
+      out.push({ label: `${d}u`, insertText: `${d}u`, detail, kind: "state" });
+    }
   } else if (blockId.endsWith("_slab")) {
     out.push({ label: "u", insertText: "u", detail: "top slab", kind: "state" });
     out.push({ label: "d", insertText: "d", detail: "bottom slab", kind: "state" });
     out.push({ label: "ud", insertText: "ud", detail: "double slab", kind: "state" });
   }
   return out;
+}
+
+/** What can follow a block's name in a cell or in an `insert`. Undefined where only a name goes. */
+function completeBlockState(
+  cellBefore: string,
+  offset: number,
+  ctx: CompletionContext,
+  legend?: Map<string, string>,
+): CompletionResult | null | undefined {
+  const blockOf = (name: string) => (legend ? legend.get(name) : name);
+
+  // Item IDs inside an item frame `If:e=item` or `Cm:w+If:e=item`
+  const frameItemMatch = cellBefore.match(/(?:^|\s|\+)([A-Za-z0-9_]+):[neswud]?=([a-z0-9_]*)$/i);
+  if (frameItemMatch) {
+    const sym = frameItemMatch[1]!;
+    const q = frameItemMatch[2]!;
+    const blockId = blockOf(sym) ?? sym;
+    if (FRAMES.has(blockId)) {
+      const items = rankAndFilter(
+        ctx.itemIds().map((id) => ({
+          label: id,
+          insertText: id,
+          detail: "frame item",
+          kind: "item" as const,
+        })),
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+  }
+
+  // Raw blockstate `[prop=val]` inside a cell
+  const propValMatch = cellBefore.match(
+    /([A-Za-z0-9_]+)(?::[^[\s]*)?\[(?:[^\]=]*,\s*)?([a-z0-9_]+)=([a-z0-9_]*)$/i,
+  );
+  if (propValMatch) {
+    const sym = propValMatch[1]!;
+    const propName = propValMatch[2]!.toLowerCase();
+    const q = propValMatch[3]!;
+    const blockId = blockOf(sym) ?? sym;
+    const vals = ctx.blockProps(blockId).get(propName) ?? [];
+    const items = rankAndFilter(
+      vals.map((v) => ({
+        label: v,
+        insertText: v,
+        detail: `${propName} value`,
+        kind: "value" as const,
+      })),
+      q,
+    );
+    return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+  }
+
+  const propKeyMatch = cellBefore.match(
+    /([A-Za-z0-9_]+)(?::[^[\s]*)?\[(?:[^\]]*,\s*)?([a-z0-9_]*)$/i,
+  );
+  if (propKeyMatch) {
+    const sym = propKeyMatch[1]!;
+    const q = propKeyMatch[2]!;
+    const blockId = blockOf(sym) ?? sym;
+    const props = ctx.blockProps(blockId);
+    const items = rankAndFilter(
+      [...props.entries()].map(([k, vals]) => ({
+        label: k,
+        insertText: `${k}=`,
+        detail: vals.slice(0, 4).join(" | "),
+        kind: "property" as const,
+      })),
+      q,
+    );
+    return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+  }
+
+  // Direction/setting after `Sym:`
+  const stateMatch = cellBefore.match(/(?:^|\s|\+)([A-Za-z0-9_]+):([a-z0-9*^=-]*)$/i);
+  if (stateMatch) {
+    const sym = stateMatch[1]!;
+    const q = stateMatch[2]!;
+    const blockId = blockOf(sym);
+    if (blockId) {
+      const items = rankAndFilter(stateSuggestionsForBlock(blockId), q);
+      if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
+    }
+    return null;
+  }
+  return undefined;
 }
 
 /**
@@ -734,8 +886,12 @@ export function getCompletions(
       const rawTarget = nestedParamsMatch[1] ?? nestedParamsMatch[2] ?? "";
       const localSub = ctx.doc?.subcomponents.find((s) => s.name === rawTarget);
       let paramNames: string[] = [];
+      const imported = ctx.doc && importedPart(ctx.doc, rawTarget);
       if (localSub?.params?.length) {
         paramNames = localSub.params.map((p) => p.name);
+      } else if (imported) {
+        const parts = ctx.resolveLibraryParts?.(imported.from.path) ?? [];
+        paramNames = parts.find((p) => p.name === imported.part)?.params ?? [];
       } else if (ctx.resolveLibraryParams) {
         const resolvedPath = ctx.doc?.imports.find((u) => u.alias === rawTarget)?.path ?? rawTarget;
         paramNames = ctx.resolveLibraryParams(resolvedPath);
@@ -745,7 +901,7 @@ export function getCompletions(
         paramNames.map((p) => ({
           label: p,
           insertText: `${p}: `,
-          detail: localSub ? "subcomponent param" : "component param",
+          detail: localSub || imported ? "subcomponent param" : "component param",
           kind: "property" as const,
         })),
         q,
@@ -886,80 +1042,8 @@ export function getCompletions(
     const scopedLegend = getScopedLegend(ctx.doc, inSubcomponent ? activeSub : undefined);
     const legendMap = new Map(scopedLegend.map((l) => [l.symbol, l.blockId]));
 
-    // 6a-frame. Item IDs inside an item frame `If:e=item` or `Cm:w+If:e=item`
-    const frameItemMatch = cellBefore.match(/(?:^|\s|\+)([A-Za-z0-9_]+):[neswud]?=([a-z0-9_]*)$/i);
-    if (frameItemMatch) {
-      const sym = frameItemMatch[1]!;
-      const q = frameItemMatch[2]!;
-      const blockId = legendMap.get(sym) ?? sym;
-      if (FRAMES.has(blockId)) {
-        const items = rankAndFilter(
-          ctx.itemIds().map((id) => ({
-            label: id,
-            insertText: id,
-            detail: "frame item",
-            kind: "item" as const,
-          })),
-          q,
-        );
-        return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
-      }
-    }
-
-    // 6a. Raw blockstate `[prop=val]` inside a cell
-    const propValMatch = cellBefore.match(
-      /([A-Za-z0-9_]+)(?::[^[\s]*)?\[(?:[^\]=]*,\s*)?([a-z0-9_]+)=([a-z0-9_]*)$/i,
-    );
-    if (propValMatch) {
-      const sym = propValMatch[1]!;
-      const propName = propValMatch[2]!.toLowerCase();
-      const q = propValMatch[3]!;
-      const blockId = legendMap.get(sym) ?? sym;
-      const vals = ctx.blockProps(blockId).get(propName) ?? [];
-      const items = rankAndFilter(
-        vals.map((v) => ({
-          label: v,
-          insertText: v,
-          detail: `${propName} value`,
-          kind: "value" as const,
-        })),
-        q,
-      );
-      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
-    }
-
-    const propKeyMatch = cellBefore.match(
-      /([A-Za-z0-9_]+)(?::[^[\s]*)?\[(?:[^\]]*,\s*)?([a-z0-9_]*)$/i,
-    );
-    if (propKeyMatch) {
-      const sym = propKeyMatch[1]!;
-      const q = propKeyMatch[2]!;
-      const blockId = legendMap.get(sym) ?? sym;
-      const props = ctx.blockProps(blockId);
-      const items = rankAndFilter(
-        [...props.entries()].map(([k, vals]) => ({
-          label: k,
-          insertText: `${k}=`,
-          detail: vals.slice(0, 4).join(" | "),
-          kind: "property" as const,
-        })),
-        q,
-      );
-      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
-    }
-
-    // 6b. Direction/setting after `Sym:`
-    const stateMatch = cellBefore.match(/(?:^|\s|\+)([A-Za-z0-9_]+):([a-z0-9*^-]*)$/i);
-    if (stateMatch) {
-      const sym = stateMatch[1]!;
-      const q = stateMatch[2]!;
-      const blockId = legendMap.get(sym);
-      if (blockId) {
-        const items = rankAndFilter(stateSuggestionsForBlock(blockId), q);
-        if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
-      }
-      return null;
-    }
+    const inState = completeBlockState(cellBefore, offset, ctx, legendMap);
+    if (inState !== undefined) return inState;
 
     // 6c. Legend symbol at start of cell (or after `+` rider)
     const symMatch = cellBefore.match(/(?:^\s*|\+)([A-Za-z0-9_]*)$/);
@@ -988,6 +1072,8 @@ export function getCompletions(
     const quotedInsert = lineBefore.match(/^\s*insert\s+"([^"]*)$/i);
     if (quotedInsert) {
       const q = quotedInsert[1]!;
+      const inState = completeBlockState(q, offset, ctx);
+      if (inState !== undefined) return inState;
       const hasClosingQuote = source[offset] === '"';
       const quote = hasClosingQuote ? "" : '"';
       const candidates: CompletionItem[] = [];
@@ -1019,6 +1105,7 @@ export function getCompletions(
           kind: "component",
         });
       }
+      candidates.push(...importItems(ctx, (name) => `${name}${quote}`));
       for (const entry of ctx.libraryEntries()) {
         candidates.push({
           label: entry.path,
@@ -1040,18 +1127,11 @@ export function getCompletions(
     }
 
     // 7b. Right after `insert ` (unquoted alias or quick quoted target)
-    const bareInsert = lineBefore.match(/^\s*insert\s+([a-z0-9_-]*)$/i);
+    const bareInsert = lineBefore.match(/^\s*insert\s+([a-z0-9_.-]*)$/i);
     if (bareInsert && (explicit || bareInsert[1]!.length >= 1)) {
       const q = bareInsert[1]!;
       const candidates: CompletionItem[] = [];
-      for (const imp of ctx.doc?.imports ?? []) {
-        candidates.push({
-          label: imp.alias,
-          insertText: imp.alias,
-          detail: `import ${imp.path}`,
-          kind: "variable",
-        });
-      }
+      candidates.push(...importItems(ctx, (name) => (name.includes(".") ? `"${name}"` : name)));
       for (const s of ctx.doc?.slices ?? []) {
         if (s.name) {
           candidates.push({
@@ -1176,8 +1256,44 @@ export function getCompletions(
   return null;
 }
 
+/** The properties of a block that an `insert` names with a state: `insert "oak_stairs:e"`. */
+function completeInsertedBlock(
+  source: string,
+  offset: number,
+  lineStart: number,
+  ctx: CompletionContext,
+  blockSchema: (id: string) => BlockstateSchema,
+): SliceCellCompletion | null {
+  const line = source.slice(lineStart).split("\n", 1)[0]!;
+  const m = line.match(/^(\s*insert\s+"(?:minecraft:)?)(([a-z0-9_]+)[:[][^"{]*)/);
+  if (!m) return null;
+  const [, before, rawToken, symbol] = m as unknown as [string, string, string, string];
+  const blockId = BLOCK_ALIASES[symbol] ?? symbol;
+  const tokenStart = lineStart + before.length;
+  const tokenEnd = tokenStart + rawToken.length;
+  if (offset < tokenStart || offset > tokenEnd) return null;
+  // The name of an item in a frame has its own list.
+  const item = FRAMES.has(blockId) ? rawToken.indexOf("=") : -1;
+  if (item !== -1 && offset > tokenStart + item) return null;
+  if (!ctx.blockIds().includes(blockId)) return null;
+
+  const schema = blockSchema(blockId);
+  const groups = getBlockPropertyGroups(blockId, schema);
+  if (!groups.primary.length && !groups.more.length) return null;
+  const block = {
+    symbol,
+    blockId,
+    schema,
+    groups,
+    activeValues: readCellProperties(blockId, rawToken, schema),
+    autoExpandMore: rawToken.includes("["),
+  };
+  return { active: { tokenStart, tokenEnd, rawToken, isRider: false, symbols: [], block } };
+}
+
 /**
- * Computes grouped blockstate + symbol completions when the caret is inside a `slice` pipe cell.
+ * Computes grouped blockstate + symbol completions when the caret is inside a `slice` pipe cell,
+ * or on the state of a block that is inserted by name.
  * Returns `null` when outside a slice cell or when no symbols/properties apply.
  */
 export function getSliceCellAutocomplete(
@@ -1187,6 +1303,9 @@ export function getSliceCellAutocomplete(
 ): SliceCellCompletion | null {
   if (!ctx.blockSchema) return null;
   const { section, lineStart, inSubcomponent, subcomponentName } = detectSectionAt(source, offset);
+  if (section === "build" || section === "subcomponent") {
+    return completeInsertedBlock(source, offset, lineStart, ctx, ctx.blockSchema);
+  }
   if (section !== "slice") return null;
   const activeSub = inSubcomponent ? findActiveSubcomponent(ctx.doc, subcomponentName) : undefined;
   const scopedLegend = getScopedLegend(ctx.doc, activeSub);
@@ -1265,7 +1384,9 @@ export function getSliceCellAutocomplete(
   const baseBlockId = legendMap.get(baseSym);
 
   const isValidRider = (blockId: string) =>
-    FRAMES.has(blockId) || (Boolean(baseBlockId && RAILS.has(baseBlockId)) && CARTS.has(blockId));
+    FRAMES.has(blockId) ||
+    MOBS.has(blockId) ||
+    (Boolean(baseBlockId && RAILS.has(baseBlockId)) && CARTS.has(blockId));
 
   const buildSegment = (
     segStart: number,

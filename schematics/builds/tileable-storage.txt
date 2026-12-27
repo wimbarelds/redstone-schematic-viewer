@@ -1,0 +1,150 @@
+# 1-wide tileable storage
+tier: build
+category: storage
+layout: 3d
+author: Wim
+tags: sorting, tileable
+
+params:
+  slices = 8 { min: 1, max: 8 }
+
+legend:
+  Ob = observer
+  N  = note_block
+  Dr = dropper
+  H  = hopper
+  Ch = chest
+  Cb = waxed_copper_bulb
+  Cm = comparator
+  Rp = repeater
+  R  = redstone_wire
+  Rt = redstone_torch
+  T  = target
+  Pr = powered_rail
+  Lv = lever
+  Sp = sticky_piston
+  Hy = honey_block
+  Mg = magma_block
+  Ss = soul_sand
+  Wa = water
+  S  = smooth_stone
+  G  = glass
+  Gw = white_stained_glass
+  Gp = glass_pane
+  Bc = brown_carpet
+
+# One tile of the storage. The water lifts the items to the top, and the hoppers bring them down past the chests.
+# The bulbs lock the hoppers in turns, so that every item is offered to every chest
+subcomponent "slice":
+  params:
+    sticky-block = slime_block
+
+  legend:
+    Sk = sticky-block
+
+  slice { plane: zy }:
+    | . | .    | .  | .    | .    | Pr:e | Ob:s | Pr:n | .    | .    | .     | .    | .      |
+    | . | .    | .  | .    | .    | G    | Ob:d | Ob:d | .    | .    | .     | .    | .      |
+    | . | .    | .  | .    | .    | .    | S    | S    | .    | .    | .     | .    | .      |
+    | . | .    | .  | .    | .    | .    | N    | N    | .    | .    | .     | .    | .      |
+    | . | .    | .  | .    | .    | Bc   | Dr:s | Dr:e | S    | S    | S     | S    | .      |
+    | . | .    | Gp | Wa  | Ob:s | N    | Dr:u | H:s  | H:s  | H:s  | H:s   | H:s  | .      |
+    | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:s  | .      |
+    | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | Ob:s | Cb   | Cm:s | S     | H:s  | Ch:w 2 |
+    | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:s  | Ch:w   |
+    | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | Ob:s | Cb   | Cm:s | S     | H:s  | Ch:w   |
+    | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:s  | Ch:w   |
+    | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | Ob:s | Cb   | Cm:s | S     | H:s  | Ch:w   |
+    | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:n  | .      |
+    | . | .    | Gp | Wa   | S    | N    | Dr:u | H:n  | H:n  | H:n  | H:n   | H:n  | Cm:s   |
+    | R | .    | Mg | Ss   | .    | .    | .    | .    | .    | .    | R     | .    | Ob:d   |
+    | S | Sp:s | Sk | Sk   | .    | .    | .    | .    | .    | .    | S     | Cm:n | Cb     |
+    | . | .    | .  | .    | .    | .    | .    | .    | .    | .    | .     | G    | .      |
+
+# The same lift, with the input chest instead of storage. Here the water also starts the rails
+slice "input" { plane: zy }:
+  | . | .    | .  | .    | .    | Pr:e | Ob:s | Pr:n | .   | .      | .   | .      | .    |
+  | . | .    | .  | .    | R    | S    | Ob:d | Ob:d | .   | .      | .   | .      | .    |
+  | . | .    | .  | R    | G    | .    | S    | S    | .   | .      | .   | .      | .    |
+  | . | .    | .  | S    | .    | .    | N    | N    | .   | .      | .   | .      | .    |
+  | . | .    | .  | Ob:u | .    | Bc   | Dr:s | Dr:e | .   | .      | .   | .      | .    |
+  | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | .    | .   | .      | .   | .      | .    |
+  | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | .    | .   | .      | .   | .      | .    |
+  | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | .    | .   | .      | .   | .      | .    |
+  | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | .    | .   | .      | .   | .      | .    |
+  | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | .    | .   | .      | .   | .      | .    |
+  | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | .    | .   | .      | .   | .      | .    |
+  | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | .    | .   | .      | .   | .      | .    |
+  | . | .    | Gp | Wa   | Ob:s | N    | Dr:u | Gw   | Gw  | Gw     | Gw  | Ch:s 1 | .    |
+  | . | .    | Gp | Wa   | S    | N    | Dr:u | H:d  | H:n | H:n    | H:n | H:n    | Cm:s |
+  | R | .    | Mg | Ss   | .    | .    | Dr:u | H:n  | .   | .      | R   | .      | Ob:d |
+  | S | Sp:s | Hy | Hy   | Ob:s | .    | S    | .    | .   | Lv:n 4 | S   | Cm:n   | Cb   |
+  | . | .    | .  | .    | .    | .    | .    | .    | .   | .      | .   | G      | .    |
+
+# After the last slice: closes off the water, catches what did not fit anywhere, and connects the clock
+slice "end" { plane: zy }:
+  | . | . | . | .  | . | . | . | Ch:e 3 | . | . | .     |
+  | . | . | . | Gp | . | . | . | .    | . | . | .     |
+  | . | . | . | Gp | . | . | . | .    | . | . | .     |
+  | . | . | . | Gp | . | . | . | .    | . | . | .     |
+  | . | . | . | Gp | . | . | . | .    | . | . | .     |
+  | . | . | . | Gp | . | . | . | .    | . | . | .     |
+  | . | . | . | Gp | . | . | . | .    | . | . | .     |
+  | . | . | . | Gp | . | . | . | .    | . | . | .     |
+  | . | . | . | Gp | . | . | . | .    | . | . | .     |
+  | . | . | . | Gp | . | . | . | .    | . | . | .     |
+  | R | . | . | .  | . | . | . | .    | . | . | .     |
+  | G | . | . | .  | . | . | . | .    | . | . | Rp:e4 |
+  | . | . | . | .  | . | . | . | .    | . | . | G     |
+
+# Moves the pistons of all slices back and forth
+slice "clock" { plane: xz }:
+  | .     | .     | . |
+  | .     | G     | G |
+  | G     | G     | G |
+  | .     | G     | . |
+  | .     | .     | . |
+
+  | G     | .     | . |
+  | Rt:n- | R     | R |
+  | S     | Rp:w4 | R |
+  | .     | Rp:n1 | . |
+  | T     | Rt:e  | . |
+
+  | R     | .     | . |
+  | S     | .     | . |
+  | .     | .     | . |
+  | .     | .     | . |
+  | .     | .     | . |
+
+# Keeps the clock running until the last items are back at the top
+slice "pulse-extender" { plane: xz }:
+  | G     | G    | G |
+  | G     | .    | G |
+  | G     | G    | G |
+  | G     | .    | . |
+  | G     | G    | G |
+  | G     | G    | G |
+
+  | R     | Cm:e | S |
+  | Cm:n  | .    | R |
+  | R     | Cm:w | R |
+  | Rp:n1 | .    | . |
+  | R     | Cm:e | R |
+  | S     | Cm:w | R |
+
+build { overlap-mode: non-air }:
+  insert "glass_pane" { at: [0, 3, 3], repeat: { y: 9 } }
+  insert "input" { at: [1, 0, 0] }
+  insert "slice" { at: [2, 0, 0], repeat: { x: slices }, params: { sticky-block: repeat-index >> even ? slime_block : honey_block } }
+  # The last slice does not need its bottom comparator
+  insert "air" { at: [slices + 1, 1, 11], overlap: replace, overlap-mode: bounding-box }
+  insert "end" { at: [slices + 2, 0, 0] }
+  insert "clock" { at: [slices + 3, 0, 0] }
+  insert "pulse-extender" { at: [slices + 3, 0, 5] }
+
+notes:
+  1 = Input chest
+  2 = Fill every itemslot of every chest, use filler items if needed
+  3 = Unfiltered items output
+  4 = Turn on to keep the clock running

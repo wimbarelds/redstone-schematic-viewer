@@ -1,5 +1,12 @@
 // Feeds the block models and texture atlas from misode/mcmeta to deepslate.
-import { BlockDefinition, BlockModel, Identifier, TextureAtlas, upperPowerOfTwo } from "deepslate";
+import {
+  BlockColors,
+  BlockDefinition,
+  BlockModel,
+  Identifier,
+  TextureAtlas,
+  upperPowerOfTwo,
+} from "deepslate";
 import type { BlockFlags, Resources } from "deepslate";
 import blockstates from "../mcmeta/summary/assets/block_definition/data.min.json";
 import blockSchemas from "../mcmeta/summary/blocks/data.min.json";
@@ -7,8 +14,12 @@ import models from "../mcmeta/summary/assets/model/data.min.json";
 import uvMap from "../mcmeta/atlas/all/data.min.json";
 import { CARTS, cartDefinition, cartModels } from "./carts";
 import { chestDefinitions, chestModels } from "./chests";
+import { frameItem, type PixelsOf } from "./frame-items";
 import { frameModel, frameVariants } from "./frames";
+import { allMobDefinitions, allMobModels, MOBS } from "./mobs";
+import { sheepTints } from "./sheep";
 import { shulkerDefinition, shulkerModel, shulkerModelName } from "./shulker";
+import { skullDefinitions, skullModels } from "./skulls";
 
 type Json = Record<string, any>;
 const states = blockstates as Json;
@@ -17,12 +28,12 @@ const schemas = blockSchemas as unknown as Record<
   [Record<string, string[]>, Record<string, string>]
 >;
 
-export const isBlock = (id: string) => CARTS.has(id) || Object.hasOwn(states, id);
+export const isBlock = (id: string) => CARTS.has(id) || MOBS.has(id) || Object.hasOwn(states, id);
 
 let cachedBlockIds: string[] | null = null;
-/** All valid Minecraft block IDs (including minecart pseudo-blocks), sorted alphabetically. */
+/** All valid Minecraft block IDs (including minecarts and mobs, which are made up), sorted alphabetically. */
 export function allBlockIds(): string[] {
-  return (cachedBlockIds ??= [...new Set([...Object.keys(states), ...CARTS])].sort());
+  return (cachedBlockIds ??= [...new Set([...Object.keys(states), ...CARTS, ...MOBS])].sort());
 }
 
 export interface BlockstateSchema {
@@ -84,10 +95,19 @@ export function blockstateProperties(id: string): Map<string, string[]> {
   return blockstateSchema(id).properties;
 }
 
-/** Properties of the first variant, for blocks that the notation says nothing about. */
+/** What decides how a block looks, as in a newly made one, for all that the notation leaves out. */
 export function fallbackProperties(id: string): Record<string, string> {
+  const { defaults } = blockstateSchema(id);
+  // Its parts each have conditions of their own.
+  if (states[id]?.multipart) return { ...defaults };
   const key = Object.keys(states[id]?.variants ?? {})[0];
-  return key ? Object.fromEntries(key.split(",").map((part) => part.split("="))) : {};
+  if (!key) return {};
+  return Object.fromEntries(
+    key.split(",").map((part) => {
+      const [name, first] = part.split("=");
+      return [name, defaults[name] ?? first];
+    }),
+  );
 }
 
 function loadImage(src: string) {
@@ -193,14 +213,17 @@ function buildResources(atlas: HTMLImageElement, overlay?: ResourceOverlay): Res
   for (const id of CARTS)
     definitions["minecraft:" + id] = BlockDefinition.fromJson(cartDefinition(id, mergedStates));
 
-  for (const [id, json] of chestDefinitions)
+  for (const [id, json] of [...chestDefinitions, ...skullDefinitions, ...allMobDefinitions])
     definitions["minecraft:" + id] = BlockDefinition.fromJson(json);
+
+  Object.assign(BlockColors, sheepTints);
 
   definitions["minecraft:shulker_box"] = BlockDefinition.fromJson(shulkerDefinition);
 
   const blockModels: Record<string, BlockModel> = {};
   blockModels[shulkerModelName] = BlockModel.fromJson(shulkerModel);
-  for (const [name, json] of chestModels) blockModels[name] = BlockModel.fromJson(json);
+  for (const [name, json] of [...chestModels, ...skullModels, ...allMobModels])
+    blockModels[name] = BlockModel.fromJson(json);
   for (const id of CARTS)
     for (const [name, json] of cartModels(id)) blockModels[name] = BlockModel.fromJson(json);
   for (const [id, json] of Object.entries(mergedModels))
@@ -269,6 +292,17 @@ function buildResources(atlas: HTMLImageElement, overlay?: ResourceOverlay): Res
     alphaCache.set(id, kind);
     return kind;
   }
+
+  const pixelsOf: PixelsOf = (texture) => {
+    const uv = uvs[Identifier.create(texture).toString()];
+    if (!uv) return undefined;
+    const [x0, y0, x1, y1] = uv.map((v) => Math.round(v * size));
+    return (u, v) => {
+      const x = x0 + Math.floor(((u + 0.5) / 16) * (x1 - x0));
+      const y = y0 + Math.floor(((v + 0.5) / 16) * (y1 - y0));
+      return imageData.data[(y * size + x) * 4 + 3] > 0;
+    };
+  };
 
   const SIX_FACES = ["up", "down", "north", "south", "east", "west"] as const;
   const ALWAYS_TRANSLUCENT = new Set([
@@ -376,23 +410,21 @@ function buildResources(atlas: HTMLImageElement, overlay?: ResourceOverlay): Res
     return flags;
   }
 
-  /** Registers a frame with its item, so that blocks asking for it can be drawn. False if the item has no flat texture. */
+  /** Registers a frame with its item, so that blocks asking for it can be drawn. False if there is nothing to draw for the item. */
   const frameVariantsSoFar: Record<string, Record<string, Json>> = {};
   function addFrame(frame: string, item: string) {
-    const texture = item
-      ? ["item/" + item, "block/" + item].find((t) => uvs[Identifier.create(t).toString()])
-      : undefined;
+    const look = item ? frameItem(item, mergedModels, pixelsOf) : undefined;
     const key = item || "none";
     const name = `minecraft:block/${frame}_${key}`;
     if (!blockModels[name]) {
       const template = mergedModels["block/template_item_frame"].elements;
-      const built = BlockModel.fromJson(frameModel(frame, key, template, texture));
+      const built = BlockModel.fromJson(normalizeModel(frameModel(frame, template, look)));
       built.flatten({ getBlockModel: (id) => blockModels[id.toString()] });
       blockModels[name] = built;
     }
     const variants = Object.assign((frameVariantsSoFar[frame] ??= {}), frameVariants(name, key));
     definitions["minecraft:" + frame] = BlockDefinition.fromJson({ variants });
-    return !item || texture !== undefined;
+    return !item || look !== undefined;
   }
 
   const resources: Resources = {

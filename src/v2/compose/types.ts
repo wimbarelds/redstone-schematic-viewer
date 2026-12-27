@@ -39,7 +39,21 @@ export interface PlacedCell {
   instanceId: string;
   /** Source AST provenance in the root document (for editor caret -> 3D highlighting). */
   provenance?: CellProvenance;
+  /** The keys of the parts it belongs to, from the outside in: see `ScenePart`. */
+  part?: string;
 }
+
+/** One `insert` or inline slice, with the parts that it is made of. */
+export interface ScenePart {
+  /** Tells it from the other parts next to it. */
+  key: string;
+  label: string;
+  copies: number;
+  children: ScenePart[];
+}
+
+/** Joins the keys of nested parts into the path of a block. */
+export const PART_SEPARATOR = "\n";
 
 export interface PlacedInstance {
   id: string;
@@ -75,6 +89,7 @@ export interface ComposedScene {
   origin: Vec;
   cells: PlacedCell[];
   instances: PlacedInstance[];
+  parts: ScenePart[];
   params: ResolvedParam[];
   derived: Record<string, Value>;
   legend: Map<string, string>;
@@ -93,6 +108,7 @@ export interface VolumeCell {
   primarySlice: boolean;
   instanceId: string;
   provenance?: CellProvenance;
+  part?: string;
 }
 
 export interface Volume {
@@ -109,6 +125,8 @@ export interface Volume {
   /** Legend entries used by this volume (blockId -> symbol or auto-symbol). */
   legend: Map<string, string>;
   instances: PlacedInstance[];
+  /** What it is made of, if it is more than a single slice or block. */
+  parts?: ScenePart[];
 }
 
 export const MAX_REPEAT_COPIES = 4096;
@@ -152,6 +170,13 @@ export function withProvenance(
       },
     });
   }
+  return { ...vol, cells };
+}
+
+/** Lets the pointer go through these blocks, or not. */
+export function withInteractive(vol: Volume, interactive: boolean): Volume {
+  const cells = new Map<string, VolumeCell>();
+  for (const [k, vc] of vol.cells) cells.set(k, { ...vc, cell: { ...vc.cell, interactive } });
   return { ...vol, cells };
 }
 

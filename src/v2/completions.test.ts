@@ -21,6 +21,13 @@ function completeAt(sourceWithCaret: string, explicit = false) {
     libraryLabels: (name) =>
       ({ tags: ["timing", "minecart"], category: ["clocks"], author: ["Etho"], layout: [] })[name],
     resolveLibraryParams: (p) => (p === "components/etho-hopper-clock" ? ["delay-ticks"] : []),
+    resolveLibraryParts: (p) =>
+      p === "components/fan"
+        ? [
+            { name: "inner-loop", kind: "subcomponent", params: ["middle"] },
+            { name: "wall", kind: "slice", params: [] },
+          ]
+        : [],
     explicit,
   };
   return getCompletions(source, offset, ctx);
@@ -58,6 +65,9 @@ describe("getCompletions", () => {
 
     const dir = completeAt(`${base}  | Rp:<caret> |`);
     expect(dir?.items.some((i) => i.label === "e2")).toBe(true);
+
+    const locked = completeAt(`${base}  | Rp:e=<caret> |`);
+    expect(locked?.items.some((i) => i.label === "e=")).toBe(true);
 
     const propKey = completeAt(`${base}  | Cb[li<caret>] |`);
     expect(propKey?.items.some((i) => i.label === "lit")).toBe(true);
@@ -224,5 +234,44 @@ build:
         'subcomponent "panel":\n  params:\n    sticky-block = slime_block\n  legend:\n    Sk = sticky-block\n  slice { plane: xy }:\n    | S<caret> |',
       )?.items.some((i) => i.label === "Sk"),
     ).toBe(true);
+  });
+
+  it("completes the parts of an import", () => {
+    const head = 'imports:\n  fan = "components/fan"\nbuild:\n  insert ';
+    const labels = (text: string) => completeAt(head + text)?.items.map((i) => i.label);
+    expect(labels('"fan.<caret>"')).toEqual(["fan.inner-loop", "fan.wall"]);
+    expect(labels('"inner<caret>"')).toEqual(["fan.inner-loop"]);
+    expect(labels('"fan.inner-loop" { params: { <caret> } }')).toEqual(["middle"]);
+    // Without quotes they are added, as a part needs them.
+    expect(completeAt(`${head}fan.in<caret>`)?.items[0]?.insertText).toBe('"fan.inner-loop"');
+  });
+
+  it("offers the states of a block that is inserted by name", () => {
+    const at = (line: string) => {
+      const full = `subcomponent "a":\n  insert ${line}`;
+      const source = full.replace("<caret>", "");
+      return getSliceCellAutocomplete(source, full.indexOf("<caret>"), {
+        doc: parseDocument(source, { isBlock }),
+        blockIds: allBlockIds,
+        itemIds: allItemIds,
+        blockProps: blockstateProperties,
+        blockSchema: blockstateSchema,
+        libraryEntries: () => [],
+      })?.active;
+    };
+    const stairs = at('"oak_stairs:s<caret>u" { at: [1, 0, 0] }');
+    expect(stairs?.rawToken).toBe("oak_stairs:su");
+    expect(stairs?.block?.activeValues).toMatchObject({ facing: "south", half: "top" });
+    expect(at('"oak_stairs:<caret>')?.block?.blockId).toBe("oak_stairs");
+    expect(at('"minecraft:oak_stairs[<caret>]"')?.rawToken).toBe("oak_stairs[]");
+    // Not on the rest of the line, nor for something that is no block.
+    expect(at('"oak_stairs:su" { <caret>at: [1, 0, 0] }')).toBeUndefined();
+    expect(at('"no_block:<caret>"')).toBeUndefined();
+
+    const labels = (line: string) =>
+      completeAt(`build:\n  insert ${line}`)?.items.map((i) => i.label);
+    expect(labels('"oak_stairs:<caret>"')).toContain("su");
+    expect(labels('"oak_stairs[shape=str<caret>"')).toEqual(["straight"]);
+    expect(labels('"item_frame:e=diamond_sw<caret>"')).toEqual(["diamond_sword"]);
   });
 });

@@ -1,5 +1,6 @@
 # 1-wide 2x2 piston door
 tier: build
+category: doors
 layout: vertical
 
 legend:

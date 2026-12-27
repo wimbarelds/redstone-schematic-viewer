@@ -60,8 +60,8 @@ export function itemIcons(resources: Resources) {
   };
 }
 
-/** The slots laid out as in game: 3×3 for nine, otherwise rows of up to nine. */
-export function inventoryHtml(inventory: Inventory, icon: (id: string) => string) {
+/** The slots laid out as in game: 3×3 for nine, otherwise rows of up to nine. A crafter has its own look. */
+export function inventoryHtml(inventory: Inventory, icon: (id: string) => string, crafter = false) {
   const columns = inventory.length === 9 ? 3 : Math.min(inventory.length, 9);
   const slots = inventory.map((stack) => {
     if (!stack) return `<span class="slot"></span>`;
@@ -70,5 +70,6 @@ export function inventoryHtml(inventory: Inventory, icon: (id: string) => string
     const label = `${escape(stack.id)} × ${Number(stack.count)}`;
     return `<span class="slot" title="${label}"><img alt="${label}" src="${icon(stack.id)}">${count}</span>`;
   });
-  return `<div class="inventory" style="--columns:${columns}">${slots.join("")}</div>`;
+  const look = crafter || inventory.includes("disabled") ? "inventory crafter" : "inventory";
+  return `<div class="${look}" style="--columns:${columns}">${slots.join("")}</div>`;
 }

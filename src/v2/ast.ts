@@ -59,6 +59,7 @@ export type ExprNode =
   | { kind: "pipe"; left: ExprNode; right: ExprNode; span: Span }
   | { kind: "call"; callee: string; calleeSpan: Span; args: ExprNode[]; span: Span }
   | { kind: "array"; elements: ExprNode[]; span: Span }
+  | { kind: "index"; list: ExprNode; index: ExprNode; span: Span }
   | { kind: "object"; entries: ObjectEntryNode[]; span: Span };
 
 export interface ObjectEntryNode {
@@ -174,6 +175,23 @@ export interface NoteDeclNode {
   inventoryExpr?: ExprNode;
   text: string;
   span: Span;
+}
+
+/** The parts of a document that an `insert` can name: its subcomponents and named slices. */
+export const partsOf = (doc: DocumentNode) => [
+  ...doc.subcomponents.map(({ name, params }) => ({
+    name,
+    kind: "subcomponent",
+    params: (params ?? []).map((p) => p.name),
+  })),
+  ...doc.slices.flatMap(({ name }) => (name ? [{ name, kind: "slice", params: [] }] : [])),
+];
+
+/** Splits `fan.inner-loop` into the import it names and the part of that schematic. */
+export function importedPart(doc: DocumentNode, target: string) {
+  const dot = target.indexOf(".");
+  const from = dot > 0 && doc.imports.find((i) => i.alias === target.slice(0, dot));
+  return from ? { from, part: target.slice(dot + 1) } : undefined;
 }
 
 export interface DocumentNode {

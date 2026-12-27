@@ -78,7 +78,7 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app H
 
 ### Scoped `subcomponent`s (mini-documents)
 
-- A `subcomponent` is a private reusable assembly that mirrors the structure of a document: it may declare its own indented `params:`, `derived:`, `legend:`, and local named `slice`s alongside inline anonymous `slice:` blocks and `insert` statements.
+- A `subcomponent` is a reusable assembly that mirrors the structure of a document: it may declare its own indented `params:`, `derived:`, `legend:`, and local named `slice`s alongside inline anonymous `slice:` blocks and `insert` statements.
 - A `subcomponent` declares its own inputs and defaults in `params:` so reading the definition tells you its interface without hunting through call sites.
 - **Lexical scoping (not dynamic scoping):**
   - Identifier resolution order inside a `subcomponent` is strictly lexical:
@@ -103,6 +103,11 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app H
   - `5 -3` and `width-1` are rejected rather than parsed ambiguously.
   - Parentheses do not require inner spaces (`5 + (a * b) % 2`).
 
+### Lists
+
+- `[a, b, c]` is a list, and `list[index]` picks an item, with no space before the bracket. It replaces chains of `? :` for values that differ per copy of a repeated part.
+- The first item is `list[0]`, so that `repeat-index` can be used as it is. An index outside the list is an error rather than an empty value.
+
 ### Pipe chains (`>>`) over nested function calls
 
 - Chained transformations use left-to-right `>>` pipes instead of deeply nested `a(b(c(x)))` calls:
@@ -122,11 +127,16 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app H
   - `component` — reusable parts, from small circuits (clocks, pulse limiters, extenders) to sub-assemblies (item sorters, shulker loaders)
   - `build` — complete contraptions
 - **Variants live as sibling files** inside a named folder (e.g. `components/shulker-loader/standard.txt` and `chest-output.txt`), with `variant:` in the header rather than cramming multiple designs into one file.
-- **Private vs. shared:** `subcomponent` is for assemblies local to one file; shared building blocks live as their own schematics imported via top-level `imports:`.
+- **Local vs. shared:** building blocks that stand on their own live as their own schematics, imported via top-level `imports:`. A `subcomponent` belongs to its file, but other files can use it.
+- **Parts of an import:** `insert "fan.inner-loop"` places one subcomponent or named slice of the schematic imported as `fan`.
+  - Every named part can be used, without marking it as shared. Renaming one breaks the files that use it, with an error that lists the parts there are.
+  - Scoping stays lexical: a part sees the legend, notes and parameter defaults of the file it was written in. `params:` only reaches the parameters that the subcomponent itself declares.
+  - The dot was chosen over a part in the path (`"components/fan#inner-loop"`) and a list (`inner-loop from "..."`), as it leaves `imports:` as it was and suits autocomplete.
 
 ### Implicit 1×1×1 block components
 
 - Every Minecraft block ID is automatically usable as a 1×1×1 component in `insert` (e.g. `insert "smooth_stone" { repeat: { x: 6, z: 4 } }`), removing the need for a special `ground:` directive or single-block wrapper slices.
+- `insert "air"` takes up room but places nothing, so with `overlap: replace` it clears blocks from a larger shape.
 
 ### Overlap safety defaults
 

@@ -81,6 +81,10 @@ function transformCellDirs(cell: Cell, fn: (d: Dir) => Dir): Cell {
     }
   } else if (cell.id === "chest" && cell.setting && HORIZONTAL.includes(cell.setting)) {
     setting = fn(cell.setting as Dir);
+  } else if (cell.id === "crafter" && (cell.dir === "u" || cell.dir === "d")) {
+    // Without a letter for its top, that is at the north side.
+    const top = fn((cell.setting.match(/^[nesw]/)?.[0] ?? "n") as Dir);
+    setting = (top === "n" ? "" : top) + (cell.setting.endsWith("*") ? "*" : "");
   }
 
   const cart = cell.cart ? { ...cell.cart, dir: transformDir(cell.cart.dir, fn) } : undefined;
@@ -88,9 +92,11 @@ function transformCellDirs(cell: Cell, fn: (d: Dir) => Dir): Cell {
     ? { ...cell.frame, dir: transformDir(cell.frame.dir as Dir, fn) }
     : undefined;
 
+  const mob = cell.mob ? { ...cell.mob, dir: transformDir(cell.mob.dir, fn) } : undefined;
+
   const rawProps = cell.rawProps && transformRawProps(cell.rawProps, fn);
 
-  return { ...cell, dir, setting, cart, frame, ...(rawProps && { rawProps }) };
+  return { ...cell, dir, setting, cart, frame, mob, ...(rawProps && { rawProps }) };
 }
 
 function rotateVolumeCWOnce(vol: Volume): Volume {

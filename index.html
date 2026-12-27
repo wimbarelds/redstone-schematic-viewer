@@ -164,6 +164,22 @@
                     <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
                   </svg>
                 </button>
+                <button
+                  id="parts-button"
+                  class="viewer-only"
+                  type="button"
+                  title="Show and hide parts"
+                  aria-label="Show and hide parts"
+                  aria-controls="parts"
+                  aria-expanded="false"
+                  hidden
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M12 3.500 3 8l9 4.500L21 8zM3 12l9 4.500 9-4.500M3 16l9 4.500 9-4.500"
+                    />
+                  </svg>
+                </button>
               </div>
               <div class="button-stack">
                 <button id="angle" type="button" title="Reset view" aria-label="Reset view">
@@ -193,6 +209,13 @@
                 </button>
               </div>
             </div>
+            <section id="parts" class="viewer-only" aria-label="Parts" hidden>
+              <header>
+                <h2>Parts</h2>
+                <button id="parts-show-all" type="button" disabled>Show all</button>
+              </header>
+              <div id="parts-tree"></div>
+            </section>
             <div id="layers-bar" class="bar viewer-only" hidden>
               <select id="layer-mode" aria-label="Which layers to show">
                 <option value="all">All layers</option>
@@ -212,6 +235,10 @@
             <label
               ><input id="badges" type="checkbox" checked />
               <span>Notes<small class="muted">Frames and numbers on blocks</small></span></label
+            >
+            <label
+              ><input id="hitboxes" type="checkbox" />
+              <span>Hitboxes<small class="muted">Of mobs and minecarts</small></span></label
             >
             <label
               ><input id="vt" type="checkbox" />
@@ -446,6 +473,11 @@ notes:
           binary operators require surrounding spaces; use <code>_</code> as a placeholder when the
           piped value isn't the first argument (<code>&gt;&gt; stack("cobblestone", _)</code>).
         </li>
+        <li>
+          Lists: with <code>colors = ["white", "orange", "red"]</code>,
+          <code>colors[index]</code> picks one, counting from 0. Text is joined with <code>+</code>,
+          as in <code>colors[index] + "_wool"</code>.
+        </li>
       </ul>
 
       <h3>Legend &amp; Slices</h3>
@@ -474,16 +506,17 @@ notes:
       <ul>
         <li>
           <code>imports:</code> (top-level only) imports library schematics by path:
-          <code>clock = "components/etho-hopper-clock"</code>.
+          <code>clock = "components/etho-hopper-clock"</code>. A dot picks one part of it, a
+          subcomponent or a named slice: <code>insert "fan.inner-loop"</code>.
         </li>
         <li>
-          <code>subcomponent "name" { stack: z }:</code> defines a reusable private assembly with
-          its own optional indented <code>params:</code>, <code>derived:</code>,
-          <code>legend:</code>, and local named <code>slice</code>s alongside
-          <code>insert</code> lines and inline <code>slice:</code> blocks. It sees its own names and
-          the document's, not those of whatever inserts it. Its own names shadow the document's,
-          with optional <code>inner.</code>, <code>outer.</code>, and
-          <code>global.</code> qualifiers when you need to disambiguate.
+          <code>subcomponent "name" { stack: z }:</code> defines a reusable assembly with its own
+          optional indented <code>params:</code>, <code>derived:</code>, <code>legend:</code>, and
+          local named <code>slice</code>s alongside <code>insert</code> lines and inline
+          <code>slice:</code> blocks. It sees its own names and the document's, not those of
+          whatever inserts it. Its own names shadow the document's, with optional
+          <code>inner.</code>, <code>outer.</code>, and <code>global.</code> qualifiers when you
+          need to disambiguate.
         </li>
         <li>
           <code>build:</code> is the root scene. <code>params:</code> on an <code>insert</code> are
@@ -502,7 +535,8 @@ notes:
           <code>insert</code> accepts a quoted local slice/subcomponent name, an
           <code>imports:</code> alias, or any Minecraft block ID as an implicit 1×1×1 component
           (e.g. <code>insert "smooth_stone" { repeat: { x: 6, z: 4 } }</code> or
-          <code>insert "repeater:e2"</code>).
+          <code>insert "repeater:e2"</code>). <code>insert "air"</code> with
+          <code>overlap: replace</code> clears blocks.
         </li>
         <li>
           Top-level sections follow top-down order: header → <code>imports:</code> →
@@ -516,8 +550,12 @@ notes:
           <code>repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]</code>,
           <code>repeat-step</code>, <code>repeat-gap</code>,
           <code>overlap: error | replace | keep</code>,
-          <code>overlap-mode: bounding-box | non-air</code>, <code>repeat-overlap</code>, and
-          <code>params: { ... }</code>.
+          <code>overlap-mode: bounding-box | non-air</code>, <code>repeat-overlap</code>,
+          <code>interactive: false</code>, and <code>params: { ... }</code>.
+        </li>
+        <li>
+          <code>interactive: false</code> on a <code>slice</code> or an <code>insert</code> lets you
+          point at what is behind it, which is useful for a glass wall.
         </li>
       </ul>
 
@@ -541,7 +579,21 @@ notes:
       <h3>Settings</h3>
       <p>These go straight after the direction.</p>
       <ul>
-        <li>Repeater delay: <code>Rp:e2</code> is east with 2 ticks.</li>
+        <li>
+          Repeater delay: <code>Rp:e2</code> is east with 2 ticks. Add <code>=</code> when it is
+          locked and <code>*</code> when it is powered (<code>Rp:e2=</code>, <code>Rp:e*</code>,
+          <code>Rp:e2=*</code>).
+        </li>
+        <li>
+          Water and lava level: <code>Wa:3</code> has flowed 3 blocks from its source, 7 is the
+          furthest, and 8 is falling. <code>Wa</code> is a source.
+        </li>
+        <li>
+          Crafter top: a crafter that faces up or down takes a second letter for the side that its
+          top faces, so <code>Cr:ue</code> is <code>up_east</code> and <code>Cr:ds</code> is
+          <code>down_south</code>. <code>Cr:u</code> is <code>up_north</code>, and
+          <code>Cr:e</code> is <code>east_up</code>.
+        </li>
         <li>
           Comparator mode: <code>Cm:w-</code> subtracts. <code>Cm:w</code> or
           <code>Cm:w=</code> compares. Add <code>*</code> when it is powered (<code>Cm:w*</code>,
@@ -581,6 +633,10 @@ notes:
           <code>Td:wu*</code>).
         </li>
         <li>
+          Stairs take the side they face, and <code>u</code> when they are upside down
+          (<code>St:e</code>, <code>St:eu</code>). They join in a corner by themselves.
+        </li>
+        <li>
           Double chest: the second letter points at the other half, so <code>Ch:se Ch:sw</code> is
           one chest facing south. A side view can only join halves lying east and west.
         </li>
@@ -596,7 +652,7 @@ notes:
       <h3>Item frames &amp; riders (<code>+</code>)</h3>
       <p>
         A cell can hold a second entity rider after <code>+</code>: an <code>item_frame</code> /
-        <code>glow_item_frame</code> on any block, or a minecart on a rail.
+        <code>glow_item_frame</code> or a mob with any block, or a minecart on a rail.
       </p>
       <pre>
 legend:
@@ -604,9 +660,11 @@ legend:
   Pr = powered_rail
   If = item_frame
   Mc = hopper_minecart
+  To = torch
+  Sh = lime_sheep
 
 slice { plane: xy }:
-  | Cm:w+If:e | Pr:e+Mc:e | If:s=diamond |</pre>
+  | Cm:w+If:e | Pr:e+Mc:e | If:s=diamond | To+Sh:e |</pre>
       <ul>
         <li>
           On its own: <code>If:e</code> is an empty frame facing east;
@@ -615,6 +673,12 @@ slice { plane: xy }:
         <li>
           Shared cell: <code>Cm:w+If:e</code> places an east-facing item frame in the same cell as a
           west-facing comparator; <code>Pr:e+Mc:e</code> places a hopper minecart on a powered rail.
+        </li>
+        <li>
+          Mobs are sheep in every wool colour, from <code>white_sheep</code> to
+          <code>black_sheep</code>, <code>cold_frog</code>, <code>temperate_frog</code>,
+          <code>warm_frog</code> and <code>iron_golem</code>. <code>Sh:e</code> faces east, and
+          <code>To+Sh:e</code> stands around a torch.
         </li>
       </ul>
 

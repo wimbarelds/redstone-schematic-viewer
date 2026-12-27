@@ -50,6 +50,25 @@ describe("v2 expression parser & evaluator", () => {
     expect(evaluate("delay / 4 >> floor > 2", { delay: 8 })).toBe(false);
   });
 
+  it("picks an item from a list by its index", () => {
+    const colors = ["white", "black"];
+    expect(evaluate("colors[0]", { colors })).toBe("white");
+    expect(evaluate('colors[index + 1] + "_wool"', { colors, index: 0 })).toBe("black_wool");
+    expect(evaluate("[[1, 2], [3, 4]][1][0]")).toBe(3);
+    expect(evaluate("1 >> colors[_]", { colors })).toBe("black");
+    expect(evaluate("inner.colors[1]", { colors })).toBe("black");
+  });
+
+  it("explains an index that does not work", () => {
+    const colors = ["white", "black"];
+    expect(() => evaluate("colors[2]", { colors })).toThrow(/no item 2: they go from 0 to 1/);
+    expect(() => evaluate("colors[0.5]", { colors })).toThrow(/no item 0.5/);
+    expect(() => evaluate('colors["a"]', { colors })).toThrow(/expected a number/);
+    expect(() => evaluate("color[0]", { color: "white" })).toThrow(/Only a list has items/);
+    expect(parseExpr("colors[0").error?.message).toMatch(/Expected "]"/);
+    expect(parseExpr("colors [0]").error).toBeDefined();
+  });
+
   it("supports stack() and pad() inventory helpers via pipes", () => {
     const slots = evaluate('delay-ticks / 8 >> round >> clamp(1, 320) >> stack("cobblestone", _)', {
       "delay-ticks": 1040, // 130 items -> 64, 64, 2

@@ -28,6 +28,7 @@ const KNOWN_BLOCKS = new Set([
   "oak_trapdoor",
   "composter",
   "copper_bulb",
+  "air",
 ]);
 
 const KNOWN_ITEMS = new Set(["cobblestone", "diamond", "redstone"]);
@@ -396,5 +397,127 @@ build { stack: x }:
     expect(cellAt(scene, 0, 1, 0)?.cell).toMatchObject({ id: "repeater", setting: "4" });
     expect(cellAt(scene, 1, 1, 0)?.cell).toMatchObject({ id: "repeater", setting: "4" });
     expect(cellAt(scene, 2, 1, 0)?.cell).toMatchObject({ id: "repeater", setting: "3" });
+  });
+
+  describe("parts of an import", () => {
+    const fan = `
+# Fan
+params:
+  width = 3
+  exploded = false
+legend:
+  X = observer
+  S = smooth_stone
+slice "wall" { plane: xy }:
+  | S |
+subcomponent "loop":
+  params:
+    middle = glass
+  legend:
+    M = middle
+  slice { plane: xy }:
+    | X:e 1 | M |
+subcomponent "both":
+  insert "wall"
+  insert "loop" { at: [1, 0, 0], params: { middle: stone } }
+build:
+  insert "both"
+  insert "stone" { at: [0, 5, 0], repeat: { x: width } }
+notes:
+  1 = Starts here
+`;
+    const use = (build: string, more = "") =>
+      runCompose(
+        `
+# User
+imports:
+  fan = "components/fan/small"
+legend:
+  X = redstone_lamp
+${more}build:
+${build}
+`,
+        { "components/fan/small": fan },
+      );
+    const ids = (scene: ComposedScene) =>
+      scene.cells.map((c) => `${c.pos.join()} ${c.cell.id}`).sort();
+
+    it("inserts a subcomponent with its own legend, notes and params", () => {
+      const scene = use('  insert "fan.loop" { at: [0, 0, 0], repeat: { y: 2 } }');
+      expect(scene.errors).toEqual([]);
+      expect(ids(scene)).toEqual([
+        "0,0,0 observer",
+        "0,1,0 observer",
+        "1,0,0 glass",
+        "1,1,0 glass",
+      ]);
+      expect(scene.notes.get(1)?.text).toBe("Starts here");
+      expect(scene.cells[0]?.provenance?.importAlias).toBe("fan");
+
+      const stone = use('  insert "fan.loop" { params: { middle: stone } }');
+      expect(stone.errors).toEqual([]);
+      expect(ids(stone)).toContain("1,0,0 stone");
+    });
+
+    it("inserts named slices, and parts made of other parts", () => {
+      expect(ids(use('  insert "fan.wall"'))).toEqual(["0,0,0 smooth_stone"]);
+      const both = use('  insert "fan.both"');
+      expect(both.errors).toEqual([]);
+      expect(ids(both)).toEqual(["0,0,0 smooth_stone", "1,0,0 observer", "2,0,0 stone"]);
+    });
+
+    it("prefers a part of this file with the same name", () => {
+      const scene = use('  insert "fan.wall"', 'slice "fan.wall" { plane: xy }:\n  | X |\n');
+      expect(ids(scene)).toEqual(["0,0,0 redstone_lamp"]);
+    });
+
+    it("explains what is wrong with a part", () => {
+      const message = (build: string) => use(build).errors.map((e) => e.message);
+      expect(message('  insert "fan.lop"')).toEqual([
+        'Line 8: "components/fan/small" has no part "lop" (it has "loop", "both", "wall").',
+      ]);
+      expect(message('  insert "fan.loop" { params: { width: 5 } }')).toEqual([
+        'Line 8: "loop" has no parameter "width".',
+      ]);
+      expect(message("  insert fan.loop")).toContain(
+        'Line 8: a part of an import is written in quotes: insert "fan.loop".',
+      );
+      const missing = runCompose('imports:\n  a = "components/gone"\nbuild:\n  insert "a.b"\n');
+      expect(missing.errors.map((e) => e.message)).toEqual([
+        'Line 4: unknown schematic "components/gone" (imported as "a").',
+      ]);
+    });
+
+    it("finds parts that insert each other, but allows two files to share parts", () => {
+      const file = (other: string, part: string, extra = "") =>
+        `imports:\n  o = "components/${other}"\n${extra}subcomponent "p":\n  insert "${part}"\n`;
+      const main = 'imports:\n  a = "components/a"\nbuild:\n  insert "a.p"\n';
+      const loop = runCompose(main, {
+        "components/a": file("b", "o.p"),
+        "components/b": file("a", "o.p"),
+      });
+      expect(loop.errors.map((e) => e.message)).toEqual([
+        'Line 4: cyclic schematic import "components/a.p".',
+      ]);
+      const stone = 'legend:\n  S = stone\nslice "s" { plane: xy }:\n  | S |\n';
+      const shared = runCompose(main, {
+        "components/a": file("b", "o.p", stone),
+        "components/b": file("a", "o.s"),
+      });
+      expect(shared.errors).toEqual([]);
+      expect(ids(shared)).toEqual(["0,0,0 stone"]);
+    });
+  });
+
+  it("clears blocks by replacing them with air", () => {
+    const scene = runCompose(`
+build { overlap: replace }:
+  insert "stone" { repeat: { x: 3, y: 3 } }
+  insert "air" { at: [1, 1, 0] }
+`);
+    expect(scene.errors).toEqual([]);
+    expect(scene.cells).toHaveLength(8);
+    expect(cellAt(scene, 1, 1, 0)).toBeUndefined();
+    expect([...scene.legend.values()]).toEqual(["stone"]);
   });
 });

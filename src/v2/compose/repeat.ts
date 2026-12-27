@@ -11,6 +11,7 @@ import { EvalError, describeValue, evalExpr, type EvalEnv, type Value } from "..
 import { getOpt, readSignedAxis, readVec3 } from "./options";
 import {
   MAX_REPEAT_COPIES,
+  PART_SEPARATOR,
   aabbIntersects,
   keyOf,
   pointInAabb,
@@ -39,6 +40,7 @@ export function mergeVolumeInto(
   noteRemap: Map<number, number>,
   span: Span,
   errors: Diagnostic[],
+  part?: string,
 ): AABB[] {
   const shiftedBoxes = incoming.boxes.map((b) => ({
     label,
@@ -107,6 +109,7 @@ export function mergeVolumeInto(
       primarySlice: vc.primarySlice && isPrimaryCopy,
       instanceId: instanceId ?? vc.instanceId,
       provenance: vc.provenance,
+      part: part && vc.part ? part + PART_SEPARATOR + vc.part : (part ?? vc.part),
     });
   }
 

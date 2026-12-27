@@ -303,8 +303,8 @@ export function attachAutocomplete(
       headLeft.className = "ac-block-title";
       const symTag = document.createElement("code");
       symTag.textContent = seg.isRider ? `+${block.symbol}` : block.symbol;
-      const sep = document.createTextNode(` · ${block.blockId}`);
-      headLeft.append(symTag, sep);
+      headLeft.append(symTag);
+      if (block.symbol !== block.blockId) headLeft.append(` · ${block.blockId}`);
 
       const tokenPreview = document.createElement("code");
       tokenPreview.className = "ac-token-preview";

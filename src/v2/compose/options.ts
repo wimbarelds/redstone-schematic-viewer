@@ -101,6 +101,28 @@ export function readFlips(node: ExprNode | undefined, errors: Diagnostic[]): Arr
   return out;
 }
 
+/** `true` or `false`, or undefined if it is not there. */
+export function readFlag(
+  bag: OptionsBagNode | undefined,
+  key: string,
+  env: EvalEnv,
+  errors: Diagnostic[],
+): boolean | undefined {
+  const node = getOpt(bag, key);
+  if (!node) return undefined;
+  try {
+    const value = evalExpr(node, env);
+    if (typeof value === "boolean") return value;
+    errors.push({
+      message: `${key} must be true or false (got ${describeValue(value)}).`,
+      span: node.span,
+    });
+  } catch (e) {
+    if (e instanceof EvalError) errors.push({ message: e.message, span: e.span });
+  }
+  return undefined;
+}
+
 export function readOverlapPolicy(
   node: ExprNode | undefined,
   fallback: OverlapPolicy,

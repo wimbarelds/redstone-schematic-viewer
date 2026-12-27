@@ -7,13 +7,21 @@ import { parseDocument } from "./parser";
 
 describe("migrated v2 schematic library", () => {
   it("loads all schematics organized into tiers and variant families", () => {
-    expect(entries.length).toBe(18);
-    expect(families.length).toBe(16);
+    expect(entries.length).toBe(32);
+    expect(families.length).toBe(26);
     const loaders = families.find((f) => f.id === "components/shulker-loader");
     expect(loaders?.variants.map((v) => v.path.split("/").at(-1))).toEqual([
       "standard",
       "bottom-accessible",
       "chest-output",
+    ]);
+    const fans = families.find((f) => f.id === "components/animated-fan");
+    expect(fans?.variants.map((v) => v.variant)).toEqual([
+      "9 wide",
+      "9 wide with control panel",
+      "11 wide",
+      "11 wide horizontal",
+      "13 wide",
     ]);
     expect(resolveLibraryDocument("modules/item-filter", isBlock)?.title).toBe("Item filter");
   });

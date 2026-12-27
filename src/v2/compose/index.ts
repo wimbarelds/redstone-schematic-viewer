@@ -1,16 +1,18 @@
 import type { Note } from "../../parser";
-import type {
-  ComposeItemNode,
-  Diagnostic,
-  DocumentNode,
-  InsertNode,
-  OptionsBagNode,
-  OverlapMode,
-  OverlapPolicy,
-  SignedAxis,
-  SliceNode,
-  Span,
-  SubcomponentNode,
+import {
+  importedPart,
+  partsOf,
+  type ComposeItemNode,
+  type Diagnostic,
+  type DocumentNode,
+  type InsertNode,
+  type OptionsBagNode,
+  type OverlapMode,
+  type OverlapPolicy,
+  type SignedAxis,
+  type SliceNode,
+  type Span,
+  type SubcomponentNode,
 } from "../ast";
 import { EvalError, describeValue, evalExpr, type EvalEnv, type Value } from "../expr";
 import { BLOCK_ALIASES } from "../parser";
@@ -20,6 +22,7 @@ import {
   getOpt,
   placeOnStack,
   readFlips,
+  readFlag,
   readOverlapMode,
   readOverlapPolicy,
   readPlane,
@@ -41,6 +44,7 @@ import {
   keyOf,
   shiftAabb,
   unionAabbs,
+  withInteractive,
   withProvenance,
   type AABB,
   type ComposeOptions,
@@ -48,6 +52,7 @@ import {
   type PlacedCell,
   type PlacedInstance,
   type ResolvedParam,
+  type ScenePart,
   type Vec,
   type Volume,
   type VolumeCell,
@@ -61,8 +66,24 @@ export type {
   PlacedCell,
   PlacedInstance,
   ResolvedParam,
+  ScenePart,
   Vec,
 } from "./types";
+export { PART_SEPARATOR } from "./types";
+
+/** The label of a slice that is written in place, without a name. */
+const INLINE_SLICE = "slice";
+
+/** Copies of a part can differ by their params, so this has the parts of either. */
+function joinParts(a: ScenePart[] = [], b: ScenePart[] = []): ScenePart[] {
+  const other = new Map(b.map((part) => [part.key, part]));
+  const joined = a.map((part) => {
+    const same = other.get(part.key);
+    other.delete(part.key);
+    return same ? { ...part, children: joinParts(part.children, same.children) } : part;
+  });
+  return [...joined, ...other.values()];
+}
 
 export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): ComposedScene {
   const isBlock = opts.isBlock ?? (() => true);
@@ -78,6 +99,8 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     activeStack: Set<string>,
     docKey: string,
     isRoot: boolean,
+    /** Composes only this subcomponent or named slice, placed by the insert at `span`. */
+    only?: { part: string; params: Record<string, Value>; span: Span },
   ): {
     volume: Volume;
     resolvedParams: ResolvedParam[];
@@ -383,10 +406,10 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         }
       }
       const env = currentEnv(undefined, slice.span.start);
+      const interactive = readFlag(slice.options, "interactive", env, errors);
 
       slice.layers.forEach((layer, k) => {
         const layerRows = layer.length;
-        const primaryLayer = k === slice.layers.length - 1;
         layer.forEach((row, r) => {
           row.cells.forEach((tok, c) => {
             const expandedToken = interpolateToken(tok.raw, env, tok.span, errors);
@@ -423,6 +446,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
               false,
             );
             if (!cell) return;
+            if (interactive !== undefined) cell.interactive = interactive;
             for (const noteNum of cell.notes) {
               const note = docNotes.get(noteNum);
               if (note) usedNotes.set(noteNum, note);
@@ -445,7 +469,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
             cells.set(keyOf(pos[0], pos[1], pos[2]), {
               pos,
               cell,
-              primarySlice: primaryLayer,
+              primarySlice: true,
               instanceId,
               provenance: isRoot
                 ? {
@@ -463,6 +487,17 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           });
         });
       });
+
+      // A note that is in several layers gets its badge in the last of those.
+      const depthAxis = plane === "xy" ? 2 : plane === "xz" ? 1 : 0;
+      const lastLayer = new Map<number, number>();
+      for (const { pos, cell } of cells.values())
+        for (const note of cell.notes)
+          lastLayer.set(note, Math.max(pos[depthAxis], lastLayer.get(note) ?? 0));
+      for (const placed of cells.values())
+        placed.primarySlice = placed.cell.notes.some(
+          (note) => lastLayer.get(note) === placed.pos[depthAxis],
+        );
 
       const aabb: AABB = { min: [0, 0, 0], max: [size[0] - 1, size[1] - 1, size[2] - 1] };
       return {
@@ -483,6 +518,13 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     }
 
     const activeLocalSubs = new Set<string>();
+
+    /** What an insert is called in the list of parts: as written, so by its alias if it has one. */
+    const partLabel = ({ target }: InsertNode, name: string) =>
+      target.kind === "ident" && importPaths.has(target.name)
+        ? target.name
+        : (curDoc.imports.find((i) => i.path === name)?.alias ??
+          name.split("/").slice(-2).join("/"));
 
     // Helper to compose a list of ComposeItemNode (used by both `subcomponent` and `build`)
     const composeContainer = (
@@ -510,6 +552,15 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       const mergedNotes = new Map<number, Note>();
       const mergedLegend = new Map<string, string>();
       const instances: PlacedInstance[] = [];
+      const parts: ScenePart[] = [];
+      const addPart = (label: string, copies = 1, children: ScenePart[] = []) => {
+        const same = parts.filter((p) => p.label === label).length;
+        const key = same ? `${label}#${same + 1}` : label;
+        // A single slice without a name says nothing about the part that it is all of.
+        const all = children.length === 1 && children[0]!.label === INLINE_SLICE;
+        parts.push({ key, label, copies, children: all ? [] : children });
+        return key;
+      };
       let stackCursor = 0;
 
       const allocateNotes = (srcNotes: Map<number, Note>): Map<number, number> => {
@@ -582,6 +633,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
             remap,
             item.span,
             errors,
+            addPart(INLINE_SLICE),
           );
           if (trackInstances) {
             instances.push({
@@ -671,19 +723,25 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           isRoot && ins.target.kind === "ident" && importPaths.has(ins.target.name)
             ? ins.target.name
             : isRoot
-              ? curDoc.imports.find((u) => u.path === targetName)?.alias
+              ? (
+                  importedPart(curDoc, targetName)?.from ??
+                  curDoc.imports.find((u) => u.path === targetName || u.alias === targetName)
+                )?.alias
               : undefined;
         const rotateDeg = readRotate(getOpt(ins.options, "rotate"), insEnv, errors);
         const flips = readFlips(getOpt(ins.options, "flip"), errors);
 
-        // Resolve target volume (1. local slice, 2. local subcomponent, 3. library schematic,
-        // 4. implicit 1x1x1 block) and apply transforms (rotate then flip), once per set of params.
+        // Resolve target volume (1. local slice, 2. local subcomponent, 3. part of an import,
+        // 4. library schematic, 5. implicit 1x1x1 block) and apply transforms (rotate then flip), once per set of params.
         const variants = new Map<string, Volume | null>();
+        const interactive = readFlag(ins.options, "interactive", insEnv, errors);
         const volumeFor = (params: Record<string, Value>): Volume | null => {
           const key = JSON.stringify(params);
           let volume = variants.get(key);
           if (volume === undefined) {
-            const raw = resolveTarget(targetName, params, ins.span, instId);
+            const target = resolveTarget(targetName, params, ins.span, instId);
+            const raw =
+              target && interactive !== undefined ? withInteractive(target, interactive) : target;
             volume =
               raw &&
               applyTransforms(
@@ -741,6 +799,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
 
         const repNotes = new Map(transformed.notes);
         const repLegend = new Map(transformed.legend);
+        let repParts = transformed.parts;
         let exceededLimit = false;
         for (let idx = 0; idx < repeatOffsets.length; idx++) {
           const off = repeatOffsets[idx]!;
@@ -748,7 +807,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
             idx,
             dims.map((d) => d.count),
           );
-          const copy = (idx && volumeFor(readParams(idx, indices))) || transformed;
+          const copy: Volume = (idx && volumeFor(readParams(idx, indices))) || transformed;
           if (cells.size + repCells.size + copy.cells.size > MAX_BLOCKS) {
             errors.push({
               message: `Line ${ins.span.line}: "${targetName}" exceeds the limit of ${MAX_BLOCKS} blocks.`,
@@ -760,6 +819,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           for (const [n, note] of copy.notes) repNotes.set(n, note);
           for (const [sym, bid] of copy.legend) repLegend.set(sym, bid);
           for (const n of copy.notes.keys()) identityNotes.set(n, n);
+          if (copy !== transformed) repParts = joinParts(repParts, copy.parts);
           mergeVolumeInto(
             repCells,
             repBoxes,
@@ -848,6 +908,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           remap,
           ins.span,
           errors,
+          addPart(partLabel(ins, targetName), repeatOffsets.length, repParts),
         );
 
         if (trackInstances) {
@@ -898,6 +959,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           notes: mergedNotes,
           legend: mergedLegend,
           instances,
+          parts,
         };
       }
       const totalBounds = unionAabbs(boxes.map((b) => b.aabb));
@@ -929,6 +991,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         notes: mergedNotes,
         legend: mergedLegend,
         instances: normInstances,
+        parts,
       };
     };
 
@@ -1108,7 +1171,37 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         return isRoot ? withProvenance(vol, { subcomponentName: localSub.name }) : vol;
       }
 
-      // 3. Imported library schematic
+      // 3. Part of an imported library schematic (`fan.inner-loop`)
+      const imported = importedPart(curDoc, targetName);
+      if (imported) {
+        const { from, part } = imported;
+        const extDoc = opts.resolveSchematic?.(from.path);
+        const parts = extDoc ? partsOf(extDoc).map((p) => `"${p.name}"`) : [];
+        if (!extDoc || !parts.includes(`"${part}"`)) {
+          errors.push({
+            message: !extDoc
+              ? `Line ${span.line}: unknown schematic "${from.path}" (imported as "${from.alias}").`
+              : `Line ${span.line}: "${from.path}" has no part "${part}" (${parts.length ? `it has ${parts.join(", ")}` : "it has no named parts"}).`,
+            span,
+          });
+          return null;
+        }
+        const partKey = `${from.path}.${part}`;
+        if (activeStack.has(partKey)) {
+          errors.push({
+            message: `Line ${span.line}: cyclic schematic import "${partKey}".`,
+            span,
+          });
+          return null;
+        }
+        return composeInternal(extDoc, {}, new Set([...activeStack, partKey]), from.path, false, {
+          part,
+          params: childParamOverrides,
+          span,
+        }).volume;
+      }
+
+      // 4. Imported library schematic
       const resolvedPath = importPaths.get(targetName) ?? targetName;
       if (opts.resolveSchematic) {
         const extDoc = opts.resolveSchematic(resolvedPath);
@@ -1134,7 +1227,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         }
       }
 
-      // 4. Implicit 1x1x1 Minecraft block component (e.g. "smooth_stone", "repeater:e2", "copper_bulb[lit=true]")
+      // 5. Implicit 1x1x1 Minecraft block component (e.g. "smooth_stone", "repeater:e2", "copper_bulb[lit=true]")
       const writtenId = targetName.replace(/^minecraft:/, "").split(/[:[]/)[0];
       const cleanId = BLOCK_ALIASES[writtenId] ?? writtenId;
       if (!targetName.includes("/") && isBlock(cleanId)) {
@@ -1151,14 +1244,17 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         );
         if (!cell) return null;
         const cells = new Map<string, VolumeCell>();
-        cells.set(keyOf(0, 0, 0), {
-          pos: [0, 0, 0],
-          cell,
-          primarySlice: true,
-          instanceId,
-        });
         const usedLegend = new Map<string, string>();
-        usedLegend.set(scope.blockToSymbol.get(cell.id) ?? cell.id, cell.id);
+        // Air takes up room, so it can clear blocks with `overlap: replace`, but is not a block.
+        if (cell.id !== "air") {
+          cells.set(keyOf(0, 0, 0), {
+            pos: [0, 0, 0],
+            cell,
+            primarySlice: true,
+            instanceId,
+          });
+          usedLegend.set(scope.blockToSymbol.get(cell.id) ?? cell.id, cell.id);
+        }
         return {
           size: [1, 1, 1],
           cells,
@@ -1175,6 +1271,20 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       });
       return null;
     };
+
+    if (only) {
+      // Everything in this document is declared before an insert in another one.
+      const span = { ...only.span, start: Infinity };
+      const volume = resolveTarget(only.part, only.params, span, "") ?? {
+        size: [1, 1, 1],
+        cells: new Map(),
+        boxes: [],
+        notes: new Map(),
+        legend: new Map(),
+        instances: [],
+      };
+      return { volume, resolvedParams, derived };
+    }
 
     // 4. Entry point: `build:` block, OR implicit single top-level `slice:`
     let finalVol: Volume;
@@ -1245,6 +1355,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     primarySlice: vc.primarySlice,
     instanceId: vc.instanceId,
     provenance: vc.provenance,
+    part: vc.part,
   }));
 
   return {
@@ -1252,6 +1363,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     origin: rootRes.volume.origin ?? [0, 0, 0],
     cells: placedCells,
     instances: rootRes.volume.instances,
+    parts: rootRes.volume.parts ?? [],
     params: rootRes.resolvedParams,
     derived: rootRes.derived,
     legend: rootRes.volume.legend,
