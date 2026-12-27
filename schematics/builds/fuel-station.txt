@@ -5,6 +5,11 @@ layout: 3d
 author: Wim
 tags: lava, fuel, cauldron, dripstone, conveyor
 
+description:
+  Fills cauldrons with lava from dripstone, and carries them past a counter where you fill your buckets.
+
+  Place the cauldrons before the machine around them, and lay the rails of each line from the middle.
+
 legend:
   Lc = lava_cauldron
   La = lava
@@ -26,9 +31,9 @@ legend:
 
 subcomponent "lava" { overlap: replace }:
   slice "drip" { plane: zy }:
-    | La                          |
-    | D                           |
-    | Pd[vertical_direction=down] |
+    | La   |
+    | D    |
+    | Pd:d |
 
   insert "glass" { at: [0, 2, 0], repeat: { x: 15, z: 14 } }
   insert "glass" { at: [1, 2, 14], repeat: { x: 2 } }

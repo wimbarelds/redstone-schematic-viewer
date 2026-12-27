@@ -123,7 +123,7 @@ export async function listShared(db: Database, query: string, after: string) {
   return page;
 }
 
-export async function getShared(db: Database, full: string): Promise<SharedPage> {
+async function getRow(db: Database, full: string): Promise<Row> {
   const at = splitPath(full);
   const row =
     at &&
@@ -132,7 +132,24 @@ export async function getShared(db: Database, full: string): Promise<SharedPage>
       .bind(at.handle, at.path)
       .first<Row>());
   if (!row) throw new HttpError(404, `There is no schematic at "${full}".`);
-  return withParts(db, [row]);
+  return row;
+}
+
+/** One schematic, and as its parts what it uses and its variants: those in the same folder. */
+export async function getShared(db: Database, full: string): Promise<SharedPage> {
+  const row = await getRow(db, full);
+  const [tier, folder, variant] = row.path.split("/");
+  const start = `${tier}/${folder}/`;
+  const { results } = variant
+    ? await db
+        .prepare(
+          `SELECT ${COLUMNS} WHERE s.owner_id = ? AND s.path != ? AND substr(s.path, 1, ?) = ? LIMIT ${PAGE}`,
+        )
+        .bind(row.owner_id, row.path, start.length, start)
+        .all<Row>()
+    : { results: [] };
+  const { items, parts } = await withParts(db, [row, ...results]);
+  return { items: items.slice(0, 1), parts: [...items.slice(1), ...parts] };
 }
 
 export async function getLibrary(db: Database, { id, handle, name }: Account): Promise<Library> {
@@ -187,7 +204,7 @@ export async function removeSchematic(db: Database, user: Account, path: string)
 /** Copies someone's schematic to a library, along with what it uses. */
 export async function addShared(db: Database, user: Account, full: unknown) {
   if (typeof full !== "string") throw new HttpError(400, "Which schematic?");
-  const { items, parts } = await getShared(db, full);
+  const { items, parts } = await withParts(db, [await getRow(db, full)]);
   const mine = `@${user.handle}/`;
   if (full.startsWith(mine)) throw new HttpError(400, "This one is yours already.");
   const copies = [...items, ...parts].filter(({ path }) => !path.startsWith(mine));

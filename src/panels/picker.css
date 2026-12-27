@@ -1,0 +1,74 @@
+/* About the schematic on show, above its source. */
+.schematic-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 12px;
+}
+.fact {
+  display: inline-flex;
+  gap: 6px;
+}
+.fact-link,
+.tag {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+
+  &:hover {
+    text-decoration: underline;
+    text-decoration-color: currentColor;
+  }
+}
+.fact-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+
+  &:not(:hover) {
+    text-decoration-color: var(--line);
+  }
+}
+.tag {
+  color: var(--accent);
+}
+#schematic-tags {
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+#schematic-description {
+  max-height: 30vh;
+  margin-top: 10px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+
+  > * {
+    margin: 0;
+  }
+  > * + * {
+    margin-top: 6px;
+  }
+  > :is(ol, ul) {
+    padding-left: 20px;
+  }
+}
+.variants,
+.schematic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+
+  button {
+    font-size: 12px;
+  }
+}
+.variants button {
+  padding: 4px 12px;
+}
+.schematic-actions button {
+  padding: 2px 10px;
+}

@@ -1,0 +1,130 @@
+/* Beside the buttons, with a tree like that of the layers in an image editor. */
+#parts {
+  position: absolute;
+  top: 10px;
+  right: 56px;
+  display: flex;
+  flex-direction: column;
+  width: min(250px, 100% - 90px);
+  max-height: calc(100% - 20px);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow);
+
+  /* Phones. */
+  @container (max-width: 480px) {
+    top: 54px;
+    right: 10px;
+    max-height: calc(100% - 110px);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 6px 6px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  h2 {
+    margin: 0;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  ul ul {
+    margin-left: 14px;
+  }
+}
+#parts-button[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+#parts-show-all {
+  padding: 2px 8px;
+  font-size: 12px;
+
+  /* With everything on show, there is nothing to bring back. */
+  &:disabled {
+    visibility: hidden;
+  }
+}
+#parts-tree {
+  overflow: auto;
+  padding: 4px;
+  overscroll-behavior: contain;
+}
+.part {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-s);
+
+  &:hover {
+    background: var(--tint);
+  }
+  button {
+    border: 0;
+    color: inherit;
+
+    /* The row has a tint already. */
+    &,
+    &:hover {
+      background: none;
+    }
+  }
+}
+.part-eye {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+
+  .part &[aria-pressed="false"] {
+    color: var(--muted);
+  }
+  svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linejoin: round;
+  }
+}
+.part-name {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding: 3px 6px 3px 20px;
+  font-size: 13px;
+  text-align: left;
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The arrow of a part with parts of its own. */
+  &[aria-expanded]::before {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin: 0 4px 0 -14px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: -45deg;
+  }
+  &[aria-expanded="true"]::before {
+    rotate: 45deg;
+  }
+  .part.out-of-sight & {
+    color: var(--muted);
+    opacity: 0.7;
+  }
+}

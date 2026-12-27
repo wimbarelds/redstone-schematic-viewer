@@ -1,0 +1,48 @@
+#tooltip {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 10px #000a);
+
+  > * {
+    margin-block: 0;
+  }
+  > * + * {
+    margin-top: 4px;
+  }
+  .text {
+    width: max-content;
+    max-width: 280px;
+    padding: 6px 8px;
+    background: var(--panel);
+    border: 1px solid #fff3;
+    border-radius: var(--radius-s);
+
+    b {
+      color: var(--accent);
+    }
+    /* Where a name in the editor comes from. */
+    &.origin {
+      max-width: 420px;
+    }
+    &.pictured {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+
+      img {
+        width: 32px;
+        height: 32px;
+        image-rendering: pixelated;
+      }
+    }
+    div + div {
+      margin-top: 2px;
+    }
+    code {
+      font-family: var(--font-code);
+      color: var(--text);
+      overflow-wrap: anywhere;
+    }
+  }
+}

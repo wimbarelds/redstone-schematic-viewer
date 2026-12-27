@@ -1,0 +1,44 @@
+.details-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -12px 10px;
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--line);
+}
+#notes {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 10px;
+
+  > *,
+  [data-note] {
+    border-radius: 3px;
+  }
+  > p {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  /* The number. */
+  b {
+    align-self: start;
+    min-width: 20px;
+    padding: 0 5px;
+    color: #000;
+    font: bold 12px/18px var(--font-code);
+    text-align: center;
+  }
+  .inventories {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+  /* Of the block that the pointer is on. */
+  div.active {
+    background: var(--tint-strong);
+    box-shadow: 0 0 0 3px var(--tint-strong);
+  }
+  b.active {
+    box-shadow: 0 0 0 2px #fff;
+  }
+}

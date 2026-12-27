@@ -1,7 +1,7 @@
 // The account button and its dialog: signing in and out, and moving a browser's schematics online.
-import { isShipped, removeFromLocalLibrary } from "../catalog";
-import { confirmButton, element } from "../elements";
-import { loadLocalLibrary } from "../local-library";
+import { isShipped, removeFromLocalLibrary } from "../library/catalog";
+import { confirmButton, element } from "../ui/elements";
+import { loadLocalLibrary } from "../library/local-library";
 import {
   account,
   addOnline,
@@ -12,6 +12,7 @@ import {
   saveOnline,
   signIn,
   signOut,
+  type OpenText,
 } from "./account";
 import { isPath, type Provider } from "./shared";
 
@@ -46,7 +47,7 @@ async function moveOnline(): Promise<string[]> {
   return stayed;
 }
 
-export function createAccountDialog(editorText: () => string) {
+export function createAccountDialog(openText: () => OpenText) {
   const open = $("account");
   const dialog = $<HTMLDialogElement>("account-dialog");
   const body = $("account-body");
@@ -70,7 +71,7 @@ export function createAccountDialog(editorText: () => string) {
     getProviders().then(
       (providers) => {
         const go = (label: string, provider: Provider, name?: string) =>
-          button(label, () => run(() => signIn(provider, editorText(), name)));
+          button(label, () => run(() => signIn(provider, openText(), name)));
         choices.replaceChildren(
           ...providers.flatMap((provider) => {
             if (provider === "discord") return [go("Continue with Discord", provider)];
@@ -78,7 +79,10 @@ export function createAccountDialog(editorText: () => string) {
             return ["Steve", "Alex"].map((name) => go(`Test account: ${name}`, provider, name));
           }),
         );
-        if (!providers.length) choices.textContent = "Signing in is not set up yet.";
+        if (!providers.length)
+          choices.textContent = import.meta.env.DEV
+            ? "To sign in with a test account, start the test server: vp run server"
+            : "Signing in is not set up yet.";
       },
       (error: Error) => (choices.textContent = error.message),
     );

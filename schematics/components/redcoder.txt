@@ -2,7 +2,7 @@
 tier: component
 category: logic
 layout: 3d
-tags: signal strength
+tags: signal-strength
 
 params:
   slices = 5 { min: 1, max: 32 }

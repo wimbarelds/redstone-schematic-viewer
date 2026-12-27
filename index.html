@@ -8,34 +8,98 @@
       content="script-src 'self'; object-src 'none'; base-uri 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The app needs it before it can show anything, but only asks for it once all of its scripts have run. -->
+    <link rel="preload" href="/mcmeta/atlas/packed.png" as="image" />
+    <!-- What the browser draws before it has the styles. -->
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/src/styles/index.css" />
     <title>Redstone TextSchematics</title>
   </head>
-  <body data-route="viewer">
+  <!-- "starting" goes once there is something to show. -->
+  <body class="starting" data-route="viewer">
+    <script src="/first-paint.js"></script>
     <header class="topbar">
       <div class="topbar-brand">
-        <span class="brand-title">Redstone TextSchematics</span>
-        <nav class="route-nav" aria-label="Workspace">
-          <a id="nav-viewer" href="#/">Viewer</a>
-          <a id="nav-browse" href="#/browse">Browse</a>
-          <a id="nav-compose" href="#/compose">Composer</a>
+        <a class="brand-title" href="%BASE_URL%browse">Redstone TextSchematics</a>
+        <nav class="route-nav" aria-label="Pages">
+          <a id="nav-browse" href="%BASE_URL%browse">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+            </svg>
+            Browse
+          </a>
+          <!-- Two ways to work on the schematic that is open. -->
+          <div class="mode-switch">
+            <a id="nav-viewer" href="%BASE_URL%viewer">Viewer</a>
+            <a id="nav-compose" href="%BASE_URL%compose">Composer</a>
+          </div>
         </nav>
       </div>
       <div class="topbar-actions">
-        <button id="new-build" type="button">New Build</button>
-        <button id="save-local" type="button">Save to Library</button>
-        <button id="export-zip" type="button" title="Download your library as a zip">
-          Export (.zip)
-        </button>
+        <!-- Next to the others, but for a phone, where they are in a menu. -->
+        <div id="more-actions" popover>
+          <button
+            id="new-build"
+            type="button"
+            popovertarget="more-actions"
+            popovertargetaction="hide"
+          >
+            New build
+          </button>
+          <button
+            id="export-zip"
+            type="button"
+            title="Download your library as a zip"
+            popovertarget="more-actions"
+            popovertargetaction="hide"
+          >
+            Export zip
+          </button>
+        </div>
+        <button id="save-local" type="button">Save<span>&nbsp;to library</span></button>
         <button id="account" type="button" aria-haspopup="dialog" hidden>Sign in</button>
+        <button id="more" type="button" popovertarget="more-actions" aria-label="More" title="More">
+          ⋯
+        </button>
       </div>
     </header>
     <main>
-      <section id="browse-page" class="browse-shell" aria-labelledby="browse-title">
-        <header class="add-dialog-head">
+      <!-- What is in the help moves here when it is opened as a page. -->
+      <section id="help-page" aria-labelledby="help-title"></section>
+      <section id="browse-page" aria-labelledby="browse-title">
+        <header class="tiles-head">
           <h1 id="browse-title">Browse schematics</h1>
-          <div id="browse-tabs" class="segments" role="group" aria-label="Where to look" hidden>
-            <button type="button" data-place="library" aria-pressed="true">Your library</button>
-            <button type="button" data-place="community" aria-pressed="false">Community</button>
+          <div id="browse-tabs" class="tabs" role="tablist" aria-label="Where to look" hidden>
+            <button
+              type="button"
+              role="tab"
+              id="tab-curated"
+              data-tab="curated"
+              aria-selected="true"
+            >
+              Curated
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-community"
+              data-tab="community"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Community
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-own"
+              data-tab="own"
+              aria-selected="false"
+              tabindex="-1"
+              hidden
+            >
+              Yours
+            </button>
           </div>
           <input
             id="browse-search"
@@ -47,18 +111,18 @@
           <label class="browse-sort muted"
             >Sort
             <select id="browse-sort">
-              <option value="name">Name</option>
               <option value="new" hidden>Newest first</option>
-              <option value="large">Largest first</option>
+              <option value="large" selected>Largest first</option>
               <option value="small">Smallest first</option>
+              <option value="name">Name</option>
             </select></label
           >
         </header>
         <details id="browse-filters">
           <summary>Filters</summary>
           <div id="browse-facets"></div>
-          <label class="facet-group">
-            <h2>Contains block</h2>
+          <div class="facet-group">
+            <h2 class="small-title"><label for="browse-block">Contains block</label></h2>
             <input
               id="browse-block"
               type="text"
@@ -66,18 +130,27 @@
               placeholder="Observer, hopper…"
               autocomplete="off"
             />
-          </label>
+          </div>
           <datalist id="browse-blocks"></datalist>
         </details>
-        <div class="browse-results">
+        <div
+          id="browse-results"
+          class="browse-results"
+          role="tabpanel"
+          aria-labelledby="tab-curated"
+        >
           <div id="browse-chosen" class="chips"></div>
-          <div id="browse-grid" class="add-grid"></div>
+          <div id="browse-grid" class="tiles"></div>
+          <div id="browse-loader" class="loader" role="status" aria-label="Loading">
+            <div class="loader-cube"><i></i><i></i><i></i></div>
+            <div class="loader-text"><b></b></div>
+          </div>
         </div>
       </section>
       <section id="composer-left" class="compose-only">
         <div class="panel-head">
           <h1>Outliner</h1>
-          <button id="open-add-modal" type="button" class="primary-btn">+ Add Component</button>
+          <button id="open-add-modal" type="button" class="primary-btn">+ Add component</button>
         </div>
         <div id="outliner" class="outliner"></div>
       </section>
@@ -87,6 +160,7 @@
         </div>
         <div id="schematic-facts" class="schematic-facts muted"></div>
         <div id="schematic-tags" class="chips" role="group" aria-label="Tags"></div>
+        <div id="schematic-description" hidden></div>
         <div id="variants" class="variants" hidden></div>
         <div id="schematic-actions" class="schematic-actions" hidden></div>
         <div class="panel-head source-head">
@@ -117,10 +191,15 @@
       ></div>
       <div id="stage-column">
         <section id="stage-panel">
-          <div id="params-bar" class="bar params-bar" hidden></div>
+          <div id="params-bar" class="bar" hidden></div>
+          <p id="parts-note" class="muted" hidden>There is no build:, so these are its parts.</p>
           <div id="stage">
             <canvas id="canvas" tabindex="0"></canvas>
             <div id="overlay"></div>
+            <div id="stage-loader" class="loader" role="status" aria-label="Loading">
+              <div class="loader-cube"><i></i><i></i><i></i></div>
+              <div class="loader-text"><b></b></div>
+            </div>
             <div id="block-hud"></div>
             <div id="flight" hidden>
               <div class="crosshair"></div>
@@ -225,7 +304,7 @@
               </select>
               <div id="layer-stepper" class="stepper" hidden>
                 <button id="layer-down" type="button" aria-label="One layer down">−</button>
-                <input id="layer" type="number" min="1" step="1" aria-label="Layer" />
+                <input id="layer" type="number" min="0" step="1" aria-label="Layer" />
                 <button id="layer-up" type="button" aria-label="One layer up">+</button>
               </div>
               <output id="layer-text" class="muted" for="layer"></output>
@@ -260,7 +339,7 @@
               <label
                 ><input type="radio" name="hover-style" value="model" />
                 <span
-                  >Item wireframe<small class="muted">All edges of its model</small></span
+                  >Model wireframe<small class="muted">All edges of its model</small></span
                 ></label
               >
               <label
@@ -274,7 +353,7 @@
               ></label>
             </fieldset>
           </div>
-          <div id="info" class="muted">Loading block models…</div>
+          <div id="info" class="muted" role="status"></div>
           <div id="messages" role="status"></div>
         </section>
         <div
@@ -287,15 +366,26 @@
           title="Drag to resize, double-click to reset"
         ></div>
         <section id="details" class="viewer-only" aria-label="Notes and materials">
-          <h2 id="notes-title">Notes</h2>
-          <div id="notes"></div>
-          <details id="materials-section">
-            <summary>
-              <h2>Materials</h2>
-              <span id="materials-total" class="muted"></span>
-            </summary>
-            <div id="materials"></div>
-          </details>
+          <div class="details-head">
+            <div id="details-tabs" class="tabs" role="tablist" aria-label="What to show">
+              <button type="button" role="tab" id="tab-notes" data-tab="notes" aria-selected="true">
+                Notes
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-materials"
+                data-tab="materials"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                Materials
+              </button>
+            </div>
+            <span id="materials-total" class="muted" hidden></span>
+          </div>
+          <div id="notes" role="tabpanel" aria-labelledby="tab-notes" tabindex="0"></div>
+          <div id="materials" role="tabpanel" aria-labelledby="tab-materials" hidden></div>
         </section>
       </div>
       <section id="composer-right" class="compose-only">
@@ -305,7 +395,7 @@
             Format
           </button>
         </div>
-        <div id="inspector" class="inspector"></div>
+        <div id="inspector"></div>
         <div class="panel-head source-head">
           <h2>Source</h2>
           <button
@@ -323,9 +413,39 @@
     </main>
     <dialog id="add-dialog" aria-labelledby="add-dialog-title">
       <div class="add-dialog-shell">
-        <header class="add-dialog-head">
-          <h2 id="add-dialog-title">Add Component</h2>
-          <div id="add-tabs" class="add-tabs" role="group" aria-label="Component category"></div>
+        <header class="tiles-head">
+          <h2 id="add-dialog-title">Add component</h2>
+          <div id="add-tabs" class="tabs" role="tablist" aria-label="What to add">
+            <button
+              type="button"
+              role="tab"
+              id="tab-component"
+              data-tab="component"
+              aria-selected="true"
+            >
+              Components
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-local"
+              data-tab="local"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              In this file
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-block"
+              data-tab="block"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Blocks
+            </button>
+          </div>
           <input
             id="add-search"
             type="search"
@@ -334,8 +454,8 @@
           />
           <button type="button" id="add-close" aria-label="Close">✕</button>
         </header>
-        <div class="add-dialog-body">
-          <div id="add-grid" class="add-grid" role="listbox" aria-label="Components"></div>
+        <div id="add-panel" class="add-dialog-body" role="tabpanel" aria-labelledby="tab-component">
+          <div id="add-grid" class="tiles" role="listbox" aria-label="Components"></div>
           <aside id="add-preview" class="add-preview" hidden>
             <div id="add-preview-stage" class="add-preview-stage">
               <canvas id="add-preview-canvas"></canvas>
@@ -393,6 +513,16 @@
         </div>
       </form>
     </dialog>
+    <dialog id="unsaved-dialog" aria-labelledby="unsaved-title">
+      <form method="dialog">
+        <h2 id="unsaved-title">You have unsaved changes</h2>
+        <p id="unsaved-text"></p>
+        <div class="dialog-actions">
+          <button value="keep">Keep editing</button>
+          <button value="discard" class="danger-btn">Discard changes</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="account-dialog" aria-label="Account">
       <div id="account-body"></div>
       <p id="account-note" class="save-note" role="status"></p>
@@ -401,324 +531,54 @@
       </div>
     </dialog>
     <dialog id="help" popover aria-labelledby="help-title">
-      <header>
-        <h2 id="help-title">How to read a text schematic</h2>
-        <button id="copy-help" type="button">Copy Markdown</button>
-        <button type="button" popovertarget="help" popovertargetaction="hide" aria-label="Close">
-          ✕
-        </button>
-      </header>
-      <p>
-        A schematic is a plain-text, indented description of a redstone build — from a single slice
-        to a 3D multi-component assembly with live parameters.
-      </p>
-      <pre>
-# Etho hopper clock
-tier: component
-category: clocks
-layout: horizontal
-author: Etho
-tags: timing
-
-params:
-  delay-ticks = 64 { min: 8, max: 2560, step: 8 }
-
-derived:
-  items = delay-ticks / 8 >> round >> clamp(1, 320)
-
-legend:
-  H  = hopper
-  Cm = comparator
-  Sp = sticky_piston
-  Rb = redstone_block
-  R  = redstone_wire
-  S  = smooth_stone
-
-slice "clock" { plane: xz }:
-  | S | Cm:w | H:e 1 | H:w | Cm:e | S |
-  | R | Sp:e | Rb    | .   | Sp:w | R |
-
-build:
-  insert "smooth_stone" { at: [0, 0, 0], repeat: { x: 6, z: 2 } }
-  insert "clock"        { at: [0, 1, 0] }
-
-notes:
-  1 = { inventory: [stack("cobblestone", items) >> pad(5)] } Delay items</pre>
-
-      <h3>Header &amp; Tiers</h3>
-      <ul>
-        <li>The first <code>#</code> line is the name.</li>
-        <li>
-          <code>tier: component | build</code> says whether it is a part to build with or a complete
-          contraption. <code>variant:</code> tells apart versions of the same design.
-        </li>
-        <li>
-          <code>category:</code> takes one word of your choice, such as <code>clocks</code>,
-          <code>layout: vertical | horizontal | 3d</code> is its shape, and <code>author:</code>
-          says who designed it. Each is a filter when browsing.
-        </li>
-        <li><code>tags: timing, tileable</code> takes any other words to find it by.</li>
-      </ul>
-
-      <h3>Parameters &amp; Derived Values</h3>
-      <ul>
-        <li>
-          <code>params:</code> declares interactive controls (e.g.
-          <code>width = 10 { min: 1, max: 32, step: 1 }</code> or
-          <code>mode = "fast" { options: ["normal", "fast"] }</code>).
-        </li>
-        <li>
-          <code>derived:</code> computes values with math and <code>&gt;&gt;</code> pipe chains
-          (e.g. <code>items = delay-ticks / 8 &gt;&gt; round &gt;&gt; clamp(1, 320)</code>). All
-          binary operators require surrounding spaces; use <code>_</code> as a placeholder when the
-          piped value isn't the first argument (<code>&gt;&gt; stack("cobblestone", _)</code>).
-        </li>
-        <li>
-          Lists: with <code>colors = ["white", "orange", "red"]</code>,
-          <code>colors[index]</code> picks one, counting from 0. Text is joined with <code>+</code>,
-          as in <code>colors[index] + "_wool"</code>.
-        </li>
-      </ul>
-
-      <h3>Legend &amp; Slices</h3>
-      <ul>
-        <li>
-          <code>legend:</code> maps short symbols to Minecraft block IDs (<code>Ob = observer</code
-          >).
-        </li>
-        <li>
-          <code>slice ["name"] { plane: xy | xz | zy }:</code> defines pipe-delimited table rows
-          (<code>| S | Rp:e2 | . |</code>; blank cells or <code>.</code> are air). Blank lines
-          between indented rows stack additional layers along the plane's orthogonal axis (
-          <code>+z</code> for <code>xy</code>, <code>+y</code> for <code>xz</code>,
-          <code>+x</code> for <code>zy</code>).
-        </li>
-        <li>
-          All Minecraft block IDs (<code>slime_block</code>, <code>honey_block</code>, …) are
-          available as built-in global values in expressions, so <code>legend:</code> entries can
-          reference variables or expressions directly (<code>Sk = sticky-block</code>). Cells
-          support <code>{expr}</code> interpolation (<code>Rp:e{rem}</code>) and raw Minecraft
-          blockstate overrides in brackets (<code>Cb[lit=true]</code>, <code>Cp[level=7]</code>).
-        </li>
-      </ul>
-
-      <h3>Composition (<code>imports:</code>, <code>subcomponent</code>, <code>build</code>)</h3>
-      <ul>
-        <li>
-          <code>imports:</code> (top-level only) imports library schematics by path:
-          <code>clock = "components/etho-hopper-clock"</code>. A dot picks one part of it, a
-          subcomponent or a named slice: <code>insert "fan.inner-loop"</code>.
-        </li>
-        <li>
-          <code>subcomponent "name" { stack: z }:</code> defines a reusable assembly with its own
-          optional indented <code>params:</code>, <code>derived:</code>, <code>legend:</code>, and
-          local named <code>slice</code>s alongside <code>insert</code> lines and inline
-          <code>slice:</code> blocks. It sees its own names and the document's, not those of
-          whatever inserts it. Its own names shadow the document's, with optional
-          <code>inner.</code>, <code>outer.</code>, and <code>global.</code> qualifiers when you
-          need to disambiguate.
-        </li>
-        <li>
-          <code>build:</code> is the root scene. <code>params:</code> on an <code>insert</code> are
-          evaluated per repeated copy, with <code>repeat-index-x</code>,
-          <code>repeat-index-y</code>, and <code>repeat-index-z</code> always available (<code
-            >0</code
-          >
-          on non-repeating axes) plus <code>repeat-index</code> on single-axis repeats. Combine them
-          with <code>odd</code>/<code>even</code> and ternary <code>a ? b : c</code> (with spaces
-          around <code>?</code> and <code>:</code>) — e.g.
-          <code
-            >params: { sticky-block: repeat-index &gt;&gt; even ? slime_block : honey_block }</code
-          >.
-        </li>
-        <li>
-          <code>insert</code> accepts a quoted local slice/subcomponent name, an
-          <code>imports:</code> alias, or any Minecraft block ID as an implicit 1×1×1 component
-          (e.g. <code>insert "smooth_stone" { repeat: { x: 6, z: 4 } }</code> or
-          <code>insert "repeater:e2"</code>). <code>insert "air"</code> with
-          <code>overlap: replace</code> clears blocks.
-        </li>
-        <li>
-          Top-level sections follow top-down order: header → <code>imports:</code> →
-          <code>params:</code> → <code>derived:</code> → <code>legend:</code> → <code>slice</code> /
-          <code>subcomponent</code> definitions → <code>build:</code> → <code>notes:</code>.
-          Declarations must appear before use (except <code>notes:</code> at the bottom).
-        </li>
-        <li>
-          Options: <code>at: [x, y, z]</code>, <code>rotate: 90cw | 90ccw | 180 | 270</code>,
-          <code>flip: x | z</code>,
-          <code>repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]</code>,
-          <code>repeat-step</code>, <code>repeat-gap</code>,
-          <code>overlap: error | replace | keep</code>,
-          <code>overlap-mode: bounding-box | non-air</code>, <code>repeat-overlap</code>,
-          <code>interactive: false</code>, and <code>params: { ... }</code>.
-        </li>
-        <li>
-          <code>interactive: false</code> on a <code>slice</code> or an <code>insert</code> lets you
-          point at what is behind it, which is useful for a glass wall.
-        </li>
-      </ul>
-
-      <h3>Directions</h3>
-      <p>
-        Add <code>:</code> and a direction after the symbol, as in <code>H:e</code> or
-        <code>Ob:u</code>. The letters are <code>n e s w</code> for north, east, south and west, and
-        <code>u d</code> for up and down.
-      </p>
-      <ul>
-        <li>In a side view, east is right and south is toward you.</li>
-        <li>In a top view, north is up on the page.</li>
-        <li>
-          For hoppers, droppers, dispensers, pistons, repeaters, comparators, observers and
-          crafters, the direction is where the block outputs to. Observers output through their
-          back.
-        </li>
-        <li>A torch, lever or button sticks out from its support in that direction.</li>
-      </ul>
-
-      <h3>Settings</h3>
-      <p>These go straight after the direction.</p>
-      <ul>
-        <li>
-          Repeater delay: <code>Rp:e2</code> is east with 2 ticks. Add <code>=</code> when it is
-          locked and <code>*</code> when it is powered (<code>Rp:e2=</code>, <code>Rp:e*</code>,
-          <code>Rp:e2=*</code>).
-        </li>
-        <li>
-          Water and lava level: <code>Wa:3</code> has flowed 3 blocks from its source, 7 is the
-          furthest, and 8 is falling. <code>Wa</code> is a source.
-        </li>
-        <li>
-          Crafter top: a crafter that faces up or down takes a second letter for the side that its
-          top faces, so <code>Cr:ue</code> is <code>up_east</code> and <code>Cr:ds</code> is
-          <code>down_south</code>. <code>Cr:u</code> is <code>up_north</code>, and
-          <code>Cr:e</code> is <code>east_up</code>.
-        </li>
-        <li>
-          Comparator mode: <code>Cm:w-</code> subtracts. <code>Cm:w</code> or
-          <code>Cm:w=</code> compares. Add <code>*</code> when it is powered (<code>Cm:w*</code>,
-          <code>Cm:w-*</code>).
-        </li>
-        <li>
-          A copper bulb is lit with <code>*</code> (<code>Cb:*</code>), and a note block is powered
-          with it (<code>N:*</code>).
-        </li>
-        <li>
-          <code>*</code> means on, powered, extended, or triggered — for a lever, button, powered
-          rail, piston (<code>Sp:e*</code>), dropper, dispenser, or crafter (<code>Dr:e*</code>,
-          <code>Ds:e*</code>, <code>Cr:e*</code>). A piston facing a <code>piston_head</code> is
-          also drawn extended automatically.
-        </li>
-        <li>
-          Redstone torches are lit by default (<code>Rt:u</code>, <code>Rt:e</code>, or with
-          <code>*</code>); add <code>-</code> for an unlit torch (<code>Rt:u-</code>,
-          <code>Rt:e-</code>).
-        </li>
-        <li>
-          Piston head: <code>Ph:e</code> faces east; add <code>s</code> for a sticky head
-          (<code>Ph:es</code>). Facing and sticky type are inferred from an adjacent piston when
-          omitted.
-        </li>
-        <li>
-          Redstone dust is unpowered unless given a level: <code>R:*7</code> is power 7 and
-          <code>R:*</code> is 15.
-        </li>
-        <li>
-          Slabs sit in the bottom half of their cell, or the top half with <code>u</code> (and
-          <code>ud</code> for a double slab).
-        </li>
-        <li>
-          Trapdoors take an optional facing (<code>n e s w</code>), optional <code>u</code> for the
-          top half, and <code>*</code> when open (e.g. <code>Td:n*</code>, <code>Td:eu</code>,
-          <code>Td:wu*</code>).
-        </li>
-        <li>
-          Stairs take the side they face, and <code>u</code> when they are upside down
-          (<code>St:e</code>, <code>St:eu</code>). They join in a corner by themselves.
-        </li>
-        <li>
-          Double chest: the second letter points at the other half, so <code>Ch:se Ch:sw</code> is
-          one chest facing south. A side view can only join halves lying east and west.
-        </li>
-      </ul>
-
-      <h3>Rails and minecarts</h3>
-      <ul>
-        <li><code>rail:e</code> runs east-west and <code>rail:ne</code> is a curve.</li>
-        <li><code>Pr:w^*</code> is a powered, sloped rail that rises toward the west.</li>
-        <li>A cart on a rail is written with <code>+</code>, as in <code>Rl:e+M</code>.</li>
-      </ul>
-
-      <h3>Item frames &amp; riders (<code>+</code>)</h3>
-      <p>
-        A cell can hold a second entity rider after <code>+</code>: an <code>item_frame</code> /
-        <code>glow_item_frame</code> or a mob with any block, or a minecart on a rail.
-      </p>
-      <pre>
-legend:
-  Cm = comparator
-  Pr = powered_rail
-  If = item_frame
-  Mc = hopper_minecart
-  To = torch
-  Sh = lime_sheep
-
-slice { plane: xy }:
-  | Cm:w+If:e | Pr:e+Mc:e | If:s=diamond | To+Sh:e |</pre>
-      <ul>
-        <li>
-          On its own: <code>If:e</code> is an empty frame facing east;
-          <code>If:e=diamond</code> holds a diamond.
-        </li>
-        <li>
-          Shared cell: <code>Cm:w+If:e</code> places an east-facing item frame in the same cell as a
-          west-facing comparator; <code>Pr:e+Mc:e</code> places a hopper minecart on a powered rail.
-        </li>
-        <li>
-          Mobs are sheep in every wool colour, from <code>white_sheep</code> to
-          <code>black_sheep</code>, <code>cold_frog</code>, <code>temperate_frog</code>,
-          <code>warm_frog</code> and <code>iron_golem</code>. <code>Sh:e</code> faces east, and
-          <code>To+Sh:e</code> stands around a torch.
-        </li>
-      </ul>
-
-      <h3>Editor &amp; Autocomplete</h3>
-      <ul>
-        <li>
-          Moving the caret onto a cell, row, slice, <code>insert</code>, <code>subcomponent</code>,
-          <code>imports:</code>, <code>legend:</code>, or <code>notes:</code> entry highlights the
-          corresponding blocks in 3D.
-        </li>
-        <li>
-          Typing a legend symbol inside a slice cell opens a grouped blockstate popover (or press
-          <code>Ctrl+Space</code> on any existing cell). Click values or press <code>↓</code>,
-          <code>←</code>/<code>→</code>, and <code>Enter</code> to apply; <code>Esc</code> closes.
-        </li>
-        <li>
-          When a cell already has a <code>+rider</code> (e.g. <code>Cm:w+If:e</code>), press
-          <code>Tab</code> inside the popover to switch between editing the base block and the
-          <code>+rider</code>. Type <code>=</code> after an item frame direction to autocomplete
-          Minecraft item IDs.
-        </li>
-      </ul>
-
-      <h3>Notes</h3>
-      <p>
-        A bare number after a cell attaches that note to the block, as in <code>H:e 1</code>. Below
-        the grid, <code>notes:</code> defines them as <code>1 = text</code>.
-      </p>
-      <p>A note can start with an inventory:</p>
-      <pre>
-notes:
-  1 = { inventory: ['cobblestone:41', '', null] } Some text</pre>
-      <ul>
-        <li>Each entry is one slot: an item id, optionally with <code>:quantity</code>.</li>
-        <li>
-          <code>''</code> is an empty slot and an unquoted <code>null</code> is a disabled crafter
-          slot.
-        </li>
-        <li>Nine slots draw as a 3×3 grid, any other count as rows of up to nine.</li>
-      </ul>
+      <div class="help-shell">
+        <header class="help-head">
+          <h2 id="help-title">Text schematic guide</h2>
+          <div class="help-actions">
+            <button id="copy-help" type="button" title="Copy the full guide as Markdown">
+              Copy Markdown
+            </button>
+            <a
+              id="help-window"
+              href="%BASE_URL%help"
+              target="schematic-help"
+              aria-label="Open in new window"
+              title="Open in new window"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />
+              </svg>
+              <span>Open in new window</span>
+            </a>
+            <button
+              id="help-close"
+              type="button"
+              popovertarget="help"
+              popovertargetaction="hide"
+              aria-label="Close help"
+            >
+              ✕
+            </button>
+          </div>
+        </header>
+        <div class="help-body">
+          <aside class="help-nav" aria-label="Help navigation">
+            <input
+              id="help-search"
+              type="search"
+              placeholder="Find in help…"
+              aria-label="Find in help"
+              autocomplete="off"
+            />
+            <div id="help-tabs" role="tablist" aria-label="Help topics"></div>
+          </aside>
+          <div id="help-main" class="help-main">
+            <div id="help-results" class="help-results" hidden></div>
+            <div id="help-panels"></div>
+          </div>
+        </div>
+        <div id="help-status" class="help-sr-only" role="status" aria-live="polite"></div>
+      </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,0 +1,56 @@
+/* The colours, fonts and sizes that everything is made of. */
+:root {
+  color-scheme: dark;
+
+  /* Around the panels, the panels themselves, and the fields and buttons on them. */
+  --page: #34373c;
+  --panel: #1a1b1e;
+  --bg: #111214;
+  --button: #26282c;
+  --button-hover: #383b41;
+  --line: #34363a;
+  --grip: #8b8f96;
+  /* Behind blocks: light enough for dark ones to stand out. */
+  --scene: #2b3138;
+  --icon: #4a525c;
+  /* Behind an open dialog. */
+  --shade: #0009;
+
+  --text: #e8e8e8;
+  --muted: #9a9ca1;
+  --accent: #40c4ff;
+  --on-accent: #000;
+
+  /* Over any of the backgrounds: pointed at or set apart, and chosen. */
+  --tint: #ffffff10;
+  --tint-strong: #ffffff1c;
+  --accent-tint: #40c4ff18;
+  --accent-tint-strong: #40c4ff2b;
+
+  --danger: #ef5350;
+  --error: #c62828;
+  --warn: #f9a825;
+  --axis-x: #ef5350;
+  --axis-y: #66bb6a;
+  --axis-z: #42a5f5;
+
+  /* As in the editor, which draws its text by itself. */
+  --code-symbol: #ffcb6b;
+  --code-property: #82aaff;
+  --code-value: #80cbc4;
+  --code-keyword: #c792ea;
+  --code-block: #9ccc65;
+  --code-variable: #f07178;
+  --code-item: #f78c6c;
+
+  --font-code: Consolas, "Cascadia Mono", "Courier New", monospace;
+
+  --radius-s: 4px;
+  --radius: 6px;
+  --radius-l: 8px;
+  --shadow: 0 2px 8px #0006;
+  --shadow-popup: 0 8px 32px #000a;
+
+  /* Between panels that can be resized. */
+  --divider: 6px;
+}

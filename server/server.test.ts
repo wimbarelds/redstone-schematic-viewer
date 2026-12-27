@@ -174,6 +174,30 @@ describe("libraries", () => {
   });
 });
 
+describe("variants", () => {
+  it("come along with a schematic that is opened, but not to a library", async () => {
+    const [steve, alex] = [await signIn("Steve"), await signIn("Alex")];
+    await save(steve, "builds/lift/small", 'imports:\n  c = "components/clock"');
+    await save(steve, "builds/lift/large", "# Lift");
+    await save(steve, "builds/lift", "# Not one of them");
+    await save(steve, "components/clock", "# Clock");
+    await save(alex, "builds/lift/other", "# Of someone else");
+    const { data } = await call<SharedPage>("GET", "/schematics?path=@steve/builds/lift/small");
+    expect(data.items.map(({ path }) => path)).toEqual(["@steve/builds/lift/small"]);
+    expect(data.parts.map(({ path }) => path)).toEqual([
+      "@steve/builds/lift/large",
+      "@steve/components/clock",
+    ]);
+
+    await call("PUT", "/me/added", alex, { path: "@steve/builds/lift/small" });
+    const { added } = (await call("GET", "/me", alex)).data;
+    expect(Object.keys(added).sort()).toEqual([
+      "@steve/builds/lift/small",
+      "@steve/components/clock",
+    ]);
+  });
+});
+
 describe("the community", () => {
   const list = (query = "") => call<SharedPage>("GET", `/schematics?${query}`);
 

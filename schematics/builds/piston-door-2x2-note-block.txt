@@ -3,7 +3,7 @@ tier: build
 category: doors
 layout: 3d
 author: Avogaado
-tags: 2x2, note block
+tags: 2x2, note-block
 
 legend:
   Pr = powered_rail

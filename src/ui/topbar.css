@@ -1,0 +1,171 @@
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.brand-title {
+  color: inherit;
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: none;
+
+  &:hover {
+    color: var(--accent);
+  }
+}
+/* On the line below the bar, as the tabs are. */
+.route-nav {
+  display: flex;
+  align-self: stretch;
+  margin-block: -10px -11px;
+
+  a {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 14px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+      background: var(--tint);
+      color: var(--text);
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+  svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+}
+/* What is after this line is about the schematic that is open. */
+.mode-switch {
+  display: flex;
+
+  &::before {
+    content: "";
+    align-self: center;
+    height: 20px;
+    margin: 0 12px;
+    border-left: 1px solid var(--grip);
+  }
+}
+/* Not by "aria-current", which is only there once the app has started. */
+body[data-route="viewer"] #nav-viewer,
+body[data-route="browse"] #nav-browse,
+body[data-route="compose"] #nav-compose {
+  color: var(--text);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    border-bottom: 2px solid var(--accent);
+  }
+}
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#more-actions {
+  display: contents;
+}
+#more {
+  display: none;
+}
+#save-local {
+  position: relative;
+
+  /* There are changes to save. */
+  &.changed::after {
+    content: "";
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 9px;
+    height: 9px;
+    background: var(--accent);
+    border-radius: 50%;
+  }
+}
+
+/* Where it does not all fit on one row, what is used the least goes in a menu. */
+@media (max-width: 900px) {
+  #save-local span {
+    display: none;
+  }
+  #more {
+    display: block;
+  }
+  #more-actions {
+    position: fixed;
+    inset: 44px 12px auto auto;
+    margin: 0;
+    padding: 6px;
+
+    &:not(:popover-open) {
+      display: none;
+    }
+    &:popover-open {
+      display: grid;
+      gap: 6px;
+    }
+  }
+}
+/* A phone has room for two rows: the name, and the pages. */
+@media (max-width: 700px) {
+  .topbar {
+    gap: 4px 8px;
+    padding: 8px 12px;
+  }
+  .topbar-brand,
+  .topbar-actions {
+    display: contents;
+  }
+  .brand-title {
+    flex: 1 0 calc(100% - 200px);
+  }
+  .route-nav {
+    order: 1;
+    min-height: 45px;
+    /* In line with the name, and on the line below the bar. */
+    margin: 0 auto -9px -10px;
+
+    a {
+      padding: 0 10px;
+    }
+  }
+  .mode-switch::before {
+    margin: 0 6px;
+  }
+  #save-local {
+    order: 2;
+    margin-top: 8px;
+  }
+}
+/* Where the icon would push the last button to a third row. */
+@media (max-width: 360px) {
+  .route-nav svg {
+    display: none;
+  }
+}

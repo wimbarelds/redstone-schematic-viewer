@@ -3,7 +3,7 @@ tier: build
 category: farms
 layout: 3d
 author: Wim
-tags: froglight, magma cube, nether, sorting
+tags: froglight, magma-cube, nether, sorting
 
 legend:
   Pr = powered_rail

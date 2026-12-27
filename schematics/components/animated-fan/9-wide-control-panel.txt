@@ -3,7 +3,7 @@ variant: 9 wide with control panel
 tier: component
 layout: 3d
 author: Wim
-tags: buildstone, animation, control panel
+tags: buildstone, animation, control-panel
 
 imports:
   fan = "components/animated-fan/9-wide"

@@ -1,0 +1,197 @@
+/* The scene, with its controls on top like those of a map. */
+#stage {
+  position: relative;
+  container-type: inline-size;
+  height: 62vh;
+  min-height: 320px;
+  overflow: hidden;
+  background: var(--scene);
+
+  button:not([aria-pressed="true"], #parts-button[aria-expanded="true"], :disabled):hover {
+    background: var(--button-hover);
+  }
+}
+#canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  /* Within the scene, as it goes up to the edge of what is around it. */
+  outline-offset: -3px;
+
+  &.clicked,
+  &:focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+/* What there is to say about all of the scene. */
+#parts-note {
+  margin: 0;
+  padding: 6px 12px;
+}
+#view-buttons {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  gap: 10px;
+}
+.button-stack {
+  display: grid;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    font-weight: 600;
+  }
+  button + button {
+    border-top: 1px solid var(--line);
+  }
+  svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linejoin: round;
+  }
+}
+/* Hides the source panel, or brings it back. */
+#collapse {
+  position: absolute;
+  top: calc(50% - 24px);
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 48px;
+  padding: 0;
+  border-left: 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  box-shadow: var(--shadow);
+
+  &::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    margin-left: 3px;
+    border: solid currentColor;
+    border-width: 0 0 2px 2px;
+    rotate: 45deg;
+  }
+  body.panel-collapsed &::before {
+    margin-left: -3px;
+    rotate: 225deg;
+  }
+}
+#layers-bar {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  gap: 8px;
+  max-width: calc(100% - 20px);
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow);
+
+  /* With every layer on show, the menu is all there is. */
+  &:has(#layer-stepper[hidden]) {
+    padding: 0;
+    border: 0;
+  }
+}
+#layer-mode {
+  padding: 5px 8px;
+}
+#layer-text {
+  padding-right: 6px;
+  font-variant-numeric: tabular-nums;
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* What is drawn over the blocks: the numbers of notes, and lines for what is infinitely thin. */
+#overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  .thin {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    stroke-width: 4;
+  }
+  .rail {
+    stroke: #b08d57;
+  }
+  .powered_rail {
+    stroke: #e6c53a;
+  }
+  .detector_rail {
+    stroke: #a0a0a0;
+  }
+  .activator_rail {
+    stroke: #b0524a;
+  }
+}
+.badge {
+  position: absolute;
+  translate: -50% -50%;
+  padding: 0 5px;
+  border-radius: var(--radius-s);
+  box-shadow: 0 0 0 1px #0009;
+  color: #000;
+  font: bold 12px/16px var(--font-code);
+
+  &.hidden {
+    opacity: 0.55;
+  }
+}
+
+/* The controls of the schematic itself, above the scene. */
+#params-bar {
+  padding: 8px 12px;
+}
+.param-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+
+  > span {
+    color: var(--muted);
+    text-transform: capitalize;
+  }
+}
+
+/* Phones. */
+@container (max-width: 480px) {
+  #view-buttons,
+  .button-stack {
+    grid-auto-flow: column;
+  }
+  .button-stack button + button {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  #layer-text {
+    display: none;
+  }
+}

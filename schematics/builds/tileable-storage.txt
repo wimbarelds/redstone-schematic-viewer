@@ -138,7 +138,7 @@ build { overlap-mode: non-air }:
   insert "input" { at: [1, 0, 0] }
   insert "slice" { at: [2, 0, 0], repeat: { x: slices }, params: { sticky-block: repeat-index >> even ? slime_block : honey_block } }
   # The last slice does not need its bottom comparator
-  insert "air" { at: [slices + 1, 1, 11], overlap: replace, overlap-mode: bounding-box }
+  insert "air" { at: [slices + 1, 1, 11], overlap: replace }
   insert "end" { at: [slices + 2, 0, 0] }
   insert "clock" { at: [slices + 3, 0, 0] }
   insert "pulse-extender" { at: [slices + 3, 0, 5] }

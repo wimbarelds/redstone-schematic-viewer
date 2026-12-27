@@ -31,7 +31,7 @@ export interface Shared {
 
 export interface SharedPage {
   items: Shared[];
-  /** Schematics that are used by the items. */
+  /** Schematics that are used by the items, and the variants of one that was asked for by its path. */
   parts: Shared[];
   /** Where the next page starts, if there is one. */
   next?: string;
@@ -39,6 +39,9 @@ export interface SharedPage {
 
 /** Where the dev server takes in schematics to write to their files. */
 export const SAVE_TO_FILE = "/__schematics";
+
+/** Where the dev server passes requests on to the server. */
+export const ONLINE_PROXY = "/__online";
 
 export const MAX_TEXT = 64 * 1024;
 export const MAX_SAVED = 500;

@@ -1,0 +1,12 @@
+<!-- "Loading" by the pixel: an outline, some depth below the letters, and the letters. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-1 -1 39 11" shape-rendering="crispEdges">
+  <defs>
+    <path id="a" d="M0 0h1v1h-1zM22 0h1v1h-1zM24 0h1v1h-1zM0 1h1v1h-1zM22 1h1v1h-1zM0 2h1v1h-1zM7 2h3v1h-3zM13 2h3v1h-3zM19 2h2v1h-2zM22 2h1v1h-1zM24 2h1v1h-1zM26 2h1v1h-1zM28 2h2v1h-2zM33 2h4v1h-4zM0 3h1v1h-1zM6 3h1v1h-1zM10 3h1v1h-1zM16 3h1v1h-1zM18 3h1v1h-1zM21 3h2v1h-2zM24 3h1v1h-1zM26 3h2v1h-2zM30 3h1v1h-1zM32 3h1v1h-1zM36 3h1v1h-1zM0 4h1v1h-1zM6 4h1v1h-1zM10 4h1v1h-1zM13 4h4v1h-4zM18 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM26 4h1v1h-1zM30 4h1v1h-1zM32 4h1v1h-1zM36 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM16 5h1v1h-1zM18 5h1v1h-1zM22 5h1v1h-1zM24 5h1v1h-1zM26 5h1v1h-1zM30 5h1v1h-1zM33 5h4v1h-4zM0 6h5v1h-5zM7 6h3v1h-3zM13 6h4v1h-4zM19 6h4v1h-4zM24 6h1v1h-1zM26 6h1v1h-1zM30 6h1v1h-1zM36 6h1v1h-1zM32 7h4v1h-4z" />
+  </defs>
+  <g stroke="#0d0e10" stroke-width="2">
+    <use href="#a" />
+    <use href="#a" y="1" />
+  </g>
+  <use href="#a" y="1" fill="#6a6f76" />
+  <use href="#a" fill="#e8e8e8" />
+</svg>

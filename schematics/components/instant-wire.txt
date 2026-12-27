@@ -12,9 +12,10 @@ legend:
   Ob = observer
   Lb = light_blue_wool
 
-slice { plane: xy }:
-  | N     | .     | .     | .     | .      | Pr:e*  | Rb     | .     | .     | .     | .     | Cb    |
-  | Ob:d  | .     | .     | .     | Pr:e^* | Lb     | .      | .     | .     | .     | .     | Lb    |
-  | Lb    | .     | .     | .     | Ob:u   | Pr:w^* | .      | .     | .     | .     | .     | Ob:u  |
-  | Pr:e* | Pr:e* | Pr:e* | Pr:e* | Pr:e^* | Ob:e   | Pr:w^* | Pr:e* | Pr:e* | Pr:e* | Pr:e* | Pr:e* |
-  | Lb    | Lb    | Lb    | Lb    | Lb     | Lb     | Lb     | Lb    | Lb    | Lb    | Lb    | Lb    |
+build:
+  slice { plane: xy }:
+    | N     | .     | .     | .     | .      | Pr:e*  | Rb     | .     | .     | .     | .     | Cb    |
+    | Ob:d  | .     | .     | .     | Pr:e^* | Lb     | .      | .     | .     | .     | .     | Lb    |
+    | Lb    | .     | .     | .     | Ob:u   | Pr:w^* | .      | .     | .     | .     | .     | Ob:u  |
+    | Pr:e* | Pr:e* | Pr:e* | Pr:e* | Pr:e^* | Ob:e   | Pr:w^* | Pr:e* | Pr:e* | Pr:e* | Pr:e* | Pr:e* |
+    | Lb    | Lb    | Lb    | Lb    | Lb     | Lb     | Lb     | Lb    | Lb    | Lb    | Lb    | Lb    |

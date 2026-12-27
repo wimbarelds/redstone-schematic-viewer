@@ -2,7 +2,7 @@
 
 This document captures the design philosophy, mental model, and settled grammar/semantics decisions for the v2 plain-text schematic language. It is intended as a reference for contributors and AI assistants so future additions stay consistent rather than introducing ad-hoc special cases.
 
-For user-facing syntax summaries, see [README.md](../README.md) and the in-app Help dialog in [index.html](../index.html).
+For user-facing syntax summaries, see [README.md](../README.md) and the in-app help in [help-content.ts](../src/panels/help-content.ts).
 
 ---
 
@@ -20,13 +20,15 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app H
 
 ### Indentation-based sections & top-down ordering
 
-- Sections use space indentation (`imports:`, `params:`, `derived:`, `legend:`, `slice`, `subcomponent`, `build:`, `notes:`). Tabs are rejected to avoid misaligned grids.
+- Sections use space indentation (`description:`, `imports:`, `params:`, `derived:`, `legend:`, `slice`, `shape`, `subcomponent`, `build:`, `notes:`). Tabs are rejected to avoid misaligned grids.
+- `description:` is free text: nothing in it is parsed, not even `#`. It is one block of prose for the whole schematic, while `notes:` belong to blocks.
 - Blank lines are allowed between sections — both at the document root and inside a `subcomponent` body.
 - Inside a `slice` body, blank lines separate stacked layers along the plane's orthogonal axis (`+z` for `xy`, `+y` for `xz`, `+x` for `zy`).
 - **Top-down reading & declare-before-use:**
-  - **Canonical top-level order:** header (`#`, `tier`, `variant`, `category`, `layout`, `author`, `tags`) → `imports:` → `params:` → `derived:` → `legend:` → definitions (`slice` and `subcomponent`, which may interleave) → `build:` → `notes:`.
+  - **Canonical top-level order:** header (`#`, `tier`, `variant`, `category`, `layout`, `author`, `tags`) → `description:` → `imports:` → `params:` → `derived:` → `legend:` → definitions (`slice`, `shape` and `subcomponent`, which may interleave) → `build:` → `notes:`.
   - **Canonical `subcomponent` order:** `params:` → `derived:` → `legend:` → local named `slice`s → composition body (`insert` / inline anonymous `slice:`). `imports:` is top-level only.
   - **Out-of-order sections produce a hard error.**
+  - **Options that do not exist are errors**, everywhere, and the message lists the ones that do.
   - **A name is declared once per scope** (`imports:` aliases, `params:` and `derived:` share one). Shadowing a name from an enclosing scope is fine; the scope qualifiers reach past it.
   - **Shadowing a global block ID in the same scope:** naming a variable after a block (e.g. `glass = white_stained_glass`) is allowed and shadows the global block (accessible via `global.glass`), **unless** that bare block name was already referenced earlier in the same scope (`a = glass` followed by `glass = dirt`). Rebinding a block name mid-scope is a hard error — use `global.<block>` on the earlier line or pick a different variable name.
   - **Use-before-declare produces a hard error:** variables, `imports:` aliases, `legend:` symbols, `slice`s, and `subcomponent`s must be declared above the point where they are referenced.
@@ -73,6 +75,7 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app H
 ### `legend:` is a local block-alias table
 
 - Semantically, `legend:` declares short symbols for slice grids; functionally, each entry's right-hand side is an expression that must resolve to a plain Minecraft block ID.
+- **A symbol is a new name.** It cannot be that of a block, a param, a derived value, an import or, in a subcomponent, a symbol of the document. The exception is a block that stands for itself (`stone = stone`), as cells can only hold symbols.
 - **Block modifiers live in slice grids only.** Direction/state shorthands (`:e`, `*`, `-`), riders (`+If:e`), and raw blockstates (`[lit=true]`) belong inside slice cells, not on `legend:` entries.
 - **Raw blockstates as an escape hatch.** Shorthand covers common redstone states, while `[prop=value]` raw Minecraft blockstates ensure any block or future Minecraft update can always be represented (and properly rotated/flipped).
 
@@ -136,7 +139,26 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app H
 ### Implicit 1×1×1 block components
 
 - Every Minecraft block ID is automatically usable as a 1×1×1 component in `insert` (e.g. `insert "smooth_stone" { repeat: { x: 6, z: 4 } }`), removing the need for a special `ground:` directive or single-block wrapper slices.
-- `insert "air"` takes up room but places nothing, so with `overlap: replace` it clears blocks from a larger shape.
+- `insert "air"` takes up room but places nothing, so with `overlap: replace` it clears blocks from a larger shape. It does so in every `overlap-mode`, as air that is asked for by name can only be meant to clear. The empty cells of a slice or a subcomponent do not clear anything with `overlap-mode: non-air`.
+
+### Shapes
+
+- A `shape` is a definition like a `slice` or `subcomponent`, drawn by `draw` and `punch` lines that are read as `insert` is: first what, then options in braces.
+- **A name in quotes with `params:`, not a function:** `draw "octagon" { params: { width: 41 } }` instead of `octagon(41)`. Functions are built in, take values by position and only calculate, while shapes are defined in schematics and take their params by name. The order of params has no meaning, imports work as for any part (`draw "castle.tower"`), and a param can hold the name of a shape. There is one form only, although the function is shorter.
+- `polygon` is a word of the language and not a shape, as it takes points instead of params.
+- **`block:` is for all of it, `fill:` and `border:` for a part of it.** Giving only one of the two leaves the other as it was, and `block:` next to them is an error, as it would have to mean the rest. A `punch` has nothing to fill, so it only takes a `border:`.
+- **Blocks are written in full**, as with `insert`: the symbols of the legend are only for the cells of slices.
+- **`diagonals: open | joined`** says how a border goes round a corner of blocks. The extra blocks of `joined` go inwards, so that a shape keeps its size, and around a hole they go outwards, so that the hole does. Where two straight sides meet, the corner is always there.
+- **A shape with blocks needs a `plane:`.** Most shapes are floors, while slices are mostly walls, so any default would be wrong half of the time. An outline lies the way of the shape that draws it.
+- **A shape is drawn with the blocks it has**, and `block:`, `fill:` and `border:` give it others, so that what you see of a shape by itself is what you get. A shape without blocks is an outline: it cannot be inserted, as there is nothing to place. The ready-made shapes are outlines.
+- **A `corner` that does not fit is an error if the line has only numbers.** With a param or a formula in it, the line can be right for other values, so it is cut off as far as there is room.
+- The ready-made shapes behave as if they were written in the language, and a shape of the same name replaces one.
+
+### `build:`
+
+- **Everything that is placed is in a `build:`**, also a single slice. A lone slice used to count as the build, which was an exception to learn, and it stopped being one as soon as another part was added.
+- **A file with only named parts can go without it**, as a collection for others to import. The Viewer shows the parts next to each other, and inserting such a file as a whole is an error that lists them.
+- A slice or shape without a name outside of a `build:` or `subcomponent` is an error, but is still shown while you write.
 
 ### Overlap safety defaults
 
