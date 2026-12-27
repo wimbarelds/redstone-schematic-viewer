@@ -14,6 +14,7 @@ import {
   type NoteMark,
 } from "./note-marks";
 import type { View } from "../language/cell";
+import { turnAround, viewOf, zoomTo, type Orbit } from "./orbit";
 import { SceneModel, type ModelBlock } from "./scene-model";
 import { buildVoxelShellTriangles } from "./voxel-outline";
 
@@ -60,12 +61,20 @@ interface MaskTarget {
 }
 
 const MIN_DISTANCE = 1.2;
+/** Zooming and moving are slower for what is close, but no slower than for something this far away. */
+const CLOSE = 2;
+/** How much closer each pixel of scrolling comes. Two fingers on a touchpad scroll far fewer pixels to zoom. */
+const ZOOM = { wheel: 0.002, touchpad: 0.01, most: 0.4 };
 /** How many blocks away from the structure the camera can fly. */
 const ROAM = 48;
 /** The room that a label takes up on the side of a block, in pixels. */
 const LABEL = { width: 22, height: 20, smallest: 0.6 };
 /** Where along the side of a block to look whether it is in view. */
 const GRID = [0.1, 0.3, 0.5, 0.7, 0.9];
+
+/** Is a point in the cell of a block? */
+const isWithin = (point: Vec, pos: Vec) =>
+  pos.every((v, axis) => point[axis]! >= v && point[axis]! <= v + 1);
 
 export class Viewer {
   private renderer: Renderer;
@@ -94,7 +103,9 @@ export class Viewer {
   private yaw = 0;
   private pitch = 0;
   private distance = 8;
-  private pan = [0, 0];
+  private pan: Orbit["pan"] = [0, 0];
+  /** How far away what the pointer took hold of is, which moves along with the pointer. */
+  private grabbed = 8;
   /** What the camera turns around, if not the centre of the structure. */
   private pivot: Vec | null = null;
   /** Where the camera is while it flies. */
@@ -379,22 +390,106 @@ export class Viewer {
   }
 
   private placeCamera() {
-    mat4.identity(this.matrix);
-    if (!this.eye)
-      mat4.translate(this.matrix, this.matrix, [
-        this.pan[0],
-        this.pan[1],
-        // Zoom does not move the 2D camera, so it can stay well clear of the blocks.
-        this.orthographic ? -100 : -this.distance,
-      ]);
-    mat4.rotateX(this.matrix, this.matrix, this.pitch);
-    mat4.rotateY(this.matrix, this.matrix, this.yaw);
-    const around = this.eye ?? this.pivot ?? (this.size.map((n) => n / 2) as Vec);
-    mat4.translate(this.matrix, this.matrix, around.map((v) => -v) as Vec);
+    const { orbit, eye } = this;
+    // Zoom does not move the 2D camera, so it can stay well clear of the blocks.
+    if (this.orthographic) orbit.distance = 100;
+    this.matrix = viewOf(eye ? { ...orbit, pivot: eye, distance: 0, pan: [0, 0] } : orbit);
+  }
+
+  private get centre() {
+    return this.size.map((n) => n / 2) as Vec;
+  }
+
+  private get orbit(): Orbit {
+    const { yaw, pitch, distance, pan } = this;
+    return { yaw, pitch, distance, pan, pivot: this.pivot ?? this.centre };
+  }
+
+  /** Turns around a point from now on, or else around the centre, without moving the camera. */
+  private turnAround(point?: Vec) {
+    const { distance, pan } = turnAround(this.orbit, point ?? this.centre);
+    this.pivot = point ?? null;
+    this.distance = distance;
+    this.pan = pan;
+  }
+
+  /** How far to the right and up a point on the canvas is, for each block away from the camera. */
+  private aimAt(x: number, y: number): [number, number] {
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    const scale = Math.tan(FOV / 2) / (height / 2);
+    return [(x - width / 2) * scale, (height / 2 - y) * scale];
+  }
+
+  /** What is this far away at a point on the canvas. */
+  private pointAt(x: number, y: number, distance: number) {
+    const [right, up] = this.aimAt(x, y).map((v) => v * distance);
+    const inverse = mat4.invert(mat4.create(), viewOf(this.orbit))!;
+    return [...vec3.transformMat4(vec3.create(), [right, up, -distance], inverse)] as Vec;
+  }
+
+  /** How far the centre of the structure is in front of the camera, and whether that is about what they look at. */
+  private lookAtCentre() {
+    const { distance, pan } = turnAround(this.orbit, this.centre);
+    const isNearMiddle = Math.hypot(...pan) < (distance * Math.tan(FOV / 2)) / 2;
+    return { distance, isLookedAt: isNearMiddle && distance > this.framedDistance() / 2 };
+  }
+
+  /** Takes hold of what is at a point on the canvas, to turn around it or to move it. */
+  private grab(x: number, y: number) {
+    if (this.orthographic) return;
+    this.placeCamera();
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    const found = this.hit(x, y, this.blocks)?.distance;
+    // Seen as a whole, a structure turns around its own centre.
+    if (this.lookAtCentre().isLookedAt) this.turnAround();
+    else if (found !== undefined) this.turnAround(this.pointAt(x, y, found));
+    else {
+      const ahead =
+        this.hit(width / 2, height / 2, this.blocks)?.distance ?? Math.max(CLOSE, this.distance);
+      this.turnAround(this.pointAt(width / 2, height / 2, ahead));
+    }
+    this.grabbed = Math.max(CLOSE, found ?? this.distance);
+  }
+
+  /** Has zooming go to what is at a point on the canvas, or to as far away as the centre if nothing is there. */
+  private aimZoom(x: number, y: number) {
+    if (this.orthographic) return;
+    this.placeCamera();
+    const found = this.hit(x, y, this.blocks)?.distance;
+    const distance = found ?? Math.max(CLOSE, this.distance, this.lookAtCentre().distance);
+    this.turnAround(this.pointAt(x, y, distance));
+    this.grabbed = Math.max(CLOSE, distance);
+  }
+
+  /** Zooms in or out, with what is at a point on the canvas staying there. */
+  private zoomBy(factor: number, x: number, y: number) {
+    const before = this.distance;
+    const away = this.orthographic ? before : this.lookAtCentre().distance;
+    const furthest = Math.max(120, this.framedDistance() * 1.5);
+    const step = Math.max(this.orthographic ? 0 : CLOSE, before) * (factor - 1);
+    // It stops in front of a block, but goes on through one that it has ended up in.
+    const nearest = this.isInBlock() ? -Infinity : Math.min(before, MIN_DISTANCE);
+    const after =
+      before +
+      (factor < 1
+        ? Math.max(step, nearest - before)
+        : Math.min(step, Math.max(0, furthest - away)));
+    this.pan = zoomTo(this.orbit, after, this.aimAt(x, y)).pan;
+    this.distance = after;
+    this.grabbed = Math.max(CLOSE, this.grabbed + after - before);
+    this.zoomedIn = away + after - before < this.framedDistance();
+    if (!this.zoomedIn && !this.orthographic) this.turnAround();
   }
 
   get flying() {
     return this.eye !== null;
+  }
+
+  /** Whether the camera is inside a block, as it can turn or move into one. */
+  private isInBlock() {
+    if (this.orthographic) return false;
+    const eye = this.pointAt(0, 0, 0);
+    return this.blocks.some(({ pos }) => isWithin(eye, pos));
   }
 
   /** Lets go of the structure, so that the camera can fly from where it is now. */
@@ -771,6 +866,11 @@ export class Viewer {
 
   /** The front-most of these blocks under a canvas point, going by the shape of its model. */
   pick<T extends OutlineBlock>(x: number, y: number, blocks: T[]): T | undefined {
+    return this.hit(x, y, blocks)?.block;
+  }
+
+  /** The front-most block under a canvas point, and in 3D how far in front of the camera that is. */
+  private hit<T extends OutlineBlock>(x: number, y: number, blocks: T[]) {
     const { clientWidth: width, clientHeight: height } = this.canvas;
     const flat = this.orthographic;
     const scale = (flat ? this.halfHeight : Math.tan(FOV / 2)) / (height / 2);
@@ -788,15 +888,13 @@ export class Viewer {
 
     let best: T | undefined;
     let nearest = Infinity;
-    // While flying through a block, what matters is what is ahead of it.
-    const isAround = ({ pos }: T) =>
-      this.flying && pos.every((v, axis) => from[axis] >= v && from[axis] <= v + 1);
     for (const block of blocks) {
-      if (isAround(block)) continue;
+      // With the camera inside a block, what matters is what is ahead of it.
+      if (!flat && isWithin(from, block.pos)) continue;
       const at = this.measure.hit(from, ray, block);
       if (at !== undefined && at < nearest) [best, nearest] = [block, at];
     }
-    return best;
+    return best && { block: best, distance: nearest };
   }
 
   enableControls() {
@@ -810,10 +908,19 @@ export class Viewer {
       const spread = all.reduce((sum, at) => sum + Math.hypot(at[0] - x!, at[1] - y!), 0);
       return { x: x!, y: y!, spread: spread / all.length };
     };
-    const zoomBy = (factor: number) => {
-      const furthest = Math.max(120, this.framedDistance() * 1.5);
-      this.distance = Math.max(MIN_DISTANCE, Math.min(furthest, this.distance * factor));
-      this.zoomedIn = this.distance < this.framedDistance();
+    /** A place in the window as one on the canvas. */
+    const onCanvas = ({ x, y }: { x: number; y: number }) => {
+      const { left, top } = canvas.getBoundingClientRect();
+      return [x - left, y - top] as const;
+    };
+    /** Where the pointer was at the last scroll, if nothing else happened since. */
+    let scrolledAt = "";
+    /** Starts over whenever another finger comes or goes. */
+    const takeHold = () => {
+      scrolledAt = "";
+      if (this.flying || !pointers.size) return;
+      if (pointers.size > 1) this.aimZoom(...onCanvas(grip()));
+      else this.grab(...onCanvas(grip()));
     };
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     // Without this, a middle click starts the page's scroll-by-dragging mode.
@@ -822,9 +929,10 @@ export class Viewer {
       if (this.flying) return;
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      takeHold();
     });
     for (const end of ["pointerup", "pointercancel"] as const)
-      canvas.addEventListener(end, (e) => pointers.delete(e.pointerId));
+      canvas.addEventListener(end, (e) => pointers.delete(e.pointerId) && takeHold());
     canvas.addEventListener("pointermove", (e) => {
       if (!pointers.has(e.pointerId)) return;
       const before = grip();
@@ -834,9 +942,11 @@ export class Viewer {
       const dy = after.y - before.y;
       const pinches = pointers.size > 1;
       if (dx || dy || pinches) this.moved = true;
-      if (pinches && before.spread && after.spread) zoomBy(before.spread / after.spread);
+      if (pinches && before.spread && after.spread)
+        this.zoomBy(before.spread / after.spread, ...onCanvas(before));
       if (pinches || this.orthographic || e.buttons & 6 || e.shiftKey) {
-        const unit = (2 * this.distance * Math.tan(FOV / 2)) / canvas.clientHeight;
+        const distance = this.orthographic ? this.distance : this.grabbed;
+        const unit = (2 * distance * Math.tan(FOV / 2)) / canvas.clientHeight;
         this.pan = [this.pan[0] + dx * unit, this.pan[1] - dy * unit];
       } else {
         this.yaw += dx * 0.008;
@@ -850,7 +960,12 @@ export class Viewer {
         e.preventDefault();
         if (this.flying) return;
         this.moved = true;
-        zoomBy(Math.exp(e.deltaY * 0.001));
+        const by = e.deltaY * (e.ctrlKey ? ZOOM.touchpad : ZOOM.wheel);
+        const at = onCanvas(e);
+        // Further and further out goes faster and faster, also through the walls on the way.
+        if (by < 0 || scrolledAt !== at.join()) this.aimZoom(...at);
+        scrolledAt = at.join();
+        this.zoomBy(Math.exp(Math.max(-ZOOM.most, Math.min(ZOOM.most, by))), ...at);
         this.draw();
       },
       { passive: false },
@@ -858,7 +973,8 @@ export class Viewer {
     new ResizeObserver(() => {
       if (!canvas.clientWidth || !canvas.clientHeight) return;
       if (!this.moved) return this.frame();
-      if (!this.zoomedIn) this.distance = Math.max(this.distance, this.framedDistance());
+      if (!this.zoomedIn && !this.pivot)
+        this.distance = Math.max(this.distance, this.framedDistance());
       this.draw();
     }).observe(canvas);
   }
