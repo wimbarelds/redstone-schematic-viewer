@@ -38,7 +38,7 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
   click an eye to hide or show a part, or Alt+click it to see only that part. Point at a part to outline its blocks.
   Notes and materials
   are tabs below the scene. **Materials** counts the blocks on show, except air and bedrock: click one to outline it in the scene.
-  Blocks with a note have a frame in the colour of that note: point at a note in the list to make its blocks stand out.
+  Blocks with a note have a frame in the colour of that note, unless it is only an inventory, which shows when you hover the block: point at a note in the list to make its blocks stand out.
   The gear opens the settings: notes, hitboxes, legend symbols in the materials, Vanilla Tweaks textures, how dark the sides of blocks and the corners between them are, and how the block under the pointer is outlined.
 - **Composer:** place components and single blocks with **Add component**, then move, rotate, flip,
   repeat or group them. With items selected, the arrow keys move them in the horizontal plane, Page Up and

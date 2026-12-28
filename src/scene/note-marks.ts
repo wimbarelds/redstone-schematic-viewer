@@ -31,6 +31,19 @@ const COLOURS = [
 
 export const noteColour = (note: number) => COLOURS[Math.max(0, note - 1) % COLOURS.length];
 
+/**
+ * The notes of a block that its frame and badge are for. A note without words is only an inventory, which shows when
+ * the pointer is on the block: it has no frame, unless the note is pointed at in the list.
+ */
+export const notesToMark = (
+  numbers: number[],
+  {
+    textOf,
+    all,
+    pointed,
+  }: { textOf: (n: number) => string | undefined; all: boolean; pointed: number[] },
+) => numbers.filter((n) => pointed.includes(n) || (all && textOf(n) !== ""));
+
 const FULL: Box = [
   [0, 0, 0],
   [1, 1, 1],
@@ -383,7 +396,7 @@ export interface MarkView {
   flat: boolean;
 }
 
-/** Draws lines in a scene that is there already, faint where something is in front of them. */
+/** Draws lines in a scene that is there already. */
 export function createMarkPainter(gl: WebGLRenderingContext, program: WebGLProgram) {
   const makeBuffer = (vertices: number[]) => {
     const buffer = gl.createBuffer()!;
@@ -448,9 +461,12 @@ export function createMarkPainter(gl: WebGLRenderingContext, program: WebGLProgr
       // The strong ones last, so that they end up on top.
       for (const { box, colour, strong } of [...marks].sort((a, b) => +a.strong - +b.strong)) {
         setBox(box, (strong ? 3.5 : 2.5) * on.ratio);
-        gl.disable(gl.DEPTH_TEST);
-        draw(edges, colour, strong ? 0.6 : 0.25);
-        gl.enable(gl.DEPTH_TEST);
+        // Only a note that is pointed at shows through what is in front of it, to be found.
+        if (strong) {
+          gl.disable(gl.DEPTH_TEST);
+          draw(edges, colour, 0.6);
+          gl.enable(gl.DEPTH_TEST);
+        }
         draw(sides, colour, strong ? 0.3 : 0.1);
         draw(edges, colour, 1);
       }
