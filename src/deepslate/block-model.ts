@@ -39,6 +39,35 @@ const FACING: Record<Direction, Triple> = {
   east: [1, 0, 0],
 };
 
+/** Which pixel of its texture each side has at a place in the block, unless its model says otherwise. */
+const PIXEL_AT: Record<Direction, (pos: Triple) => [number, number]> = {
+  up: ([x, , z]) => [x, z],
+  down: ([x, , z]) => [x, 16 - z],
+  north: ([x, y]) => [16 - x, 16 - y],
+  south: ([x, y]) => [x, 16 - y],
+  west: ([, y, z]) => [z, 16 - y],
+  east: ([, y, z]) => [16 - z, 16 - y],
+};
+/** The other way around: where in the block a pixel is. */
+const PLACE_OF: Record<Direction, (u: number, v: number) => Triple> = {
+  up: (u, v) => [u, 16, v],
+  down: (u, v) => [u, 0, 16 - v],
+  north: (u, v) => [16 - u, 16 - v, 0],
+  south: (u, v) => [u, 16 - v, 16],
+  west: (u, v) => [0, 16 - v, u],
+  east: (u, v) => [16, 16 - v, 16 - u],
+};
+
+/** Which pixel of a side to use so that its texture stays straight when the block is turned. */
+function straightened(side: Direction, turn: mat4, [u, v]: [number, number]): [number, number] {
+  const place = vec3.transformMat4(vec3.create(), PLACE_OF[side](u, v), turn);
+  const middle = vec3.transformMat4(vec3.create(), PLACE_OF[side](8, 8), turn);
+  const faces = (Object.keys(FACING) as Direction[]).find((to) =>
+    FACING[to].every((n, axis) => Math.abs(middle[axis] - 8 - n * 8) < 0.01),
+  );
+  return PIXEL_AT[faces ?? side]([place[0], place[1], place[2]]);
+}
+
 /** Which of the numbers of a UV each corner takes. */
 const CORNERS = {
   0: [0, 3, 2, 3, 2, 1, 0, 1],
@@ -104,9 +133,10 @@ export class BlockModel {
   }
 
   /** `tint` gives the colour of the faces that ask for one, by their `tintindex`. */
-  quads(atlas: Atlas, cull: Cull = {}, tint?: (index: number) => Color): Quad[] {
+  /** With `turn`, the textures stay straight when the block is turned that way. */
+  quads(atlas: Atlas, cull: Cull = {}, tint?: (index: number) => Color, turn?: mat4): Quad[] {
     return (this.elements ?? []).flatMap((element) =>
-      this.elementQuads(element, atlas, cull, tint),
+      this.elementQuads(element, atlas, cull, tint, turn),
     );
   }
 
@@ -115,93 +145,76 @@ export class BlockModel {
     atlas: Atlas,
     cull: Cull,
     tint?: (index: number) => Color,
+    turn?: mat4,
   ): Quad[] {
     const quads: Quad[] = [];
     const [x0, y0, z0] = from;
     const [x1, y1, z1] = to;
 
-    const addFace = (side: Direction, ownUv: UV, positions: Triple[]) => {
+    const addFace = (side: Direction, positions: Triple[]) => {
       const face = faces?.[side];
       if (!face?.texture || (face.cullface && cull[face.cullface])) return;
       const { tintindex } = face;
       const color = tint && tintindex !== undefined && tintindex >= 0 ? tint(tintindex) : WHITE;
       const [u0, v0, u1, v1] = atlas.getTextureUV(this.getTexture(face.texture));
       const [du, dv] = [(u1 - u0) / 16, (v1 - v0) / 16];
-      const uv = ownUv.map((n, i) => (face.uv?.[i] ?? n) * (i % 2 ? dv : du));
+      const own = positions.map(PIXEL_AT[side]);
+      const [us, vs] = [own.map(([u]) => u), own.map(([, v]) => v)];
+      const uv = face.uv ?? [Math.min(...us), Math.min(...vs), Math.max(...us), Math.max(...vs)];
       const corners = CORNERS[face.rotation ?? 0];
+      const pixels = positions.map((_, i): [number, number] => {
+        const pixel: [number, number] = [uv[corners[i * 2]], uv[corners[i * 2 + 1]]];
+        return turn ? straightened(side, turn, pixel) : pixel;
+      });
       const vertices = positions.map((pos, i) => {
-        const texture: [number, number] = [u0 + uv[corners[i * 2]], v0 + uv[corners[i * 2 + 1]]];
+        const texture: [number, number] = [u0 + pixels[i][0] * du, v0 + pixels[i][1] * dv];
         return { pos, texture };
       });
       const limit: UV = [
-        u0 + Math.min(uv[0], uv[2]),
-        v0 + Math.min(uv[1], uv[3]),
-        u0 + Math.max(uv[0], uv[2]),
-        v0 + Math.max(uv[1], uv[3]),
+        u0 + Math.min(...pixels.map(([u]) => u)) * du,
+        v0 + Math.min(...pixels.map(([, v]) => v)) * dv,
+        u0 + Math.max(...pixels.map(([u]) => u)) * du,
+        v0 + Math.max(...pixels.map(([, v]) => v)) * dv,
       ];
       quads.push(new Quad(vertices, color, limit, litAs && FACING[litAs], this.darkens ?? true));
     };
 
-    addFace(
-      "up",
-      [x0, 16 - z1, x1, 16 - z0],
-      [
-        [x0, y1, z1],
-        [x1, y1, z1],
-        [x1, y1, z0],
-        [x0, y1, z0],
-      ],
-    );
-    addFace(
-      "down",
-      [16 - z1, 16 - x1, 16 - z0, 16 - x0],
-      [
-        [x0, y0, z0],
-        [x1, y0, z0],
-        [x1, y0, z1],
-        [x0, y0, z1],
-      ],
-    );
-    addFace(
-      "south",
-      [x0, 16 - y1, x1, 16 - y0],
-      [
-        [x0, y0, z1],
-        [x1, y0, z1],
-        [x1, y1, z1],
-        [x0, y1, z1],
-      ],
-    );
-    addFace(
-      "north",
-      [16 - x1, 16 - y1, 16 - x0, 16 - y0],
-      [
-        [x1, y0, z0],
-        [x0, y0, z0],
-        [x0, y1, z0],
-        [x1, y1, z0],
-      ],
-    );
-    addFace(
-      "east",
-      [16 - z1, 16 - y1, 16 - z0, 16 - y0],
-      [
-        [x1, y0, z1],
-        [x1, y0, z0],
-        [x1, y1, z0],
-        [x1, y1, z1],
-      ],
-    );
-    addFace(
-      "west",
-      [z0, 16 - y1, z1, 16 - y0],
-      [
-        [x0, y0, z0],
-        [x0, y0, z1],
-        [x0, y1, z1],
-        [x0, y1, z0],
-      ],
-    );
+    addFace("up", [
+      [x0, y1, z1],
+      [x1, y1, z1],
+      [x1, y1, z0],
+      [x0, y1, z0],
+    ]);
+    addFace("down", [
+      [x0, y0, z0],
+      [x1, y0, z0],
+      [x1, y0, z1],
+      [x0, y0, z1],
+    ]);
+    addFace("south", [
+      [x0, y0, z1],
+      [x1, y0, z1],
+      [x1, y1, z1],
+      [x0, y1, z1],
+    ]);
+    addFace("north", [
+      [x1, y0, z0],
+      [x0, y0, z0],
+      [x0, y1, z0],
+      [x1, y1, z0],
+    ]);
+    addFace("east", [
+      [x1, y0, z1],
+      [x1, y0, z0],
+      [x1, y1, z0],
+      [x1, y1, z1],
+    ]);
+    addFace("west", [
+      [x0, y0, z0],
+      [x0, y0, z1],
+      [x0, y1, z1],
+      [x0, y1, z0],
+    ]);
 
     const matrix = mat4.create();
     if (rotation) {

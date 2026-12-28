@@ -54,7 +54,7 @@ import { isPath } from "./online/shared";
 import { holds, listMaterials } from "./minecraft/materials";
 import { resolveBlocks, type PlacedBlock, type Vec } from "./minecraft/blocks";
 import { kindOf, type View } from "./language/cell";
-import { noteColour } from "./scene/note-marks";
+import { noteColour, notesToMark } from "./scene/note-marks";
 import { createParts, isWithin } from "./panels/parts";
 import { createPicker, describeDocument, findPath } from "./panels/picker";
 import { createStatus } from "./panels/status";
@@ -279,8 +279,8 @@ async function start() {
     return `<svg class="thin"><g class="redstone_wire">${lines.join("")}</g>${rails.join("")}</svg>`;
   }
 
-  /** The blocks whose notes are on show. */
-  let marked: PlacedBlock[] = [];
+  /** The blocks whose notes are on show, and which of their notes. */
+  let marked: Array<{ block: PlacedBlock; notes: number[] }> = [];
   /** The notes that the pointer is on in the list: several, if they share a number. */
   let pointedNotes: number[] = [];
 
@@ -294,14 +294,20 @@ async function start() {
   /** Frames the blocks with notes, each in the colour of its note. */
   function showMarks() {
     const show = $<HTMLInputElement>("badges").checked;
-    const pointedOf = (b: PlacedBlock) => b.cell.notes.find((n) => pointedNotes.includes(n));
-    marked = blocks.filter(
-      (b) => (show && b.cell.notes.length > 0 && b.primarySlice) || pointedOf(b),
-    );
+    const textOf = (n: number) => scene.notes.get(n)?.text;
+    marked = blocks
+      .map((block) => {
+        const all = show && block.primarySlice;
+        return {
+          block,
+          notes: notesToMark(block.cell.notes, { textOf, all, pointed: pointedNotes }),
+        };
+      })
+      .filter(({ notes }) => notes.length > 0);
     viewer.setMarks(
-      marked.map((block) => {
-        const pointed = pointedOf(block);
-        const colour = noteColour(shownNumber(pointed ?? block.cell.notes[0]));
+      marked.map(({ block, notes }) => {
+        const pointed = notes.find((n) => pointedNotes.includes(n));
+        const colour = noteColour(shownNumber(pointed ?? notes[0]));
         return { block, strong: pointed !== undefined, colour };
       }),
       blocks,
@@ -309,11 +315,11 @@ async function start() {
   }
 
   function placeOverlay() {
-    const badges = marked.map((block) => {
+    const badges = marked.map(({ block, notes: numbers }) => {
       const spot = viewer.labelSpot(block);
       if (!spot) return "";
       const { x, y, scale, hidden } = spot;
-      const notes = block.cell.notes.map(shownNumber);
+      const notes = numbers.map(shownNumber);
       return `<span class="badge${hidden ? " hidden" : ""}" style="left:${x}px;top:${y}px;scale:${scale.toFixed(2)};background:${noteColour(notes[0])}">${notes.join(",")}</span>`;
     });
     $("overlay").innerHTML = thinLines() + badges.join("");

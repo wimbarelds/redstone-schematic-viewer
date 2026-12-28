@@ -893,6 +893,30 @@ notes:
     ]);
   });
 
+  it("shows the badge of a note once for a part that is placed several times", () => {
+    const { cells } = run(`legend:
+  S = stone
+subcomponent "unit":
+  slice { plane: xy }:
+    | S 1 | S 1 |
+subcomponent "other":
+  slice { plane: xy }:
+    | S 1 |
+build:
+  insert "unit"
+  insert "unit" { at: [0, 2, 0] }
+  insert "other" { at: [0, 4, 0] }
+notes:
+  1 = Input
+`);
+    const badges = cells.filter((c) => c.primarySlice && c.cell.notes.length);
+    expect(badges.map((c) => c.pos)).toEqual([
+      [0, 2, 0],
+      [1, 2, 0],
+      [0, 4, 0],
+    ]);
+  });
+
   it("takes the level of water and lava after the symbol", () => {
     const legend = `legend:
   Wa = water

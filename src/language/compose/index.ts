@@ -1781,6 +1781,20 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     part: vc.part,
   }));
 
+  // A part that is placed several times shows the badge of a note once, in the last of those, like a repeat does.
+  const lastPart = new Map<string, string>();
+  const inAnyCopy = (part: string, note: number) => `${note} ${part.replace(/#\d+$/gm, "")}`;
+  for (const { cell, primarySlice, part } of placedCells)
+    if (primarySlice && part)
+      for (const note of cell.notes) lastPart.set(inAnyCopy(part, note), part);
+  for (const placed of placedCells) {
+    const { cell, part } = placed;
+    if (part)
+      placed.primarySlice &&= cell.notes.some(
+        (note) => lastPart.get(inAnyCopy(part, note)) === part,
+      );
+  }
+
   const inFull = (list: Diagnostic[]) => list.map((d) => ({ ...d, message: withLine(d) }));
 
   return {

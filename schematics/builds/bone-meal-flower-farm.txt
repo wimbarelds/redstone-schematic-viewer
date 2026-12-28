@@ -1,0 +1,110 @@
+# Bone meal flower farm
+tier: build
+category: farms
+layout: 3d
+author: Wim
+tags: flowers, bone-meal, crafter
+
+description:
+  Grows flowers with bone meal, and pushes the ground back and forth to break them: about 500 a minute, for 33
+  bone blocks. Stand on the grass to pick them up. The biome decides which flowers grow.
+
+legend:
+  S  = smooth_stone
+  G  = white_stained_glass
+  R  = redstone_wire
+  Rp = repeater
+  Cm = comparator
+  Rt = redstone_torch
+  Ob = observer
+  N  = note_block
+  T  = target
+  Bu = waxed_copper_bulb
+  Pr = powered_rail
+  P  = piston
+  Sp = sticky_piston
+  Ph = piston_head
+  Ds = dispenser
+  Dr = dropper
+  Cr = crafter
+  H  = hopper
+
+# Each side pushes once its own edge of the field is grass, so the two sides take turns
+subcomponent "field" { overlap: replace, overlap-mode: non-air }:
+  slice "west" { plane: xy }:
+    | R | T | P:e |
+    | S | . | .   |
+
+  slice "west-input" { plane: xy }:
+    | R | Rp:w | R | R |
+    | S | S    | S | S |
+
+  slice "east" { plane: xy }:
+    | P:w | T | R |
+    | .   | . | S |
+
+  slice "east-input" { plane: xy }:
+    | R | R | Rp:e | R |
+    | S | S | S    | S |
+
+  insert "grass_block" { at: [3, 1, 1], repeat: { x: 9, z: 9 } }
+  insert "west" { at: [0, 0, 1], repeat: { z: 9 } }
+  insert "west-input" { at: [0, 0, 10] }
+  insert "east" { at: [13, 0, 1], repeat: { z: 9 } }
+  insert "east-input" { at: [12, 0, 10] }
+  insert "white_stained_glass" { at: [3, 2, 0], repeat: { x: 10, z: 2 }, repeat-gap: { z: 9 } }
+  insert "white_stained_glass" { at: [3, 2, 1], repeat: { x: 2, z: 9 }, repeat-gap: { x: 8 } }
+
+# Turns both bulbs on or off. The torches only power the grass above them while the bulbs are off
+subcomponent "switch" { overlap: replace, overlap-mode: non-air }:
+  slice "rails" { plane: xy }:
+    | .    | .    | .    | N 1  | .    | .    | .    | .    | .    | .    |
+    | .    | .    | .    | Ob:d | .    | .    | .    | .    | .    | .    |
+    | Bu:* | .    | .    | Ob:d | .    | .    | .    | .    | .    | Bu:* |
+    | Ob:u | .    | .    | S    | .    | .    | .    | .    | .    | Ob:u |
+    | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e |
+    | S    | S    | S    | S    | S    | S    | S    | S    | S    | S    |
+
+  slice "torch" { plane: zy }:
+    | Rt:u- | .     |
+    | S     | Cm:n* |
+    | .     | S     |
+
+  insert "rails" { at: [0, 0, 2] }
+  insert "torch" { at: [0, 2, 0], repeat: { x: 2 }, repeat-gap: { x: 8 } }
+
+# Every move of the grass fires the dispenser. The two observers only click together when the bone meal runs out
+# and there are bone blocks left
+subcomponent "bone-meal" { overlap: replace, overlap-mode: non-air }:
+  slice "clock" { plane: xy }:
+    | R    | Cm:w | Cr:n 3 | H:w  | .     | .     | .    |
+    | S    | S    | Ob:u   | Ph:w | Sp:w* | Rp:w* | Rt:s |
+    | Sp:e | Ob:d | .      | .    | .     | S     | .    |
+
+  slice "supply" { plane: xy }:
+    | Ob:d | .     | Ds:u | Cm:e | S    | R | R |
+    | S    | Rp:e  | Dr:u | S    | Cm:e | S | G |
+    | .    | S     | .    | .    | S    | . | . |
+
+    | .    | Cr 2  | H:n  | Cm:e | R    | R | R |
+    | .    | .     | H:n  | G    | G    | G | G |
+    | .    | .     | .    | .    | .    | . | . |
+
+    | .    | Cm:s* | H:n  | Cm:e | R    | R | R |
+    | .    | S     | H:n  | G    | G    | G | S |
+    | .    | .     | .    | .    | .    | . | . |
+
+  insert "supply"
+  insert "clock" { at: [0, 0, 3] }
+  insert "hopper:n" { at: [3, 2, 4], repeat: { z: 3 } }
+  insert "barrel:u" { at: [3, 3, 6] }
+
+build { overlap: replace, overlap-mode: non-air }:
+  insert "field" { at: [0, 4, 0] }
+  insert "switch" { at: [3, 0, 9] }
+  insert "bone-meal" { at: [6, 2, 5] }
+
+notes:
+  1 = Click to start or stop
+  2 = { inventory: pad([], 9, null) }
+  3 = { inventory: pad([""], 9, null) }

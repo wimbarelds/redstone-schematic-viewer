@@ -1,0 +1,86 @@
+# Micro crop farm
+tier: build
+category: farms
+layout: 3d
+author: Wim
+tags: crops, bone-meal, crafter
+
+description:
+  Grows a crop to full size in an instant. Stand in the corner next to the stairs, look at the farmland behind
+  them, and hold both mouse buttons to plant and harvest.
+
+legend:
+  S  = smooth_stone
+  G  = glass
+  R  = redstone_wire
+  Rp = repeater
+  Cm = comparator
+  Ob = observer
+  Lv = lever
+  P  = piston
+  Ph = piston_head
+  Ds = dispenser
+  Cr = crafter
+  H  = hopper
+  Ch = chest
+  Fl = farmland
+  Wa = water
+  St = spruce_stairs
+
+# When the dispenser is empty, the crafter below it turns a bone block into bone meal
+subcomponent "bone-meal":
+  params:
+    facing = "e"
+
+  slice { plane: xy }:
+    | Cm:w* | S    | Ds:{facing}* 2 |
+    | Ob:d  | .    | Cr:u 3         |
+    | S     | Rp:e | S              |
+    | .     | G    | .              |
+
+subcomponent "bone-blocks":
+  slice { plane: zy }:
+    | Ch:ne | .   | . | .   | Ch:se |
+    | H:s   | H:s | . | H:n | H:n   |
+
+    | Ch:nw | .   | . | .   | Ch:sw |
+    | H:s   | .   | . | .   | H:n   |
+
+# The observer looks at the piston it powers. The crop can only be reached while the piston moves
+subcomponent "clock":
+  slice { plane: zy }:
+    | R:*12 | R:*13 | R:*14   |
+    | G     | Ob:u  | G       |
+
+    | R:*11 | .     | R:*15   |
+    | S     | P:e*  | S       |
+
+    | .     | .     | .       |
+    | .     | Ph:e  | Lv:e* 1 |
+
+subcomponent "field":
+  slice { plane: xz }:
+    | .              | .    | . |
+    | .              | S    | . |
+    | .              | .    | . |
+
+    | .              | G    | . |
+    | Fl[moisture=7] | Wa   | G |
+    | .              | G    | . |
+
+    | .              | .    | . |
+    | .              | St:w | . |
+    | .              | .    | . |
+
+build { overlap: replace, overlap-mode: non-air }:
+  insert "bone-meal" { at: [0, 0, 2] }
+  insert "bone-meal" { at: [1, 0, 1], params: { facing: "s" } }
+  insert "bone-meal" { at: [1, 0, 3], params: { facing: "n" } }
+  insert "bone-blocks" { at: [2, 2, 0] }
+  insert "clock" { at: [2, 4, 1] }
+  insert "field" { at: [3, 1, 1] }
+
+notes:
+  1 = Off: the farm runs
+  2 = { inventory: pad(["bone_meal"], 9) } The first one starts the crafter
+  3 = { inventory: pad([""], 9, null) } Only one slot is open

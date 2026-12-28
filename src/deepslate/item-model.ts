@@ -10,44 +10,50 @@ import * as special from "./special-blocks";
 type Json = Record<string, any>;
 
 /** What a model that offers a choice is asked about, and the answer. Without one, it is its `fallback`. */
-const ANSWERS: Record<string, string> = {
-  main_hand: "right",
-  display_context: "gui",
-  charge_type: "none",
-};
+const ANSWERS: Record<string, string> = { main_hand: "right", charge_type: "none" };
 
 const plain = (name: string | undefined) => name?.replace(/^minecraft:/, "") ?? "";
 
-export function itemQuads(json: Json | undefined, resources: Atlas & BlockModels): Quad[] {
+/** The models that an item consists of in a slot, or in a frame ("fixed"), once all choices are made. */
+export function itemParts(json: Json | undefined, place: "gui" | "fixed" = "gui"): Json[] {
   switch (plain(json?.type)) {
-    case "model": {
-      const model = resources.getBlockModel(Identifier.parse(json!.model));
-      if (!model) return [];
-      const tints: Json[] = json!.tints ?? [];
-      const quads = model.quads(resources, {}, (i) => (tints[i] ? tintOf(tints[i]) : [1, 1, 1]));
-      return transformed(quads, model.slotTransform());
-    }
+    case "model":
+    case "special":
+      return [json!];
     case "composite":
-      return json!.models.flatMap((model: Json) => itemQuads(model, resources));
+      return json!.models.flatMap((model: Json) => itemParts(model, place));
     case "condition":
-      return itemQuads(json!.on_false, resources);
+      return itemParts(json!.on_false, place);
     case "select": {
-      const answer = ANSWERS[plain(json!.property)];
+      const property = plain(json!.property);
+      const answer = property === "display_context" ? place : ANSWERS[property];
       const found = json!.cases.find(({ when }: Json) => [when].flat().includes(answer));
-      return itemQuads(found?.model ?? json!.fallback, resources);
+      return itemParts(found?.model ?? json!.fallback, place);
     }
     case "range_dispatch": {
       const reached = json!.entries.filter(({ threshold }: Json) => threshold <= 0);
       reached.sort((a: Json, b: Json) => a.threshold - b.threshold);
-      return itemQuads(reached.at(-1)?.model ?? json!.fallback, resources);
-    }
-    case "special": {
-      const base = resources.getBlockModel(Identifier.parse(json!.base));
-      return base ? transformed(specialItem(json!.model, resources), base.slotTransform()) : [];
+      return itemParts(reached.at(-1)?.model ?? json!.fallback, place);
     }
     default:
       return [];
   }
+}
+
+export function itemQuads(json: Json | undefined, resources: Atlas & BlockModels): Quad[] {
+  return itemParts(json).flatMap((part) => {
+    const model = resources.getBlockModel(Identifier.parse(part.base ?? part.model));
+    if (!model) return [];
+    const tints: Json[] = part.tints ?? [];
+    const quads = part.base
+      ? specialItem(part.model, resources)
+      : model.quads(resources, {}, (i) => (tints[i] ? tintOf(tints[i]) : [1, 1, 1]));
+    const matrix = model.slotTransform();
+    // The foot of a bed is a block away from its head.
+    const [x, y, z] = (!part.base && part.transformation?.translation) || [0, 0, 0];
+    mat4.translate(matrix, matrix, [x * 16, y * 16, z * 16]);
+    return transformed(quads, matrix);
+  });
 }
 
 function tintOf({ type, value, default: standard }: Json): Color {

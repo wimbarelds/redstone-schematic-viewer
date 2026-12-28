@@ -76,12 +76,12 @@ slice "down-shaft" { plane: xy }:
   | .    | .     | .    | .     | Q    | Rp:w | .    |
 
   | .    | .     | Q    | .     | .    | .    | .    |
-  | .    | .     | Q    | .     | .    | R    | .    |
-  | .    | .     | Q    | R     | R    | G    | .    |
+  | .    | .     | Q    | .     | .    | R:*  | .    |
+  | .    | .     | Q    | R:*   | R:*  | G    | .    |
   | Qs   | Qs    | Q    | Q     | Q    | .    | .    |
   | Q    | Q     | Q    | .     | Rt:s | .    | .    |
 
-  | Dp   | Q     | Ph   | Sp:w* | R    | R    | .    |
+  | Dp   | Q     | Ph   | Sp:w* | R:*  | R:*  | .    |
   | Dp   | Q     | Ph   | Sp:w* | Q    | G    | .    |
   | Dp   | Q     | Ph   | Sp:w* | .    | .    | .    |
   | Dp   | Td:s* | .    | .     | Q    | R    | R    |
@@ -90,7 +90,7 @@ slice "down-shaft" { plane: xy }:
   | Bc   | Q     | .    | .     | .    | .    | .    |
   | Bc   | Q     | .    | .     | .    | .    | .    |
   | Bc   | Q     | .    | .     | .    | .    | .    |
-  | Bc   | Q     | R    | R     | Rt:s | .    | .    |
+  | Bc   | Q     | R:*  | R:*   | Rt:s | .    | .    |
   | Bc   | Q     | G    | G     | .    | .    | .    |
 
   | G    | .     | .    | .     | .    | .    | .    |

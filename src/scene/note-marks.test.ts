@@ -5,6 +5,7 @@ import {
   hitBox,
   hitSide,
   isCovered,
+  notesToMark,
   noteColour,
   type Box,
 } from "./note-marks";
@@ -16,6 +17,17 @@ const cube = (x: number): Box => [
 ];
 
 describe("note marks", () => {
+  it("marks notes with words, and one with only an inventory while it is pointed at", () => {
+    const texts: Record<number, string> = { 1: "Input", 2: "" };
+    const textOf = (n: number) => texts[n];
+    const mark = (all: boolean, pointed: number[]) =>
+      notesToMark([1, 2, 3], { textOf, all, pointed });
+    // Nothing describes 3, which is a mistake to see.
+    expect(mark(true, [])).toEqual([1, 3]);
+    expect(mark(false, [])).toEqual([]);
+    expect(mark(false, [2])).toEqual([2]);
+  });
+
   it("gives notes that follow each other different colours", () => {
     expect(new Set([1, 2, 3, 4, 5, 6, 7, 8].map(noteColour)).size).toBe(8);
     for (const odd of [0, 9, 1000]) expect(noteColour(odd)).toMatch(/^#[0-9a-f]{6}$/);

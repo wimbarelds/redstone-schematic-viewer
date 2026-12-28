@@ -1,0 +1,142 @@
+# Bamboo farm
+tier: build
+category: farms
+layout: 3d
+author: Wim
+tags: bamboo, fuel, flying-machine, hopper-minecart, crafter
+
+description:
+  A flying machine cuts the bamboo as soon as a plant in front of the observers reaches the top. Hopper minecarts
+  pick it up through the grass, and a crafter turns it into about 290 blocks of bamboo an hour.
+
+legend:
+  S  = smooth_stone
+  G  = glass
+  Gb = grass_block
+  R  = redstone_wire
+  Rb = redstone_block
+  Cm = comparator
+  Ob = observer
+  N  = note_block
+  Pr = powered_rail
+  Sp = sticky_piston
+  Sl = slime_block
+  O  = obsidian
+  W  = deepslate_tile_wall
+  Ds = dispenser
+  Dr = dropper
+  Cr = crafter
+  H  = hopper
+  Mu = mud
+  Lc = lava_cauldron
+  Ac = amethyst_cluster
+  Sa = smooth_stone_slab
+  Sg = oak_wall_sign
+  Wa = water
+
+# The bamboo grows on the grass, and a minecart runs below it. The minecart ends in the lava, which drops it and
+# what it holds: the minecart into the hopper, the bamboo into the water
+subcomponent "field" { overlap: replace, overlap-mode: non-air }:
+  slice "lane" { plane: zy }:
+    | . | .    | .    | .     | .     | .      | G      | G     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
+    | . | .    | .    | .     | .     | .      | Pr:e   | Ob:n  | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
+    | . | .    | .    | .     | .     | .      | G      | G     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
+    | . | .    | .    | .     | .     | .      | G      | G     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
+    | . | .    | .    | .     | .     | .      | G      | O     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
+    | . | .    | .    | .     | G     | .      | O      | Sl    | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | O |
+    | . | .    | G    | Ac:s  | Pr:n* | .      | .      | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
+    | . | G    | .    | Sa    | Mu    | Pr:n^* | .      | .     | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | . |
+    | G | Sg:s | Wa:1 | Pr:n~ | Lc    | Ds:u   | Pr:n^* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | S |
+    | G | .    | G    | G     | H:s   | Dr:u 1 | Sa:u   | Sa:u  | S     | S     | S     | S     | Rb    | S     | S     | S     | S     | S     | . |
+    | G | .    | G    | .     | .     | Ob:u   | .      | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | . |
+    | . | .    | .    | .     | .     | R      | .      | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | . |
+    | . | .    | .    | .     | .     | S      | .      | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | . |
+
+  insert "lane" { at: [1, 0, 0], repeat: { x: 16 } }
+  insert "bamboo" { at: [1, 6, 8], repeat: { x: 16, z: 10 } }
+  insert "verdant_froglight" { at: [1, 12, 8], repeat: { x: 16, z: 10 } }
+  insert "glass" { at: [0, 6, 6], repeat: { x: 2, y: 7, z: 13 }, repeat-gap: { x: 16 } }
+  insert "glass" { at: [0, 4, 2], repeat: { x: 2, y: 3, z: 4 }, repeat-gap: { x: 16 } }
+  insert "glass" { at: [0, 4, 1], repeat: { x: 2 }, repeat-gap: { x: 16 } }
+  insert "glass" { at: [0, 3, 1] }
+  insert "glass" { at: [0, 2, 0], repeat: { z: 2 }, repeat-gap: { z: 1 } }
+
+# The rails at the top pass on that a plant has grown. The machine flies to the other side and back
+subcomponent "flying-machine" { overlap: replace }:
+  slice "start" { plane: zy }:
+    | Ob:d | G    |
+    | S    | G    |
+    | N    | Ob:d |
+    | Sp:s | Sl   |
+
+    | G    | G    |
+    | G    | G    |
+    | Ob:d | .    |
+    | Sl   | Sp:n |
+
+    | G    | G    |
+    | G    | G    |
+    | O    | O    |
+    | Sl   | Sl   |
+
+  slice "turn" { plane: xy }:
+    | S    | N    |
+    | Ob:u | Ob:d |
+    | Ob:s | S    |
+    | O    | N    |
+
+  insert "stripped_bamboo_block" { at: [0, 0, 1] }
+  insert "start" { at: [7, 0, 0] }
+  insert "turn" { at: [7, 0, 12] }
+  insert "observer:d" { at: [15, 0, 1] }
+
+# When the machine is back it opens the trapdoor. The walls below it change shape, which sends out the minecarts
+subcomponent "minecart-signal" { overlap: replace, overlap-mode: non-air }:
+  slice "walls" { plane: zy }:
+    | . | G    | W | G |
+    | . | G    | W | G |
+    | . | G    | W | G |
+    | . | G    | W | G |
+    | . | G    | W | G |
+    | S | Ob:n | W | G |
+
+  insert "pale_oak_trapdoor:wu" { at: [15, 5, 2] }
+  insert "walls" { at: [16, 0, 0] }
+  insert "note_block" { at: [0, 0, 0] }
+
+subcomponent "stream" { overlap: replace, overlap-mode: non-air }:
+  slice { plane: xy }:
+    | .    | .    | .    | .    | .    | .    | .    | .  | Wa:7 | Wa:6 | Wa:5 | Wa:4 | Wa:3 | Wa:2 | Wa:1 | Wa | G |
+    | Wa:7 | Wa:6 | Wa:5 | Wa:4 | Wa:3 | Wa:2 | Wa:1 | Wa | G    | G    | G    | G    | G    | G    | G    | G  | . |
+    | G    | G    | G    | G    | G    | G    | G    | G  | .    | .    | .    | .    | .    | .    | .    | .  | . |
+
+# The crafter works when all its slots are filled: it is compared with one that has all its slots closed
+subcomponent "crafting" { overlap: replace, overlap-mode: non-air }:
+  slice { plane: xy }:
+    | R      | .     | .    |
+    | S      | .     | .    |
+    | Cr:w 2 | H:w   | .    |
+    | .      | .     | .    |
+
+    | R      | .     | .    |
+    | S      | .     | .    |
+    | Cm:s   | Cm:w* | Cr 3 |
+    | S      | S     | .    |
+
+    | .      | .     | .    |
+    | R      | .     | .    |
+    | S      | .     | .    |
+    | .      | .     | .    |
+
+build { overlap: replace, overlap-mode: non-air }:
+  insert "field" { at: [1, 0, 0] }
+  insert "flying-machine" { at: [2, 7, 6] }
+  insert "air" { at: [10, 8, 7] }
+  insert "minecart-signal" { at: [2, 1, 5] }
+  insert "stream" { at: [2, 1, 1] }
+  insert "crafting" { at: [0, 0, 1] }
+
+notes:
+  1 = { inventory: pad(["hopper_minecart"], 9) }
+  2 = { inventory: pad([], 9, "") } Throws the blocks of bamboo out at this side
+  3 = { inventory: pad([], 9, null) }
