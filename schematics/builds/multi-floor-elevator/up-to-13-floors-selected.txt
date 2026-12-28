@@ -1,0 +1,221 @@
+# Multi-floor elevator
+variant: up to 13 floors with selected floor
+tier: build
+category: transport
+layout: 3d
+author: Wim
+tags: elevator, control-panel, bubble-column, wall-signal, powder-snow, tileable
+
+description:
+  This is the same as the "up to 13 floors" design, except with a selected floor parameter.
+  The goal is both as a syntax demo, and to show what the design looks like when in use.
+
+params:
+  floors = 5 { min: 2, max: 13 }
+  # 0 is before anyone has chosen a floor
+  selected-floor = 0 { min: 0, max: floors }
+
+legend:
+  Ws  = white_stained_glass
+  Bc  = bubble_column
+  Pb  = polished_blackstone_wall
+  S   = smooth_stone
+  Cm  = comparator
+  Cb  = waxed_copper_bulb
+  Qb  = quartz_block
+  Ob  = observer
+  Dr  = dropper
+  N   = note_block
+  Ot  = oak_trapdoor
+  Po  = pale_oak_trapdoor
+  R   = redstone_wire
+  L   = redstone_lamp
+  Mb  = magma_block
+  Ss  = soul_sand
+  Ob2 = obsidian
+  Ph  = piston_head
+  Sp  = sticky_piston
+  Rp  = repeater
+  Rt  = redstone_torch
+  T   = target
+  Dp  = decorated_pot
+  Ps  = powder_snow
+
+# The line of one floor. That of the chosen floor pulls its bubble column over to the magma.
+subcomponent "panel" { overlap: replace }:
+  params:
+    sticky-block = slime_block
+    chosen = false
+
+  derived:
+    on = chosen ? "*" : ""
+    off = chosen ? "" : "*"
+
+  slice "single-floor" { plane: xy }:
+    | Ws | Bc | Ws   | Pb | Ws        | S     | Cm:w{on} | Cb:{on} | Qb      | .      |
+    | Ws | Bc | Ob:e | Pb | Dr:u{off} | Ob:e  | Ob:e     | S       | Cb:{on} | .      |
+    | Ws | Bc | Ws   | Pb | Ws        | .     | S        | Ob:w    | N       | .      |
+    | Ws | Bc | Ws   | Pb | Ot:e*     | Cm:w* | Cb:*     | Ob:w    | Ob:d    | Po:eu* |
+    | Ws | Bc | Ws   | Pb | Ws        | Ws    | Ws       | Ws      | Qb      | Qb     |
+
+  slice { plane: xy, at: [0, 2, 0] }:
+    | Ws | Bc | Ws | Pb | Ws   | R | .      | .         | .       |
+    | Ws | Bc | Ws | Pb | Ob:e | S | Dr:d   | .         | L:{off} |
+    | Ws | Bc | Ws | Pb | Ob:e | S | Dr:u 1 | Cm:e{off} | S       |
+
+  slice { plane: xy, at: [7, 0, 0] }:
+    | Ob2   | N:{off}   |
+    | Ph:ws | Sp:w{off} |
+
+  insert sticky-block { at: [chosen ? 1 : 0, 0, 0], repeat: { x: 7 } }
+  slice { plane: xy, at: [chosen ? 1 : 0, 1, 0] }:
+    | Mb | Ss |
+
+  insert "single-floor" { at: [0, 5, 0], repeat: { y: floors } }
+
+# Reads the line of one other floor
+subcomponent "reader":
+  params:
+    on = ""
+    chosen = false
+
+  derived:
+    read = chosen ? "*" : ""
+
+  slice { plane: xy }:
+    | R:{on} | Cm:w{read} | Cb:{read} | Ob:w |
+    | Ws     | Ws         | .         | .    |
+
+subcomponent "dust":
+  params:
+    on = ""
+
+  slice { plane: xy }:
+    | R:{on} |
+    | Ws     |
+
+# When the chosen floor is lower: closes the shaft up, and opens the shaft down
+subcomponent "chosen-lower" { overlap: replace }:
+  params:
+    level = 2
+
+  derived:
+    is-lower = selected-floor > 0 && selected-floor < level
+    on = is-lower ? "*" : ""
+    off = is-lower ? "" : "*"
+
+  slice "gate-up" { plane: zy }:
+    | Sp:s{on} | Ph:ss |
+
+  slice "to-gate-up" { plane: xy }:
+    | .      | .        | T      |
+    | .      | .        | .      |
+    | .      | .        | T      |
+    | .      | R:{on}   | R:{on} |
+    | .      | Ws       | Ws     |
+
+    | .      | .        | R:{on} |
+    | R:{on} | Rp:e{on} | Qb     |
+    | Ws     | Ws       | R:{on} |
+    | .      | R:{on}   | S      |
+    | .      | Ws       | .      |
+
+  slice "gate-down" { plane: zy }:
+    | Ph:ns | Sp:n{off} |
+    | Ph:ns | Sp:n{off} |
+
+  slice "snow" { plane: zy }:
+    | Po:w{selected-floor > level ? "*" : ""} |
+    | Ps                                      |
+
+  insert "dust" { repeat: { z: level + 7 }, params: { on: on } }
+  insert "reader" { repeat: { z: level - 1 }, params: { on: on, chosen: selected-floor == level - 1 - repeat-index } }
+  slice { plane: xy, at: [0, 1, level + 1] }:
+    | Rp:s{on} |
+
+  slice { plane: xy, at: [1, 0, level + 2] }:
+    | .      | .      | .      | .      | .      | .      | R:{on} |
+    | R:{on} | R:{on} | R:{on} | R:{on} | R:{on} | R:{on} | Ws     |
+    | Ws     | Ws     | Ws     | Ws     | Ws     | Ws     | .      |
+  insert "to-gate-up" { at: [7, 0, level] }
+  insert "gate-up" { at: [10, 0, level], repeat: { y: 5 } }
+  insert "quartz_block" { at: [10, 0, level + (is-lower ? 2 : 1)], repeat: { y: 5 } }
+
+  slice { plane: xy, at: [1, 0, level + 6] }:
+    | R:{on} | R:{on} | R:{on} | R:{on} | R:{on} | S | Rt:e{is-lower ? "-" : ""} | R:{off} | S |
+    | Ws     | Ws     | Ws     | Ws     | Ws     | . | .                         | S       | . |
+  insert "gate-down" { at: [10, 0, level + 5] }
+  insert "snow" { at: [10, 0, level + (is-lower ? 5 : 4)] }
+
+# When the chosen floor is higher: closes the shaft down, and lets go of who is still in there
+subcomponent "chosen-higher" { overlap: replace }:
+  params:
+    level = 1
+
+  derived:
+    is-higher = selected-floor > level
+    on = is-higher ? "*" : ""
+
+  slice "gate-down" { plane: zy }:
+    | Ph:ns | Sp:n{on} |
+
+  insert "dust" { at: [0, 2, 0], repeat: { z: floors + 8 }, params: { on: on } }
+  insert "reader" { at: [0, 2, 0], repeat: { z: floors - level }, params: { on: on, chosen: selected-floor == floors - repeat-index } }
+  slice { plane: xy, at: [0, 3, floors + 2] }:
+    | Rp:s{on} |
+
+  slice { plane: xy, at: [0, 0, floors + 5] }:
+    | S | R:{on} | .      | .      | .      | .      | .      | .      | .      |
+    | . | S      | R:{on} | R:{on} | R:{on} | R:{on} | R:{on} | R:{on} | R:{on} |
+    | . | .      | Ws     | Ws     | Ws     | Ws     | Ws     | Ws     | Ws     |
+
+  slice { plane: xy, at: [1, 2, floors + 7] }:
+    | .      | .      | .      | .      | .      | .      | .      | .        | R:{on} |
+    | R:{on} | R:{on} | R:{on} | R:{on} | R:{on} | R:{on} | R:{on} | Rp:e{on} | S      |
+    | Ws     | Ws     | Ws     | Ws     | Ws     | Ws     | Ws     | Ws       | .      |
+  insert "gate-down" { at: [10, 2, floors + 6], repeat: { y: 3 } }
+  insert "quartz_block" { at: [10, 2, floors + (is-higher ? 5 : 6)], repeat: { y: 3 } }
+
+# The right shaft goes up along the bubble column, the left one goes down
+slice "shafts" { plane: xz }:
+  | .     | Dp | .  |
+  | Po:w* | Bc | Dp |
+  | .     | Qb | .  |
+
+build { overlap: replace, overlap-mode: non-air }:
+  insert "panel" {
+    at: [3, 0, 1],
+    repeat: { z: floors },
+    params: { sticky-block: repeat-index >> even ? slime_block : honey_block, chosen: selected-floor == floors - repeat-index }
+  }
+  # Keeps the water in, and the walls joined at both ends
+  insert "white_stained_glass" { at: [4, 2, 0], repeat: { x: 2, y: 5 * floors + 3, z: 2 }, repeat-gap: { x: 1, z: floors } }
+
+  insert "soul_sand" { at: [9, 4, floors + 5] }
+  insert "shafts" { at: [8, 5, floors + 4], repeat: { y: 5 * floors } }
+  insert "quartz_block" { at: [11, 5, floors + 1], repeat: { x: 2, y: floors, z: 7 }, repeat-gap: { y: 4 } }
+
+  insert "chosen-higher" {
+    at: [0, 5, 1],
+    repeat: [{ count: floors - 1, step: [0, 5, 0] }],
+    params: { level: repeat-index + 1 }
+  }
+  insert "chosen-lower" {
+    at: [0, 10, floors],
+    repeat: [{ count: floors - 1, step: [0, 5, -1] }],
+    params: { level: repeat-index + 2 }
+  }
+
+  slice { plane: zy, at: [10, 4, floors + 3] }:
+    | Qb | .  | . | .                                   | .  |
+    | Qb | .  | . | .                                   | .  |
+    | Qb | .  | . | .                                   | .  |
+    | Qb | .  | . | Po:w{selected-floor > 1 ? "*" : ""} | Qb |
+    | .  | Qb | . | Ps                                  | .  |
+    | .  | .  | . | Qb                                  | .  |
+
+  insert "quartz_block" { at: [10, 5 * floors + 2, floors + 7], repeat: { y: 3 } }
+  insert "quartz_block" { at: [10, 5 * floors + 5, floors + 4] }
+
+notes:
+  1 = { inventory: ["stick"] } One item, bottom dropper default, top dropper means selected.

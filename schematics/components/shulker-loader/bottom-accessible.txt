@@ -30,7 +30,7 @@ legend:
 build:
   slice { plane: xy }:
     | .    | .    | .     | .         | .     | H:s   | .      | .     | .     | .   | .    |
-    | .    | .    | R:*1  | R:*2      | Cm:w  | H:w 1 | .      | .     | .     | .   | .    |
+    | .    | .    | R:*1  | R:*2      | Cm:w* | H:w 1 | .      | .     | .     | .   | .    |
     | .    | R    | S     | S         | S     | H:d   | .      | .     | .     | .   | .    |
     | .    | S    | Rp:e1 | S         | Rt:e* | H:d   | .      | .     | .     | .   | .    |
     | .    | .    | Qs:u  | Ob:u      | Ob:e  | B     | Pr:e   | Pr:e  | Ob:e  | S   | L    |

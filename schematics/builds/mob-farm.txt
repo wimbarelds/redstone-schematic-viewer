@@ -223,19 +223,19 @@ subcomponent "filter" { overlap: replace, overlap-mode: non-air }:
     result = item
 
   slice { plane: xy }:
-    | .             | .     | .     | .   | .   | Bt:u | If:u={item} | .    | . | .    | . |
-    | .             | .     | .     | .   | .   | Pi   | H:e 9       | Cm:e | R | R    | . |
-    | .             | .     | .     | G   | G   | G    | H:d         | S    | S | S    | R |
-    | .             | Ch:ne | Ch:nw | H:w | H:w | H:w  | H:w         | Rt:w | S | Rp:w | S |
-    | .             | Ch:ne | Ch:nw | H:w | .   | .    | .           | .    | . | S    | . |
-    | .             | Ch:ne | Ch:nw | H:w | .   | .    | .           | .    | . | .    | . |
-    | .             | Ch:ne | Ch:nw | H:w | .   | .    | .           | .    | . | .    | . |
-    | If:u={result} | Ch:ne | Ch:nw | H:w | .   | .    | .           | .    | . | .    | . |
+    | .             | .     | .     | .   | .   | Bt:u | If:u={item} | .     | .    | .    | . |
+    | .             | .     | .     | .   | .   | Pi   | H:e 9       | Cm:e* | R:*2 | R:*1 | . |
+    | .             | .     | .     | G   | G   | G    | H:d         | S     | S    | S    | R |
+    | .             | Ch:ne | Ch:nw | H:w | H:w | H:w  | H:w         | Rt:w  | S    | Rp:w | S |
+    | .             | Ch:ne | Ch:nw | H:w | .   | .    | .           | .     | .    | S    | . |
+    | .             | Ch:ne | Ch:nw | H:w | .   | .    | .           | .     | .    | .    | . |
+    | .             | Ch:ne | Ch:nw | H:w | .   | .    | .           | .     | .    | .    | . |
+    | If:u={result} | Ch:ne | Ch:nw | H:w | .   | .    | .           | .     | .    | .    | . |
 
 # Crafts what comes out of the filter above it into blocks
 subcomponent "crafting" { overlap: replace }:
   params:
-    recipe = ["redstone"]
+    slots = [""]
 
   slice { plane: xy }:
     | .    | Cm:e | H:d    | .    | .     | . |
@@ -249,7 +249,6 @@ subcomponent "sorter" { overlap: replace, overlap-mode: non-air }:
   derived:
     items = ["bone", "bone", "bone", "redstone", "redstone", "glowstone_dust", "glowstone_dust", "gunpowder", "gunpowder", "gunpowder", "string", "spider_eye", "sugar", "rotten_flesh", "rotten_flesh", "arrow", "arrow"]
     results = ["bone", "bone_block", "bone_block", "redstone", "redstone_block", "glowstone_dust", "glowstone"]
-    dust = "glowstone_dust"
 
   slice "track" { plane: zy }:
     | Bt:u |
@@ -257,17 +256,17 @@ subcomponent "sorter" { overlap: replace, overlap-mode: non-air }:
 
   # The crafter gives a fixed signal, for the crafters beside it to compare with
   slice "reference" { plane: xy }:
-    | .      | .    | . | Cm:w |
-    | Cr:w 6 | Cm:e | R | .    |
-    | G      | G    | G | .    |
+    | .      | .     | .    | Cm:w |
+    | Cr:w 6 | Cm:e* | R:*7 | .    |
+    | G      | G     | G    | .    |
 
   slice "bone-blocks" { plane: xy }:
-    | .    | Cm:e | H:d    | .    | .     | . |
-    | Dr:u | Cr:w | Cr:w 7 | S    | Cm:e- | . |
-    | .    | Ob:u | .      | G    | G     | R |
-    | .    | .    | .      | .    | R     | S |
-    | .    | Ob:d | S      | Rp:w | S     | . |
-    | .    | Sp:u | N      | C    | .     | . |
+    | .    | Cm:e | H:d    | .    | .      | .    |
+    | Dr:u | Cr:w | Cr:w 7 | S    | Cm:e-* | .    |
+    | .    | Ob:u | .      | G    | G      | R:*1 |
+    | .    | .    | .      | .    | R      | S    |
+    | .    | Ob:d | S      | Rp:w | S      | .    |
+    | .    | Sp:u | N      | C    | .      | .    |
 
   slice "rest" { plane: xy }:
     | Bt:u | .   | .     | .     |
@@ -286,8 +285,8 @@ subcomponent "sorter" { overlap: replace, overlap-mode: non-air }:
   insert "reference" { at: [6, 3, 3] }
   insert "reference" { at: [6, 3, 6], repeat: { z: 2 }, repeat-gap: { z: 1 } }
   insert "bone-blocks" { at: [4, 0, 4], repeat: { z: 2 } }
-  insert "crafting" { at: [4, 1, 7], params: { recipe: pad([], 9, "redstone") } }
-  insert "crafting" { at: [4, 1, 9], params: { recipe: [dust, dust, null, dust, dust, null, null, null, null] } }
+  insert "crafting" { at: [4, 1, 7], params: { slots: pad([], 9, "") } }
+  insert "crafting" { at: [4, 1, 9], params: { slots: ["", "", null, "", "", null, null, null, null] } }
   insert "rest" { at: [5, 7, 20], repeat: { z: 3 } }
   insert "burn" { at: [5, 7, 23] }
 
@@ -306,6 +305,6 @@ notes:
   4 = { inventory: pad(["water_bucket"], 9) }
   5 = { inventory: pad(["hopper_minecart"], 9) }
   6 = { inventory: pad(["", ""], 9, null) } Stays empty
-  7 = { inventory: pad(["bone"], 9, null) } Only one slot is open
-  8 = { inventory: recipe }
+  7 = { inventory: pad([""], 9, null) } Only one slot is open
+  8 = { inventory: slots }
   9 = { inventory: pad([item + ":41"], 5, "stick") } Rename the sticks

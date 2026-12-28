@@ -56,7 +56,7 @@ subcomponent "panel":
 
   slice { plane: xy }:
     | Ws | Bc | Ws | Pb | Ws   | R  | .      | .     | .     | . |
-    | Ws | Bc | Ws | Pb | Ob:e | S  | Dr:d   | .     | L     | . |
+    | Ws | Bc | Ws | Pb | Ob:e | S  | Dr:d   | .     | L:*   | . |
     | Ws | Bc | Ws | Pb | Ob:e | S  | Dr:u 1 | Cm:e* | S     | . |
     | Mb | Ss | .  | .  | .    | .  | .      | Ob2   | N:*   | . |
     | Sk | Sk | Sk | Sk | Sk   | Sk | Sk     | Ph:ws | Sp:w* | . |
@@ -110,8 +110,8 @@ subcomponent "chosen-lower" { overlap: replace }:
   insert "gate-up" { at: [10, 0, level], repeat: { y: 5 } }
 
   slice { plane: xy, at: [1, 0, level + 6] }:
-    | R  | R  | R  | R  | R  | S | Rt:e | R | S |
-    | Ws | Ws | Ws | Ws | Ws | . | .    | S | . |
+    | R  | R  | R  | R  | R  | S | Rt:e | R:* | S |
+    | Ws | Ws | Ws | Ws | Ws | . | .    | S   | . |
   insert "gate-down" { at: [10, 0, level + 4] }
 
 # When the chosen floor is higher: closes the shaft down, and lets go of who is still in there
