@@ -1,5 +1,8 @@
 // How an item looks in an item frame: its picture with a thin edge, or for most blocks, a small block that is half sunk
 // into the frame.
+import definitions from "../../../mcmeta/summary/assets/item_definition/data.min.json";
+import { itemParts } from "../../deepslate/item-model";
+
 type Json = Record<string, any>;
 
 export interface FrameItem {
@@ -64,7 +67,10 @@ function smallElement(element: Json): Json {
   const { from, to, rotation } = element;
   const faces = Object.entries(element.faces as Json).map(([side, face]) => {
     const { uv = defaultUv(side, from, to), rotation: turn, texture } = face;
-    return [side, { uv, texture: "#item_" + texture.slice(1), ...(turn && { rotation: turn }) }];
+    return [
+      side,
+      { uv, texture: "#item_" + texture.replace("#", ""), ...(turn && { rotation: turn }) },
+    ];
   });
   return {
     from: shrink(from),
@@ -91,12 +97,12 @@ export function frameItem(item: string, models: Json, pixelsOf: PixelsOf): Frame
     const filled = pixelsOf(texture);
     return filled && { elements: flatElements(filled), textures: { item: texture } };
   };
-  const layer = models["item/" + item]?.textures?.layer0;
-  if (layer) return flat(path(layer));
-
-  for (const name of [`block/${item}_inventory`, `block/${item}`, `block/${item}_bottom`]) {
-    const { elements, textures } = wholeModel(name, models);
-    if (!elements?.length) continue;
+  // The game draws some items in code, and a bed is two blocks long: those have no small block here.
+  const parts = itemParts((definitions as Json)[item]?.model, "fixed");
+  const name = parts.length === 1 && !parts[0].base ? parts[0].model : "";
+  const { elements, textures } = wholeModel(name, models);
+  if (textures.layer0) return flat(path(textures.layer0.sprite ?? textures.layer0));
+  if (elements?.length)
     return {
       elements: elements.map(smallElement),
       textures: Object.fromEntries(
@@ -106,6 +112,5 @@ export function frameItem(item: string, models: Json, pixelsOf: PixelsOf): Frame
         }),
       ),
     };
-  }
   return flat(`item/${item}`) ?? flat(`block/${item}`);
 }

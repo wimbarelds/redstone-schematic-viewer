@@ -32,4 +32,7 @@ test("finds blocks that have another model as an item, and says so when there is
   expect(look("oak_fence")!.elements.length).toBeGreaterThan(1);
   expect(look("oak_trapdoor")).toBeDefined();
   expect(look("no_such_thing")).toBeUndefined();
+  const ghast = look("dried_ghast")!;
+  expect(ghast.textures.item_top).toBe("minecraft:block/dried_ghast_hydration_0_top");
+  expect(look("waxed_copper_block")).toEqual(look("copper_block"));
 });
