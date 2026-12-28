@@ -9,6 +9,8 @@ interface Variant {
   model: string;
   x?: number;
   y?: number;
+  /** Whether its textures stay straight when it is turned, so that they run on from block to block. */
+  uvlock?: boolean;
 }
 
 type Condition = { OR?: Condition[]; AND?: Condition[] } | Record<string, string>;
@@ -47,19 +49,21 @@ export class BlockDefinition {
   quads(id: Identifier, properties: Properties, resources: Atlas & BlockModels, cull: Cull) {
     const quads: Quad[] = [];
     const tint = BlockColors[id.path]?.(properties);
-    for (const { model: name, x = 0, y = 0 } of this.variantsFor(properties)) {
+    for (const { model: name, x = 0, y = 0, uvlock } of this.variantsFor(properties)) {
       const model = resources.getBlockModel(Identifier.parse(name));
       if (!model) throw new Error(`Cannot find block model ${name}`);
-      const own = model.quads(resources, rotateCull(cull, x, y), tint && (() => tint));
-      if (x || y) {
-        const matrix = mat4.create();
-        mat4.translate(matrix, matrix, [8, 8, 8]);
-        mat4.rotateY(matrix, matrix, -glMatrix.toRadian(y));
-        mat4.rotateX(matrix, matrix, -glMatrix.toRadian(x));
-        mat4.translate(matrix, matrix, [-8, -8, -8]);
-        transformed(own, matrix);
-      }
-      quads.push(...own);
+      const turn = mat4.create();
+      mat4.translate(turn, turn, [8, 8, 8]);
+      mat4.rotateY(turn, turn, -glMatrix.toRadian(y));
+      mat4.rotateX(turn, turn, -glMatrix.toRadian(x));
+      mat4.translate(turn, turn, [-8, -8, -8]);
+      const own = model.quads(
+        resources,
+        rotateCull(cull, x, y),
+        tint && (() => tint),
+        uvlock ? turn : undefined,
+      );
+      quads.push(...(x || y ? transformed(own, turn) : own));
     }
     return transformed(quads, TO_BLOCKS);
   }
