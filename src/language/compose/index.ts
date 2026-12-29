@@ -9,9 +9,11 @@ import {
   type DocumentNode,
   type ExprNode,
   type InsertNode,
+  type ObjectEntryNode,
   type OptionsBagNode,
   type OverlapMode,
   type OverlapPolicy,
+  type ParamDeclNode,
   type ShapeNode,
   type ShapeStepNode,
   type SignedAxis,
@@ -22,8 +24,8 @@ import {
 import { EvalError, describeValue, evalExpr, type EvalEnv, type Value } from "../expr";
 import { isReadyMade, READY_MADE } from "../outlines";
 import { BLOCK_ALIASES } from "../parser";
-import { unknownKeys } from "../options";
-import { evalInventoryObject, interpolateToken, parseCellToken } from "./cells";
+import { LOOK, unknownKeys } from "../options";
+import { evalNoteContents, hasBoat, interpolateToken, parseCellToken } from "./cells";
 import {
   advanceStack,
   getOpt,
@@ -34,6 +36,7 @@ import {
   readOverlapPolicy,
   readPlane,
   readRotate,
+  readLayersReversed,
   readSignedAxis,
   readVec3,
 } from "./options";
@@ -58,6 +61,7 @@ import {
   MAX_INSERTS,
   keyOf,
   shiftAabb,
+  shiftCells,
   unionAabbs,
   withInteractive,
   withProvenance,
@@ -101,7 +105,13 @@ const SAMPLE: Cell = {
 };
 
 const useOutline = (name: string) =>
-  `Draw it in a shape to give it blocks: draw "${name}" { block: smooth_stone }.`;
+  `Give it blocks and a plane: insert "${name}" { plane: xz, block: smooth_stone }.`;
+
+/** What an insert makes a shape of, with its blocks as they are for one copy. */
+type Look = OptionsBagNode["entries"];
+
+const show = (value: Value) =>
+  typeof value === "object" ? describeValue(value) : JSON.stringify(value);
 
 /** The message of a mistake, which starts with its line. */
 const withLine = ({ message, span }: Diagnostic) =>
@@ -132,7 +142,7 @@ function joinParts(a: ScenePart[] = [], b: ScenePart[] = []): ScenePart[] {
 export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): ComposedScene {
   const isBlock = opts.isBlock ?? (() => true);
   const isItem = opts.isItem ?? (() => true);
-  const canWaterlog = opts.canWaterlog ?? (() => true);
+  const { statesOf } = opts;
   const errors: Diagnostic[] = [...doc.errors];
   const warnings: Diagnostic[] = [...doc.warnings];
   let instanceCounter = 0;
@@ -247,6 +257,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         outerVars: baseOuter,
         isBlock,
         aliases: BLOCK_ALIASES,
+        legend: scope.legend,
       };
     };
 
@@ -262,7 +273,8 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
               : qualifier === "outer"
                 ? scope.outerVarDeclSpan
                 : scope.varDeclSpan;
-          const decl = spanMap?.get(name);
+          const decl =
+            spanMap?.get(name) ?? (qualifier ? undefined : scope.legendDeclSpan.get(name));
           if (decl && decl.start >= beforeOffset) {
             errors.push({
               message: `Line ${e.span.line}: "${name}" is used before it is declared (line ${decl.line}).`,
@@ -325,18 +337,50 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       }
     };
 
-    const clampParam = (
+    /** What a name is declared as, which can be one item of a list. Undefined if that went wrong. */
+    const readDeclared = (
+      { item, span }: Pick<ParamDeclNode, "item" | "span">,
+      expr: ExprNode,
+    ): Value | undefined => {
+      try {
+        const value = evalExpr(expr, currentEnv(undefined, span.start));
+        if (!item) return value;
+        if (Array.isArray(value) && value.length === item.count) return value[item.index];
+        const given = Array.isArray(value) ? `a list of ${value.length}` : describeValue(value);
+        const names = item.count === 1 ? "one name" : `${item.count} names`;
+        throw new EvalError(
+          `Line ${span.line}: ${names} in brackets need a list of ${item.count}, not ${given}.`,
+          expr.span,
+        );
+      } catch (e) {
+        if (!(e instanceof EvalError)) throw e;
+        // All names of a list have the same mistake.
+        if (!item?.index) pushEvalError(e, span.start);
+        return undefined;
+      }
+    };
+
+    /** A value within the limits of its param: from min to max, or one of its options. */
+    const limitParam = (
       p: { name: string; span: Span },
       value: Value,
-      min: number | undefined,
-      max: number | undefined,
+      fallback: Value,
+      { min, max, options }: { min?: number; max?: number; options?: Value[] },
     ): Value => {
-      if (typeof value !== "number") return value;
       const warn = (message: string) => {
         if (!warnings.some((w) => w.message === message && w.span?.start === p.span.start)) {
           warnings.push({ message, span: p.span });
         }
       };
+      const isOption = (v: Value) => options?.some((o) => JSON.stringify(o) === JSON.stringify(v));
+      if (options?.length && !isOption(value)) {
+        const instead = isOption(fallback) ? fallback : options[0]!;
+        warn(
+          `Parameter "${p.name}" cannot be ${show(value)}, only ${options.map(show).join(", ")}. It is now ${show(instead)}.`,
+        );
+        return instead;
+      }
+      if (typeof value !== "number") return value;
       let out = value;
       if (min !== undefined && out < min) {
         warn(`Parameter "${p.name}" (${out}) is below min (${min}); clamped to ${min}.`);
@@ -382,12 +426,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         importPaths.set(imp.alias, imp.path);
       } else if (decl.kind === "param") {
         const p = decl.node;
-        let defVal: Value = 0;
-        try {
-          defVal = evalExpr(p.defaultValue, currentEnv(undefined, p.span.start));
-        } catch (e) {
-          if (e instanceof EvalError) pushEvalError(e, p.span.start);
-        }
+        const defVal = readDeclared(p, p.defaultValue) ?? 0;
 
         let min: number | undefined;
         let max: number | undefined;
@@ -420,7 +459,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         }
 
         let value = Object.hasOwn(paramOverrides, p.name) ? paramOverrides[p.name] : defVal;
-        value = clampParam(p, value, min, max);
+        value = limitParam(p, value, defVal, { min, max, options });
 
         rootVars[p.name] = value;
         resolvedParams.push({
@@ -435,13 +474,8 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         });
       } else if (decl.kind === "derived") {
         const d = decl.node;
-        try {
-          const val = evalExpr(d.expr, currentEnv(undefined, d.span.start));
-          rootVars[d.name] = val;
-          derived[d.name] = val;
-        } catch (e) {
-          if (e instanceof EvalError) pushEvalError(e, d.span.start);
-        }
+        const val = readDeclared(d, d.expr);
+        if (val !== undefined) rootVars[d.name] = derived[d.name] = val;
       } else {
         evalLegendEntry(decl.node, rootLegend, rootLegendDeclSpan, rootBlockToSymbol);
       }
@@ -461,15 +495,15 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       const node = noteNodes.get(number);
       if (!node) return undefined;
       const problems: Diagnostic[] = [];
-      const inventory =
-        node.inventoryExpr &&
-        evalInventoryObject(node.inventoryExpr, currentEnv(), isItem, problems);
+      const contents =
+        node.contentsExpr && evalNoteContents(node.contentsExpr, currentEnv(), isItem, problems);
       for (const problem of problems) {
         const key = `${problem.span?.start}:${problem.message}`;
         if (!reportedNotes.has(key) && reports(problem)) errors.push(problem);
         reportedNotes.add(key);
       }
-      const note: Note = { text: node.text, inventory };
+      // What an import says is about using it by itself. What is in its blocks is part of the build.
+      const note: Note = { text: isRoot ? node.text : "", ...contents };
       const first = docNotes.get(number);
       if (!first) docNotes.set(number, note);
       if (!first || JSON.stringify(first) === JSON.stringify(note)) return first ?? note;
@@ -481,7 +515,11 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     // 3. Build a Volume from a SliceNode
     const buildSliceVolume = (slice: SliceNode, instanceId: string): Volume => {
       const plane = readPlane(getOpt(slice.options, "plane"), errors);
-      const implicitAxis: SignedAxis = plane === "xy" ? "z" : plane === "xz" ? "y" : "x";
+      const reversed = readLayersReversed(getOpt(slice.options, "stack"), plane, errors);
+      const layerAxis = plane === "xy" ? "z" : "x";
+      // Copies of a slice go up, whichever layer is on top in it.
+      const implicitAxis: SignedAxis =
+        plane === "xz" ? "y" : reversed ? `-${layerAxis}` : layerAxis;
       const numLayers = Math.max(1, slice.layers.length);
       const maxRows = Math.max(1, ...slice.layers.map((layer) => layer.length));
       const maxCols = Math.max(
@@ -507,6 +545,19 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       }
       const env = currentEnv(undefined, slice.span.start);
       const interactive = readFlag(slice.options, "interactive", env, errors);
+
+      // Layers with a label are parts, and then so are those above the first label.
+      const parts: ScenePart[] = [];
+      const partOfLayer = slice.layers.map((layer, k) => {
+        const own = slice.layerLabels?.findLast(({ from }) => from <= k);
+        if (!slice.layerLabels) return undefined;
+        const key = own?.text ?? `layer ${k + 1}`;
+        if (!parts.some((part) => part.key === key)) {
+          const source = own?.span ?? layer[0]!.span;
+          parts.push({ key, label: key, copies: 1, children: [], ...(isRoot && { source }) });
+        }
+        return key;
+      });
 
       slice.layers.forEach((layer, k) => {
         const layerRows = layer.length;
@@ -535,43 +586,53 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
                 return;
               }
             }
-            const cell = parseCellToken(
-              expandedToken,
-              tok.notes,
-              sliceLegend,
+            const cell = parseCellToken(expandedToken, tok.notes, tok.span, errors, {
+              legend: sliceLegend,
               isBlock,
               isItem,
-              tok.span,
-              errors,
-              canWaterlog,
-              false,
-            );
+              statesOf,
+              names: Object.keys(env.vars),
+            });
             if (!cell) return;
             if (interactive !== undefined) cell.interactive = interactive;
-            for (const noteNum of cell.notes) {
+            cell.notes = cell.notes.filter((noteNum) => {
               const note = usedNotes.get(noteNum) ?? readNote(noteNum);
-              if (note) usedNotes.set(noteNum, note);
-              else {
+              if (note) {
+                if (!isRoot && !note.inventory && !note.passengers) return false;
+                usedNotes.set(noteNum, note);
+                if (!note.passengers) return true;
+                if (hasBoat(cell)) cell.passengers = note.passengers;
+                else {
+                  errors.push({
+                    message: `Line ${tok.span.line}: note ${noteNum} has passengers, which only a boat can have.`,
+                    span: tok.span,
+                  });
+                }
+              } else {
                 warnings.push({
                   message: `Line ${tok.span.line}: note ${noteNum} has no entry under notes:.`,
                   span: tok.span,
                 });
               }
-            }
+              return true;
+            });
             const sym = scope.blockToSymbol.get(cell.id) ?? cell.id;
             usedLegend.set(sym, cell.id);
             const rawHead = expandedToken.split("+")[0]?.split("[")[0]?.split(":")[0] ?? "";
+            // The first layer of an xz slice is on top.
+            const depth = (plane === "xz") === reversed ? k : numLayers - 1 - k;
             const pos: Vec =
               plane === "xy"
-                ? [c, layerRows - 1 - r, k]
+                ? [c, layerRows - 1 - r, depth]
                 : plane === "xz"
-                  ? [c, k, r]
-                  : [k, layerRows - 1 - r, c];
+                  ? [c, depth, r]
+                  : [depth, layerRows - 1 - r, c];
             cells.set(keyOf(pos[0], pos[1], pos[2]), {
               pos,
               cell,
               primarySlice: true,
               instanceId,
+              part: partOfLayer[k],
               provenance: isRoot
                 ? {
                     cellSpan: tok.span,
@@ -589,15 +650,15 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         });
       });
 
-      // A note that is in several layers gets its badge in the last of those.
+      // A note that is in several layers gets its badge in the outermost of those, such as the top.
       const depthAxis = plane === "xy" ? 2 : plane === "xz" ? 1 : 0;
-      const lastLayer = new Map<number, number>();
+      const outermost = new Map<number, number>();
       for (const { pos, cell } of cells.values())
         for (const note of cell.notes)
-          lastLayer.set(note, Math.max(pos[depthAxis], lastLayer.get(note) ?? 0));
+          outermost.set(note, Math.max(pos[depthAxis], outermost.get(note) ?? 0));
       for (const placed of cells.values())
         placed.primarySlice = placed.cell.notes.some(
-          (note) => lastLayer.get(note) === placed.pos[depthAxis],
+          (note) => outermost.get(note) === placed.pos[depthAxis],
         );
 
       const aabb: AABB = { min: [0, 0, 0], max: [size[0] - 1, size[1] - 1, size[2] - 1] };
@@ -609,6 +670,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         notes: usedNotes,
         legend: usedLegend,
         instances: [],
+        ...(parts.length && { parts }),
       };
     };
 
@@ -627,6 +689,38 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         : (curDoc.imports.find((i) => i.path === name)?.alias ??
           name.split("/").slice(-2).join("/"));
 
+    /** Where the name of a part of this schematic is defined. */
+    const definitionOf = (name: string) =>
+      (
+        scope.slices.get(name)?.node ??
+        curDoc.shapes.find((shape) => shape.name === name) ??
+        subMap.get(name)
+      )?.nameSpan;
+
+    /** What an insert places, or undefined if that cannot be read, which it reports. */
+    const targetOf = (ins: InsertNode): string | undefined => {
+      try {
+        const target = evalExpr(ins.target, currentEnv(undefined, ins.span.start));
+        if (typeof target === "string" && target) return target;
+        errors.push({
+          message: `Line ${ins.span.line}: insert target must evaluate to a non-empty string.`,
+          span: ins.target.span,
+        });
+      } catch (e) {
+        const name = ins.target.kind === "ident" ? ins.target.name : "";
+        const kind = scope.slices.has(name)
+          ? "slice"
+          : partsOf(curDoc).find((part) => part.name === name)?.kind;
+        if (kind)
+          errors.push({
+            message: `Line ${ins.span.line}: a ${kind} is written in quotes: insert "${name}".`,
+            span: ins.target.span,
+          });
+        else if (e instanceof EvalError) pushEvalError(e, ins.span.start);
+      }
+      return undefined;
+    };
+
     // Helper to compose a list of ComposeItemNode (used by both `subcomponent` and `build`)
     const composeContainer = (
       items: ComposeItemNode[],
@@ -636,7 +730,9 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       trackInstances: boolean,
     ): Volume => {
       const stackExpr = getOpt(containerOptions, "stack");
-      const stackAxis = stackExpr ? (readSignedAxis(stackExpr, errors) ?? undefined) : undefined;
+      const writtenAxis = stackExpr ? (readSignedAxis(stackExpr, errors) ?? undefined) : undefined;
+      // What comes first in the text is on top, as with the rows and layers of a slice.
+      const stackAxis = writtenAxis === "y" ? "-y" : writtenAxis === "-y" ? "y" : writtenAxis;
       const defaultPolicy = readOverlapPolicy(
         getOpt(containerOptions, "overlap"),
         parentPolicy,
@@ -649,18 +745,16 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       );
 
       const cells = new Map<string, VolumeCell>();
+      const covered = new Map<string, VolumeCell[]>();
       const boxes: Array<{ label: string; aabb: AABB }> = [];
       const mergedNotes = new Map<number, Note>();
       const mergedLegend = new Map<string, string>();
       const instances: PlacedInstance[] = [];
       const parts: ScenePart[] = [];
-      const addPart = (label: string, copies = 1, children: ScenePart[] = []) => {
+      const addPart = (label: string, source: Span, copies = 1, children: ScenePart[] = []) => {
         const same = parts.filter((p) => p.label === label).length;
         const key = same ? `${label}#${same + 1}` : label;
-        // A single slice or shape without a name says nothing about the part that it is all of.
-        const all =
-          children.length === 1 && [INLINE_SLICE, INLINE_SHAPE].includes(children[0]!.label);
-        parts.push({ key, label, copies, children: all ? [] : children });
+        parts.push({ key, label, copies, children, ...(isRoot && { source }) });
         return key;
       };
       let stackCursor = 0;
@@ -699,104 +793,15 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       for (const [itemIndex, item] of items.entries()) {
         const instId = ids[itemIndex];
 
-        if (item.kind !== "insert") {
-          const label = item.kind === "slice" ? INLINE_SLICE : INLINE_SHAPE;
-          const sliceVol =
-            item.kind === "slice"
-              ? buildSliceVolume(item, instId)
-              : buildShapeVolume(
-                  item,
-                  instId,
-                  scope,
-                  { target: label, params: {}, span: item.span },
-                  shownParts.has(item.span),
-                );
-          if (!sliceVol) continue;
-          const itemPolicy = readOverlapPolicy(
-            getOpt(item.options, "overlap"),
-            defaultPolicy,
-            errors,
-          );
-          const itemMode = readOverlapMode(
-            getOpt(item.options, "overlap-mode"),
-            defaultMode,
-            errors,
-          );
-
-          let basePos: Vec = [0, 0, 0];
-          const atExpr = getOpt(item.options, "at");
-          if (atExpr) {
-            basePos = readVec3(atExpr, currentEnv(undefined, item.span.start), "at", errors) ?? [
-              0, 0, 0,
-            ];
-          } else if (stackAxis) {
-            basePos = placeOnStack(stackAxis, stackCursor, sliceVol.size);
-            stackCursor = advanceStack(stackAxis, stackCursor, sliceVol.size);
-          }
-
-          const remap = allocateNotes(sliceVol.notes);
-          for (const [sym, bid] of sliceVol.legend) mergedLegend.set(sym, bid);
-          const placedAabbs = mergeVolumeInto(
-            cells,
-            boxes,
-            sliceVol,
-            basePos,
-            label,
-            itemPolicy,
-            itemMode,
-            true,
-            trackInstances ? instId : undefined,
-            remap,
-            item.span,
-            errors,
-            addPart(label),
-          );
-          if (trackInstances) {
-            instances.push({
-              id: instId,
-              target: `(inline ${label})`,
-              astNode: item,
-              bounds: unionAabbs(placedAabbs),
-              copyCount: 1,
-              resolvedParams: {},
-              children: [],
-            });
-          }
-          continue;
-        }
-
-        // `insert <target> { ... }`
-        const ins: InsertNode = item;
-        const insEnv = currentEnv(undefined, ins.span.start);
-        let targetName: string;
-        try {
-          const tv = evalExpr(ins.target, insEnv);
-          if (typeof tv !== "string" || !tv) {
-            errors.push({
-              message: `Line ${ins.span.line}: insert target must evaluate to a non-empty string.`,
-              span: ins.target.span,
-            });
-            continue;
-          }
-          targetName = tv;
-        } catch (e) {
-          const name = ins.target.kind === "ident" ? ins.target.name : "";
-          const kind = scope.slices.has(name)
-            ? "slice"
-            : partsOf(curDoc).find((part) => part.name === name)?.kind;
-          if (kind)
-            errors.push({
-              message: `Line ${ins.span.line}: a ${kind} is written in quotes: insert "${name}".`,
-              span: ins.target.span,
-            });
-          else if (e instanceof EvalError) pushEvalError(e, ins.span.start);
-          continue;
-        }
+        const insEnv = currentEnv(undefined, item.span.start);
+        const targetName =
+          item.kind === "insert" ? targetOf(item) : (item.label?.text ?? item.kind);
+        if (!targetName) continue;
 
         // Resolve optional `params: { ... }` passed to the target. They are read again for each
         // repeated copy, with `repeat-index-x` / `repeat-index-y` / `repeat-index-z` always
         // available (`0` on non-repeating axes) plus `repeat-index` on <= 1 repeat axis.
-        const paramsExpr = getOpt(ins.options, "params");
+        const paramsExpr = getOpt(item.options, "params");
         if (paramsExpr && paramsExpr.kind !== "object") {
           errors.push({
             message: 'insert "params" must be an object like params: { delay: 120 }.',
@@ -804,11 +809,11 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           });
         }
         const reported = new Set<string>();
-        let axes = repeatAxes(ins.options, stackAxis);
+        let axes = repeatAxes(item.options, stackAxis);
         const perAxis = axes.length > 1;
-        const readParams = (copy: number, indices: number[] = []) => {
+        const readEach = (entries: ObjectEntryNode[], copy: number, indices: number[]) => {
           const values: Record<string, Value> = {};
-          if (paramsExpr?.kind !== "object") return values;
+          if (!entries.length) return values;
           const extra: Record<string, Value> = {
             "repeat-index-x": 0,
             "repeat-index-y": 0,
@@ -820,8 +825,8 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           if (!perAxis) {
             extra["repeat-index"] = copy;
           }
-          const copyEnv = currentEnv(extra, ins.span.start);
-          for (const entry of paramsExpr.entries) {
+          const copyEnv = currentEnv(extra, item.span.start);
+          for (const entry of entries) {
             try {
               values[entry.key] = evalExpr(entry.value, copyEnv);
             } catch (e) {
@@ -836,7 +841,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
                     span: e.span,
                   });
                 } else {
-                  pushEvalError(e, ins.span.start);
+                  pushEvalError(e, item.span.start);
                 }
               }
             }
@@ -844,35 +849,78 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           return values;
         };
 
+        const readParams = (copy = 0, indices: number[] = []) =>
+          readEach(paramsExpr?.kind === "object" ? paramsExpr.entries : [], copy, indices);
+        // The blocks of a shape are read for each copy as well. One that is written here has its own.
+        const look = (item.kind === "insert" ? (item.options?.entries ?? []) : []).filter(
+          ({ key }) => LOOK.includes(key),
+        );
+        const isBlockOf = ({ key }: ObjectEntryNode) => key !== "plane" && key !== "diagonals";
+        const readLook = (copy = 0, indices: number[] = []): Look => {
+          const blocks = readEach(look.filter(isBlockOf), copy, indices);
+          return look.flatMap((entry) => {
+            if (!isBlockOf(entry)) return entry;
+            const block = blocks[entry.key];
+            if (typeof block === "string" && block)
+              return { ...entry, value: { kind: "string", value: block, span: entry.value.span } };
+            const { span } = entry.value;
+            // What cannot be read has been reported.
+            if (block !== undefined && entry.value.kind !== "object")
+              reportOnce(`Line ${span.line}: expected a block, not ${describeValue(block)}.`, span);
+            return [];
+          });
+        };
+
         const importAlias =
-          isRoot && ins.target.kind === "ident" && importPaths.has(ins.target.name)
-            ? ins.target.name
-            : isRoot
-              ? (
+          isRoot && item.kind === "insert"
+            ? item.target.kind === "ident" && importPaths.has(item.target.name)
+              ? item.target.name
+              : (
                   importedPart(curDoc, targetName)?.from ??
                   curDoc.imports.find((u) => u.path === targetName || u.alias === targetName)
                 )?.alias
-              : undefined;
-        const rotateDeg = readRotate(getOpt(ins.options, "rotate"), insEnv, errors);
-        const flips = readFlips(getOpt(ins.options, "flip"), errors);
+            : undefined;
+        const rotateDeg = readRotate(getOpt(item.options, "rotate"), insEnv, errors);
+        const flips = readFlips(getOpt(item.options, "flip"), errors);
+
+        /** What is written here instead of inserted. It reads whether it is `interactive` by itself. */
+        const buildInPlace = (part: SliceNode | ShapeNode) =>
+          part.kind === "slice"
+            ? buildSliceVolume(part, instId)
+            : buildShapeVolume(
+                part,
+                instId,
+                scope,
+                { target: targetName, params: {}, span: part.span },
+                shownParts.has(part.span),
+              );
 
         // Resolve target volume (1. local slice, 2. local subcomponent, 3. part of an import,
         // 4. library schematic, 5. implicit 1x1x1 block) and apply transforms (rotate then flip), once per set of params.
         const variants = new Map<string, Volume | null>();
-        const interactive = readFlag(ins.options, "interactive", insEnv, errors);
+        const interactive =
+          item.kind === "insert"
+            ? readFlag(item.options, "interactive", insEnv, errors)
+            : undefined;
         let isAir = false;
-        const volumeFor = (params: Record<string, Value>): Volume | null => {
-          const key = JSON.stringify(params);
+        const volumeFor = (params: Record<string, Value>, made: Look): Volume | null => {
+          const written = made.map(({ value }) => value.kind === "string" && value.value);
+          const key = JSON.stringify([params, written]);
           let volume = variants.get(key);
           if (volume === undefined) {
-            const target = resolveTarget(targetName, params, ins.span, instId);
+            const target =
+              item.kind === "insert"
+                ? resolveTarget(targetName, params, item.span, instId, made)
+                : buildInPlace(item);
             isAir = !!target?.isAir;
             const raw =
               target && interactive !== undefined ? withInteractive(target, interactive) : target;
             volume =
               raw &&
               applyTransforms(
-                isRoot ? withProvenance(raw, { insertSpan: ins.span, importAlias }) : raw,
+                isRoot && item.kind === "insert"
+                  ? withProvenance(raw, { insertSpan: item.span, importAlias })
+                  : raw,
                 rotateDeg,
                 flips,
               );
@@ -881,17 +929,29 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           return volume;
         };
 
-        const childParamOverrides = readParams(0);
-        const transformed = volumeFor(childParamOverrides);
+        const childParamOverrides = readParams();
+        const made = readLook();
+        if (
+          item.kind === "insert" &&
+          paramsExpr &&
+          !shapeNamed(targetName)?.node &&
+          isReadyMade(targetName)
+        )
+          checkCorner(targetName, paramsExpr);
+        const transformed = made.length === look.length && volumeFor(childParamOverrides, made);
         if (!transformed) continue;
 
         // Expand repeats
-        const itemPolicy = readOverlapPolicy(getOpt(ins.options, "overlap"), defaultPolicy, errors);
-        const itemMode = readOverlapMode(getOpt(ins.options, "overlap-mode"), defaultMode, errors);
+        const itemPolicy = readOverlapPolicy(
+          getOpt(item.options, "overlap"),
+          defaultPolicy,
+          errors,
+        );
+        const itemMode = readOverlapMode(getOpt(item.options, "overlap-mode"), defaultMode, errors);
 
         let repeatPolicy = itemPolicy;
         let repeatMode = itemMode;
-        const repOverlapExpr = getOpt(ins.options, "repeat-overlap");
+        const repOverlapExpr = getOpt(item.options, "repeat-overlap");
         if (repOverlapExpr) {
           if (repOverlapExpr.kind === "object") {
             const known = ["overlap", "overlap-mode", "mode"];
@@ -908,21 +968,28 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         }
 
         const implicitAxis = stackAxis ?? transformed.implicitAxis;
-        axes = repeatAxes(ins.options, implicitAxis);
-        const dims = parseRepeatDims(ins.options, implicitAxis, transformed.size, insEnv, errors);
-        const repeatOffsets = expandRepeatOffsets(dims, transformed.size, insEnv, ins.span, errors);
+        axes = repeatAxes(item.options, implicitAxis);
+        const dims = parseRepeatDims(item.options, implicitAxis, transformed.size, insEnv, errors);
+        const repeatOffsets = expandRepeatOffsets(
+          dims,
+          transformed.size,
+          insEnv,
+          item.span,
+          errors,
+        );
         if (repeatOffsets.length === 0) continue;
         const estimatedTotal = cells.size + transformed.cells.size * repeatOffsets.length;
         if (estimatedTotal > MAX_BLOCKS) {
           errors.push({
-            message: `Line ${ins.span.line}: "${targetName}" would bring this to ${estimatedTotal} blocks, over the limit of ${MAX_BLOCKS}.`,
-            span: ins.span,
+            message: `Line ${item.span.line}: "${targetName}" would bring this to ${estimatedTotal} blocks, over the limit of ${MAX_BLOCKS}.`,
+            span: item.span,
           });
           continue;
         }
 
         // Assemble repeated copies into a local repeat volume first (checking `repeat-overlap`).
         const repCells = new Map<string, VolumeCell>();
+        const repCovered = new Map<string, VolumeCell[]>();
         const repBoxes: Array<{ label: string; aabb: AABB }> = [];
         const repNotes = new Map<number, Note>();
         const lastCopy = new Map<number, number>();
@@ -934,7 +1001,8 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         const lastAt =
           repeatPolicy === "replace" &&
           repeatMode === "bounding-box" &&
-          !getOpt(ins.options, "params")
+          !getOpt(item.options, "params") &&
+          !look.length
             ? new Map(repeatOffsets.map((offset, idx) => [keyOf(...offset), idx]))
             : undefined;
         for (let idx = 0; idx < repeatOffsets.length; idx++) {
@@ -944,11 +1012,12 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
             idx,
             dims.map((d) => d.count),
           );
-          const copy: Volume = (idx && volumeFor(readParams(idx, indices))) || transformed;
+          const copy: Volume =
+            (idx && volumeFor(readParams(idx, indices), readLook(idx, indices))) || transformed;
           if (cells.size + repCells.size + copy.cells.size > MAX_BLOCKS) {
             errors.push({
-              message: `Line ${ins.span.line}: "${targetName}" exceeds the limit of ${MAX_BLOCKS} blocks.`,
-              span: ins.span,
+              message: `Line ${item.span.line}: "${targetName}" exceeds the limit of ${MAX_BLOCKS} blocks.`,
+              span: item.span,
             });
             exceededLimit = true;
             break;
@@ -958,6 +1027,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           const remap = allocateNotes(copy.notes, repNotes);
           mergeVolumeInto(
             repCells,
+            repCovered,
             repBoxes,
             copy,
             off,
@@ -967,7 +1037,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
             true,
             undefined,
             remap,
-            ins.span,
+            item.span,
             errors,
           );
           for (const number of remap.values()) lastCopy.set(number, idx);
@@ -983,8 +1053,8 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           placed.primarySlice &&= placed.cell.notes.some((note) => lastCopy.get(note) === idx);
 
         const repBounds = unionAabbs(repBoxes.map((b) => b.aabb));
-        const atExpr = getOpt(ins.options, "at");
-        const offsetExpr = getOpt(ins.options, "offset");
+        const atExpr = getOpt(item.options, "at");
+        const offsetExpr = getOpt(item.options, "offset");
 
         // In spatial placement (`at:` or default), copy 0 stays anchored at `at:` so negative steps
         // (e.g. `repeat: { -z: 5 }` or diagonal `[1, 0, -1]`) expand directly from `at:`.
@@ -993,13 +1063,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         const shift: Vec = normalizeRepeat
           ? [-repBounds.min[0], -repBounds.min[1], -repBounds.min[2]]
           : [0, 0, 0];
-        const normRepCells = normalizeRepeat ? new Map<string, VolumeCell>() : repCells;
-        if (normalizeRepeat) {
-          for (const vc of repCells.values()) {
-            const p: Vec = [vc.pos[0] + shift[0], vc.pos[1] + shift[1], vc.pos[2] + shift[2]];
-            normRepCells.set(keyOf(p[0], p[1], p[2]), { ...vc, pos: p });
-          }
-        }
+        const repVolume = { cells: repCells, covered: repCovered };
         const normRepBoxes = normalizeRepeat
           ? repBoxes.map((b) => ({
               label: b.label,
@@ -1013,7 +1077,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         ];
         const assembledVol: Volume = {
           size: repSize,
-          cells: normRepCells,
+          ...(normalizeRepeat ? shiftCells(repVolume, shift) : repVolume),
           boxes: normRepBoxes,
           implicitAxis: transformed.implicitAxis,
           notes: repNotes,
@@ -1042,6 +1106,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         for (const [sym, bid] of assembledVol.legend) mergedLegend.set(sym, bid);
         const placedAabbs = mergeVolumeInto(
           cells,
+          covered,
           boxes,
           assembledVol,
           basePos,
@@ -1052,16 +1117,23 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           true,
           trackInstances ? instId : undefined,
           remap,
-          ins.span,
+          item.span,
           errors,
-          addPart(partLabel(ins, targetName), repeatOffsets.length, repParts),
+          addPart(
+            item.label?.text ?? (item.kind === "insert" ? partLabel(item, targetName) : targetName),
+            item.label?.span ??
+              (item.kind === "insert" ? (definitionOf(targetName) ?? item.target.span) : item.span),
+            repeatOffsets.length,
+            repParts,
+          ),
         );
 
         if (trackInstances) {
           instances.push({
             id: instId,
-            target: targetName,
-            astNode: ins,
+            target: item.kind === "insert" ? targetName : `(inline ${item.kind})`,
+            label: item.label?.text,
+            astNode: item,
             bounds: unionAabbs(placedAabbs),
             copyCount: repeatOffsets.length,
             resolvedParams: childParamOverrides,
@@ -1085,6 +1157,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
                     : item.target.kind === "ident"
                       ? item.target.name
                       : "(expression)",
+              label: item.label?.text,
               astNode: item,
               bounds: { min: [0, 0, 0], max: [0, 0, 0] },
               copyCount: 0,
@@ -1095,13 +1168,28 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         instances.splice(0, instances.length, ...all);
       }
 
+      // A single slice or shape without a name says nothing about the part that it is all of.
+      const [sole, ...others] = parts;
+      if (
+        sole &&
+        !others.length &&
+        [INLINE_SLICE, INLINE_SHAPE].includes(sole.label) &&
+        (sole.children.length || !trackInstances)
+      ) {
+        parts.splice(0, 1, ...sole.children);
+        // Its key is all of the path, or is followed by a separator.
+        for (const vc of new Set([...cells.values(), ...[...covered.values()].flat()]))
+          vc.part = vc.part?.slice(sole.key.length + 1) || undefined;
+      }
+
       // Normalize container bounds to [0, 0, 0]
       if (boxes.length === 0) {
         return {
           size: [1, 1, 1],
           cells,
+          covered,
           boxes,
-          implicitAxis: stackAxis,
+          implicitAxis: writtenAxis,
           notes: mergedNotes,
           legend: mergedLegend,
           instances,
@@ -1110,11 +1198,6 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       }
       const totalBounds = unionAabbs(boxes.map((b) => b.aabb));
       const shift: Vec = [-totalBounds.min[0], -totalBounds.min[1], -totalBounds.min[2]];
-      const normCells = new Map<string, VolumeCell>();
-      for (const vc of cells.values()) {
-        const p: Vec = [vc.pos[0] + shift[0], vc.pos[1] + shift[1], vc.pos[2] + shift[2]];
-        normCells.set(keyOf(p[0], p[1], p[2]), { ...vc, pos: p });
-      }
       const normBoxes = boxes.map((b) => ({
         label: b.label,
         aabb: shiftAabb(b.aabb, shift),
@@ -1131,9 +1214,9 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       return {
         size,
         origin: totalBounds.min,
-        cells: normCells,
+        ...shiftCells({ cells, covered }, shift),
         boxes: normBoxes,
-        implicitAxis: stackAxis,
+        implicitAxis: writtenAxis,
         notes: mergedNotes,
         legend: mergedLegend,
         instances: normInstances,
@@ -1217,36 +1300,30 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           for (const decl of subDecls) {
             if (decl.kind === "param") {
               const p = decl.node;
-              let defVal: Value = 0;
-              try {
-                defVal = evalExpr(p.defaultValue, currentEnv(undefined, p.span.start));
-              } catch (e) {
-                if (e instanceof EvalError) pushEvalError(e, p.span.start);
-              }
+              const defVal = readDeclared(p, p.defaultValue) ?? 0;
               const value = Object.hasOwn(given.params, p.name) ? given.params[p.name] : defVal;
-              const limit = (key: "min" | "max"): number | undefined => {
+              const limit = (key: "min" | "max" | "options"): Value | undefined => {
                 const expr = getOpt(p.options, key);
                 if (!expr) return undefined;
                 try {
-                  const v = evalExpr(expr, currentEnv(undefined, p.span.start));
-                  return typeof v === "number" ? v : undefined;
+                  return evalExpr(expr, currentEnv(undefined, p.span.start));
                 } catch (e) {
                   if (e instanceof EvalError) pushEvalError(e, p.span.start);
                   return undefined;
                 }
               };
-              const val = clampParam(p, value, limit("min"), limit("max"));
+              const [min, max, options] = [limit("min"), limit("max"), limit("options")];
+              const val = limitParam(p, value, defVal, {
+                min: typeof min === "number" ? min : undefined,
+                max: typeof max === "number" ? max : undefined,
+                options: Array.isArray(options) ? options : undefined,
+              });
               innerVars[p.name] = val;
               childVars[p.name] = val;
             } else if (decl.kind === "derived") {
               const d = decl.node;
-              try {
-                const val = evalExpr(d.expr, currentEnv(undefined, d.span.start));
-                innerVars[d.name] = val;
-                childVars[d.name] = val;
-              } catch (e) {
-                if (e instanceof EvalError) pushEvalError(e, d.span.start);
-              }
+              const val = readDeclared(d, d.expr);
+              if (val !== undefined) innerVars[d.name] = childVars[d.name] = val;
             } else {
               evalLegendEntry(decl.node, childLegend, childLegendDeclSpan, childBlockToSymbol);
             }
@@ -1321,8 +1398,16 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         );
       }
       if (isReadyMade(name)) {
-        reportUnknown({ target: name, params, span }, READY_MADE[name]!.params);
-        return readyMadeDrawing(name, params, span, (message) => reportOnce(message, span));
+        const report = (message: string) => reportOnce(message, span);
+        const { width, height = width, ...others } = params;
+        const isOld = width !== undefined || height !== undefined;
+        const size = width === height ? width : [width ?? 9, height];
+        if (isOld)
+          report(
+            `Line ${span.line}: "${name}" has one size instead of a width and a height, such as size: ${JSON.stringify(size).replace(",", ", ")}.`,
+          );
+        reportUnknown({ target: name, params: others, span }, READY_MADE[name]!.params);
+        return readyMadeDrawing(name, isOld ? { size, ...others } : others, span, report);
       }
       const names = [
         ...curDoc.shapes.flatMap((s) => (s.name ? [s.name] : [])),
@@ -1340,40 +1425,47 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       return null;
     };
 
+    const checkCorner = (name: string, params: ExprNode) => {
+      const problem =
+        params.kind === "object" && isReadyMade(name) && cornerProblem(name, params.entries);
+      if (problem) reportOnce(`Line ${params.span.line}: ${problem}`, params.span);
+    };
+
     /** Draws a shape with the params that it was given. */
-    const drawShape = (
-      shape: ShapeNode,
-      home: ScopeState,
-      given: Given,
-    ): (OwnDrawing & { interactive?: boolean }) | null => {
+    const drawShape = (shape: ShapeNode, home: ScopeState, given: Given): OwnDrawing | null => {
       activeShapes.add(shape);
       // This stands before the names of the shape itself.
       const interactive = withChildScope(home, null, { ...given, params: {} }, () =>
         readFlag(shape.options, "interactive", currentEnv(undefined, shape.span.start), errors),
       );
       const drawing = withChildScope(home, shape, given, () => {
-        const envAt = (step: ShapeStepNode) => currentEnv(undefined, step.span.start);
+        const envAt = (step: ShapeStepNode, copy: number) =>
+          currentEnv({ "repeat-index": copy }, step.span.start);
+        const reported = new Set<string>();
+        /** All copies of a line have the same mistakes. */
+        const reportEach = (e: EvalError, step: ShapeStepNode) => {
+          const key = `${e.span.start}:${e.message}`;
+          if (!reported.has(key)) pushEvalError(e, step.span.start);
+          reported.add(key);
+        };
         const drawn = drawSteps(shape.steps, {
           envAt,
-          drawingOf: (step, name) => {
+          drawingOf: (step, name, copy) => {
             const params: Record<string, Value> = {};
             const node = getOpt(step.options, "params");
             if (node && node.kind !== "object")
               reportOnce(
-                `Line ${node.span.line}: "params" must be an object like params: { width: 9 }.`,
+                `Line ${node.span.line}: "params" must be an object like params: { size: 9 }.`,
                 node.span,
               );
             else {
-              const isOwn = curDoc.shapes.some((s) => s.name === name);
-              const problem =
-                node && isReadyMade(name) && !isOwn && cornerProblem(name, node.entries);
-              if (problem) reportOnce(`Line ${node.span.line}: ${problem}`, node.span);
+              if (node && !curDoc.shapes.some((s) => s.name === name)) checkCorner(name, node);
               for (const { key, value } of node?.entries ?? []) {
                 try {
-                  params[key] = evalExpr(value, envAt(step));
+                  params[key] = evalExpr(value, envAt(step, copy));
                 } catch (e) {
                   if (!(e instanceof EvalError)) throw e;
-                  pushEvalError(e, step.span.start);
+                  reportEach(e, step);
                 }
               }
             }
@@ -1390,7 +1482,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
                 `Line ${e.span.line}: a shape is written in quotes: ${step.kind} "${name}".`,
                 e.span,
               );
-            else pushEvalError(e, step.span.start);
+            else reportEach(e, step);
           },
         });
         return drawn && { ...drawn, interactive };
@@ -1406,25 +1498,21 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         reportOnce(`Line ${span.line}: ${symbol}`, span);
         return null;
       }
-      return parseCellToken(
-        written,
-        [],
-        new Map(),
+      return parseCellToken(written, [], span, errors, {
+        legend: new Map(),
         isBlock,
         isItem,
-        span,
-        errors,
-        canWaterlog,
-        true,
-      );
+        statesOf,
+        allowDirectBlockId: true,
+      });
     };
 
-    /** What is wrong if this names a symbol of the legend, which only the cells of a slice can. */
+    /** What is wrong if this names a symbol of the legend, which would be lost in a text. */
     const legendSymbol = (written: string) => {
       const name = written.replace(/^minecraft:/, "").split(/[:[+]/)[0]!;
       const id = scope.legend.get(name);
       return id && !isBlock(BLOCK_ALIASES[name] ?? name)
-        ? `"${name}" is a symbol of the legend, which is only for the cells of slices. Write "${id}" instead.`
+        ? `"${name}" is a symbol of the legend, which is written without quotes.`
         : undefined;
     };
 
@@ -1441,49 +1529,118 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     ): Volume | null => {
       const drawing = drawShape(shape, home, given);
       if (!drawing) return null;
-      const { hasBlocks, interactive } = drawing;
-      if (!hasBlocks && !asSample) {
+      if (!drawing.hasBlocks && !asSample) {
         const it = shape.name ? `shape "${shape.name}"` : "this shape";
+        const instead = shape.name
+          ? useOutline(shape.name)
+          : 'Give it blocks: draw "circle" { block: smooth_stone }.';
+        reportOnce(`Line ${given.span.line}: ${it} is only an outline. ${instead}`, given.span);
+        return null;
+      }
+      const plane = getOpt(shape.options, "plane");
+      if (drawing.hasBlocks && !plane) reportOnce(needsPlane(shape), shape.nameSpan ?? shape.span);
+      return flatVolume(drawing, plane, instanceId, given.span, shape);
+    };
+
+    /** The shape that an insert names, if it does. The ready-made ones have no node. */
+    const shapeNamed = (name: string): { node?: ShapeNode } | undefined => {
+      const isIn = ({ shapes }: DocumentNode, part: string) => {
+        const node = shapes.find((shape) => shape.name === part);
+        return node && { node };
+      };
+      if (scope.slices.has(name)) return undefined;
+      const own = isIn(curDoc, name);
+      if (own || subMap.has(name)) return own;
+      const imported = importedPart(curDoc, name);
+      const extDoc = imported && opts.resolveSchematic?.(imported.from.path);
+      if (extDoc) return isIn(extDoc, imported.part);
+      return isReadyMade(name) && !importPaths.has(name) ? {} : undefined;
+    };
+
+    /** Builds a Volume from a shape that an insert gives its blocks, or its plane. */
+    const buildDrawnVolume = (
+      { node }: { node?: ShapeNode },
+      { target, params, span }: Given,
+      look: Look,
+      instanceId: string,
+    ): Volume | null => {
+      let interactive: boolean | undefined;
+      const step: ShapeStepNode = {
+        kind: "draw",
+        target: { kind: "string", value: target, span },
+        options: { entries: look.filter(({ key }) => key !== "plane"), span },
+        span,
+      };
+      const drawing = drawSteps([step], {
+        envAt: () => currentEnv(undefined, span.start),
+        drawingOf: () => {
+          const drawn = resolveDrawing(target, params, span);
+          interactive = drawn?.interactive;
+          return drawn;
+        },
+        cellOf: (written, at) => readBlockName(written, at.span),
+        report: (message, at) => reportOnce(message, at.span),
+        reportEval: (e) => pushEvalError(e, span.start),
+      });
+      if (!drawing) return null;
+      if (!drawing.hasBlocks) {
         reportOnce(
-          `Line ${given.span.line}: ${it} is only an outline. ${useOutline(shape.name ?? "circle")}`,
-          given.span,
+          `Line ${span.line}: "${target}" is only an outline. ${useOutline(target)}`,
+          span,
         );
         return null;
       }
-      const { width, height, cells: covered } = drawing.outline;
-      const planeNode = getOpt(shape.options, "plane");
-      if (hasBlocks && !planeNode) reportOnce(needsPlane(shape), shape.nameSpan ?? shape.span);
+      const plane =
+        look.find(({ key }) => key === "plane")?.value ?? getOpt(node?.options, "plane");
+      if (!plane)
+        reportOnce(
+          `Line ${span.line}: a shape needs a plane, such as insert "${target}" { plane: xz } to lie flat (or xy or zy to stand up).`,
+          span,
+        );
+      return flatVolume({ ...drawing, interactive }, plane, instanceId, span);
+    };
+
+    /** Lays a drawing on its plane. `shape` is where it is written, if it has a place of its own. */
+    const flatVolume = (
+      { hasBlocks, interactive, outline, blocks: drawn }: OwnDrawing,
+      planeNode: ExprNode | undefined,
+      instanceId: string,
+      span: Span,
+      shape?: ShapeNode,
+    ): Volume | null => {
+      const { width, height, cells: covered } = outline;
       const plane = readPlane(planeNode, errors);
-      const blocks = drawing.blocks.filter(({ cell }) => cell.id !== "air");
+      const blocks = drawn.filter(({ cell }) => cell.id !== "air");
       const place = (x: number, y: number): Vec =>
         plane === "xy" ? [x, y, 0] : plane === "xz" ? [x, 0, y] : [0, y, x];
       const count = hasBlocks ? blocks.length : covered.reduce((sum, is) => sum + is, 0);
       if (count > MAX_BLOCKS) {
         reportOnce(
-          `Line ${given.span.line}: this shape has ${count} blocks, over the limit of ${MAX_BLOCKS}.`,
-          given.span,
+          `Line ${span.line}: this shape has ${count} blocks, over the limit of ${MAX_BLOCKS}.`,
+          span,
         );
         return null;
       }
 
       const cells = new Map<string, VolumeCell>();
       const legend = new Map<string, string>();
-      const put = (x: number, y: number, cell: Cell, span: Span) => {
+      const put = (x: number, y: number, cell: Cell, cellSpan: Span) => {
         const pos = place(x, y);
         cells.set(keyOf(...pos), {
           pos,
           cell: interactive === undefined ? cell : { ...cell, interactive },
           primarySlice: true,
           instanceId,
-          provenance: isRoot
-            ? { cellSpan: span, sliceSpan: shape.span, sliceName: shape.name }
-            : undefined,
+          provenance:
+            isRoot && shape
+              ? { cellSpan, sliceSpan: shape.span, sliceName: shape.name }
+              : undefined,
         });
       };
       if (!hasBlocks) {
-        const span = shape.nameSpan ?? shape.span;
         covered.forEach((is, i) => {
-          if (is) put(i % width, Math.floor(i / width), SAMPLE, span);
+          if (is)
+            put(i % width, Math.floor(i / width), SAMPLE, shape?.nameSpan ?? shape?.span ?? span);
         });
       }
       for (const { x, y, cell, step } of blocks) {
@@ -1495,7 +1652,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       return {
         size,
         cells,
-        boxes: [{ label: shape.name ?? INLINE_SHAPE, aabb }],
+        boxes: [{ label: shape?.name ?? INLINE_SHAPE, aabb }],
         implicitAxis: plane === "xy" ? "z" : plane === "xz" ? "y" : "x",
         notes: new Map(),
         legend,
@@ -1531,11 +1688,25 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       childParamOverrides: Record<string, Value>,
       span: Span,
       instanceId: string,
+      look: Look = [],
     ): Volume | null => {
       const given = { target: targetName, params: childParamOverrides, span };
       const unknownParams = (known: string[]) => reportUnknown(given, known);
 
       if (isOneTooMany(span)) return null;
+
+      const drawn = shapeNamed(targetName);
+      if (drawn && (look.length || !drawn.node)) {
+        return buildDrawnVolume(drawn, given, look, instanceId);
+      }
+      if (look.length) {
+        const [{ key, keySpan }] = look as [ObjectEntryNode];
+        reportOnce(
+          `Line ${keySpan.line}: "${key}" is for a shape, which "${targetName}" is not.`,
+          keySpan,
+        );
+        return null;
+      }
 
       // 1. Local named slice
       const localSlice = scope.slices.get(targetName);
@@ -1646,7 +1817,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       }
 
       // 5. Implicit 1x1x1 Minecraft block component (e.g. "smooth_stone", "repeater:e2", "copper_bulb[lit=true]")
-      const writtenId = targetName.replace(/^minecraft:/, "").split(/[:[]/)[0];
+      const writtenId = targetName.replace(/^minecraft:/, "").split(/[:[+]/)[0];
       const cleanId = BLOCK_ALIASES[writtenId] ?? writtenId;
       if (!targetName.includes("/") && isBlock(cleanId)) {
         unknownParams([]);
@@ -1676,9 +1847,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       }
 
       errors.push({
-        message: isReadyMade(targetName)
-          ? `Line ${span.line}: "${targetName}" is only an outline. ${useOutline(targetName)}`
-          : `Line ${span.line}: ${legendSymbol(targetName) ?? `unknown component, slice, or block "${targetName}" (in ${docKey}).`}`,
+        message: `Line ${span.line}: ${legendSymbol(targetName) ?? `unknown component, slice, or block "${targetName}" (in ${docKey}).`}`,
         span,
       });
       return null;
@@ -1772,14 +1941,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     true,
   );
 
-  const placedCells: PlacedCell[] = [...rootRes.volume.cells.values()].map((vc) => ({
-    pos: vc.pos,
-    cell: vc.cell,
-    primarySlice: vc.primarySlice,
-    instanceId: vc.instanceId,
-    provenance: vc.provenance,
-    part: vc.part,
-  }));
+  const placedCells: PlacedCell[] = [...rootRes.volume.cells.values()].map((vc) => ({ ...vc }));
 
   // A part that is placed several times shows the badge of a note once, in the last of those, like a repeat does.
   const lastPart = new Map<string, string>();
@@ -1795,18 +1957,26 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       );
   }
 
+  // The blocks of a note from another schematic can all have been replaced by something else.
+  const ownNotes = new Set(doc.notes.map(({ number }) => number));
+  const placedNotes = new Set(placedCells.flatMap(({ cell }) => cell.notes));
+  const notes = new Map(
+    [...rootRes.volume.notes].filter(([n]) => ownNotes.has(n) || placedNotes.has(n)),
+  );
+
   const inFull = (list: Diagnostic[]) => list.map((d) => ({ ...d, message: withLine(d) }));
 
   return {
     size: rootRes.volume.size,
     origin: rootRes.volume.origin ?? [0, 0, 0],
     cells: placedCells,
+    covered: rootRes.volume.covered ?? new Map(),
     instances: rootRes.volume.instances,
     parts: rootRes.volume.parts ?? [],
     params: rootRes.resolvedParams,
     derived: rootRes.derived,
     legend: rootRes.volume.legend,
-    notes: rootRes.volume.notes,
+    notes,
     errors: inFull(errors),
     warnings: inFull(warnings),
   };

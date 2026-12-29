@@ -3,140 +3,172 @@ tier: build
 category: farms
 layout: 3d
 author: Wim
-tags: bamboo, fuel, flying-machine, hopper-minecart, crafter
+tags: bamboo, fuel, flying-machine, hopper-minecart
 
 description:
   A flying machine cuts the bamboo as soon as a plant in front of the observers reaches the top. Hopper minecarts
-  pick it up through the grass, and a crafter turns it into about 290 blocks of bamboo an hour.
+  pick it up through the grass, and water takes it to one side: about 2,600 bamboo an hour at this size.
+
+imports:
+  unloader = "components/instant-minecart-unloader"
+
+params:
+  length = 10 { min: 5 }
+  wingspan-left = 7 { min: 1, max: 9 }
+  wingspan-right = 6 { min: 1, max: 7 }
+
+derived:
+  # The middle of the flying machine is 3 blocks wide
+  width = wingspan-left + 3 + wingspan-right
+  streams = width / 8 >> ceil
 
 legend:
   S  = smooth_stone
+  Sa = smooth_stone_slab
   G  = glass
-  Gb = grass_block
   R  = redstone_wire
-  Rb = redstone_block
-  Cm = comparator
-  Ob = observer
-  N  = note_block
   Pr = powered_rail
+  Ob = observer
+  Rp = repeater
+  N  = note_block
   Sp = sticky_piston
   Sl = slime_block
   O  = obsidian
-  W  = deepslate_tile_wall
-  Ds = dispenser
-  Dr = dropper
-  Cr = crafter
-  H  = hopper
-  Mu = mud
-  Lc = lava_cauldron
-  Ac = amethyst_cluster
-  Sa = smooth_stone_slab
+  W  = polished_blackstone_brick_wall
   Sg = oak_wall_sign
   Wa = water
 
-# The bamboo grows on the grass, and a minecart runs below it. The minecart ends in the lava, which drops it and
-# what it holds: the minecart into the hopper, the bamboo into the water
-subcomponent "field" { overlap: replace, overlap-mode: non-air }:
-  slice "lane" { plane: zy }:
-    | . | .    | .    | .     | .     | .      | G      | G     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
-    | . | .    | .    | .     | .     | .      | Pr:e   | Ob:n  | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
-    | . | .    | .    | .     | .     | .      | G      | G     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
-    | . | .    | .    | .     | .     | .      | G      | G     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
-    | . | .    | .    | .     | .     | .      | G      | O     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
-    | . | .    | .    | .     | G     | .      | O      | Sl    | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | O |
-    | . | .    | G    | Ac:s  | Pr:n* | .      | .      | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | G |
-    | . | G    | .    | Sa    | Mu    | Pr:n^* | .      | .     | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | Gb    | . |
-    | G | Sg:s | Wa:1 | Pr:n~ | Lc    | Ds:u   | Pr:n^* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | S |
-    | G | .    | G    | G     | H:s   | Dr:u 1 | Sa:u   | Sa:u  | S     | S     | S     | S     | Rb    | S     | S     | S     | S     | S     | . |
-    | G | .    | G    | .     | .     | Ob:u   | .      | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | . |
-    | . | .    | .    | .     | .     | R      | .      | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | . |
-    | . | .    | .    | .     | .     | S      | .      | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | .     | . |
+subcomponent "box":
+  insert "rectangle" as "walls" { at: [0, 1, 5], plane: xz, params: { size: [width + 2, length + 2] }, border: G, repeat: { y: 8 } }
+  insert "rectangle" as "roof" {
+    at: [0, 9, 5], plane: xz,
+    params: { size: [width + 2, length + 2] }, fill: verdant_froglight, border: G
+  }
+  # Room in the front wall for the minecarts, and for an observer that flies out through it
+  insert "air" as "minecart-gap" { at: [1, 2, 5], repeat: { x: width, y: 2 }, overlap: replace }
+  insert "air" as "observer-gap" { at: [wingspan-left + 2, 5, 5], overlap: replace }
 
-  insert "lane" { at: [1, 0, 0], repeat: { x: 16 } }
-  insert "bamboo" { at: [1, 6, 8], repeat: { x: 16, z: 10 } }
-  insert "verdant_froglight" { at: [1, 12, 8], repeat: { x: 16, z: 10 } }
-  insert "glass" { at: [0, 6, 6], repeat: { x: 2, y: 7, z: 13 }, repeat-gap: { x: 16 } }
-  insert "glass" { at: [0, 4, 2], repeat: { x: 2, y: 3, z: 4 }, repeat-gap: { x: 16 } }
-  insert "glass" { at: [0, 4, 1], repeat: { x: 2 }, repeat-gap: { x: 16 } }
-  insert "glass" { at: [0, 3, 1] }
-  insert "glass" { at: [0, 2, 0], repeat: { z: 2 }, repeat-gap: { z: 1 } }
+  # Around the water
+  insert "glass" { at: [0, 0, 0], repeat: { x: 2, y: 3, z: 5 }, repeat-gap: { x: width } }
+  insert "glass" { at: [0, 3, 2], repeat: { x: 2, y: 2, z: 3 }, repeat-gap: { x: width } }
+  insert "glass" { at: [1, 3, 2], repeat: { x: width } }
 
-# The rails at the top pass on that a plant has grown. The machine flies to the other side and back
-subcomponent "flying-machine" { overlap: replace }:
-  slice "start" { plane: zy }:
-    | Ob:d | G    |
-    | S    | G    |
-    | N    | Ob:d |
-    | Sp:s | Sl   |
+# A piston can push 12 blocks, which limits the wings. No slime at the tips: it would stick to the walls
+subcomponent "flying-machine":
+  insert "smooth_stone" { at: [0, 0, 1] }
+  insert "slime_block" { at: [1, 0, 1], repeat: { x: wingspan-left - 1 } }
 
-    | G    | G    |
-    | G    | G    |
-    | Ob:d | .    |
-    | Sl   | Sp:n |
+  slice as "middle" { plane: xz, at: [wingspan-left, 0, 0] }:
+    | .    | Ob:d | .  |
+    | Ob:d | .    | .  |
 
-    | G    | G    |
-    | G    | G    |
-    | O    | O    |
-    | Sl   | Sl   |
+    | Sp:s | Sl   | Sl |
+    | Sl   | Sp:n | Sl |
 
-  slice "turn" { plane: xy }:
+  insert "slime_block" { at: [wingspan-left + 3, 0, 1], repeat: { x: wingspan-right - 1 } }
+  insert "observer:d" { at: [width - 1, 0, 1] }
+
+# The obsidian stops the wings. The gap leaves room for the observers on the flying machine
+subcomponent "flying-machine-home-station":
+  slice "stop" { plane: zy }:
+    | . | O |
+    | O | . |
+
+  insert "stop" as "left-wing" { repeat: { x: wingspan-left } }
+  insert "stop" as "right-wing" { at: [wingspan-left + 2, 0, 0], repeat: { x: wingspan-right + 1 } }
+
+# Sends the flying machine back
+subcomponent "flying-machine-return-station" { overlap: replace }:
+  insert "obsidian" { repeat: { x: width } }
+  slice as "signal" { plane: xy, at: [wingspan-left, 0, 0] }:
     | S    | N    |
     | Ob:u | Ob:d |
     | Ob:s | S    |
     | O    | N    |
 
-  insert "stripped_bamboo_block" { at: [0, 0, 1] }
-  insert "start" { at: [7, 0, 0] }
-  insert "turn" { at: [7, 0, 12] }
-  insert "observer:d" { at: [15, 0, 1] }
+# A plant that reaches the top powers the rails, which starts the machine. When two plants are only a few ticks apart,
+# the repeater makes one signal of theirs: a second one would break the machine as it leaves
+subcomponent "flying-machine-trigger" { overlap: replace, overlap-mode: non-air }:
+  slice as "sensor" { plane: zy, at: [0, 2, 0], repeat: { x: width } }:
+    | Pr:e | Ob:n |
+    | Sa:u | .    |
 
-# When the machine is back it opens the trapdoor. The walls below it change shape, which sends out the minecarts
-subcomponent "minecart-signal" { overlap: replace, overlap-mode: non-air }:
-  slice "walls" { plane: zy }:
-    | . | G    | W | G |
-    | . | G    | W | G |
-    | . | G    | W | G |
-    | . | G    | W | G |
-    | . | G    | W | G |
-    | S | Ob:n | W | G |
+  slice as "start" { plane: xy, at: [wingspan-left - 1, 0, 0] }:
+    | Ob:d | .     | . |
+    | S    | Rp:e4 | N |
+    | .    | G     | . |
 
-  insert "pale_oak_trapdoor:wu" { at: [15, 5, 2] }
-  insert "walls" { at: [16, 0, 0] }
-  insert "note_block" { at: [0, 0, 0] }
+  # The observer is 9 blocks from here, 1 too many for rails. A powered block next to the last rail does reach it
+  insert "smooth_stone" { at: [wingspan-left + 8, 3, 0], repeat: { x: wingspan-right > 5 ? 1 : 0 } }
 
-subcomponent "stream" { overlap: replace, overlap-mode: non-air }:
-  slice { plane: xy }:
-    | .    | .    | .    | .    | .    | .    | .    | .  | Wa:7 | Wa:6 | Wa:5 | Wa:4 | Wa:3 | Wa:2 | Wa:1 | Wa | G |
-    | Wa:7 | Wa:6 | Wa:5 | Wa:4 | Wa:3 | Wa:2 | Wa:1 | Wa | G    | G    | G    | G    | G    | G    | G    | G  | . |
-    | G    | G    | G    | G    | G    | G    | G    | G  | .    | .    | .    | .    | .    | .    | .    | .  | . |
+# When the machine is back it opens the trapdoor. The walls below it change shape, which sends out the minecarts.
+# The walls would connect to a full block, and not change, so there is a slab next to them
+subcomponent "minecart-trigger" { overlap: replace, overlap-mode: non-air }:
+  insert "pale_oak_trapdoor:wu" { at: [width - 1, 7, 2] }
 
-# The crafter works when all its slots are filled: it is compared with one that has all its slots closed
-subcomponent "crafting" { overlap: replace, overlap-mode: non-air }:
-  slice { plane: xy }:
-    | R      | .     | .    |
-    | S      | .     | .    |
-    | Cr:w 2 | H:w   | .    |
-    | .      | .     | .    |
+  slice as "walls" { plane: zy, at: [width, 1, 0] }:
+    | . | .    | W | . |
+    | . | .    | W | . |
+    | . | .    | W | . |
+    | . | .    | W | S |
+    | . | S    | W | S |
+    | . | S    | W | S |
+    | S | Ob:n | W | S |
 
-    | R      | .     | .    |
-    | S      | .     | .    |
-    | Cm:s   | Cm:w* | Cr 3 |
-    | S      | S     | .    |
+  insert "smooth_stone_slab:u" { at: [width - 1, 4, 2] }
+  insert "smooth_stone" { repeat: { x: width } }
+  insert "redstone_wire" { at: [0, 1, 0], repeat: { x: width } }
+  insert "repeater:w" { at: [width - 16, 1, 0], repeat: { x: width > 16 ? 1 : 0 } }
+  insert "note_block" { at: [0, 1, 0] }
+  insert "observer:u" { at: [0, 2, 0], repeat: { x: width } }
 
-    | .      | .     | .    |
-    | R      | .     | .    |
-    | S      | .     | .    |
-    | .      | .     | .    |
+subcomponent "bamboo-field":
+  insert "grass_block" { repeat: { x: width, z: length } }
+  insert "bamboo" { at: [0, 1, 0], repeat: { x: width, z: length } }
+
+# The first rail of the unloader is below the flying machine
+subcomponent "slice-collection":
+  insert "unloader" { rotate: 90cw, repeat: { x: width }, params: { length: length + 1 } }
+
+# The signs hold back the water, but not the bamboo
+subcomponent "cross-slice":
+  params:
+    flowed = 0
+    drop = 0
+
+  slice as "stream" { plane: zy }:
+    | G | Wa:{flowed} | S |
+    | . | S           | . |
+
+  insert "glass" { at: [0, 2, 0], repeat: { y: drop } }
+  insert "smooth_stone" { at: [0, 2, 2], repeat: { y: drop } }
+  slice as "sign" { plane: zy, at: [0, 2 + drop, 0] }:
+    | . | G    | .    |
+    | G | Sg:s | Wa:1 |
+
+# Water flows 8 blocks far, so the stream goes down a block after every 8 slices
+subcomponent "cross-slice-collection":
+  insert "cross-slice" { at: [1, 2, 0], repeat: { x: min(8, width) }, params: { flowed: repeat-index } }
+  insert "cross-slice" {
+    at: [9, 1, 0],
+    repeat: { x: clamp(width - 8, 0, 8) },
+    params: { flowed: repeat-index, drop: 1 }
+  }
+  insert "cross-slice" {
+    at: [17, 0, 0],
+    repeat: { x: max(0, width - 16) },
+    params: { flowed: repeat-index, drop: 2 }
+  }
+  insert "glass" { at: [0, 3, 1], repeat: { y: 2 } }
+  insert "glass" { at: [width + 1, 5 - streams, 1], repeat: { y: streams } }
 
 build { overlap: replace, overlap-mode: non-air }:
-  insert "field" { at: [1, 0, 0] }
-  insert "flying-machine" { at: [2, 7, 6] }
-  insert "air" { at: [10, 8, 7] }
-  insert "minecart-signal" { at: [2, 1, 5] }
-  insert "stream" { at: [2, 1, 1] }
-  insert "crafting" { at: [0, 0, 1] }
-
-notes:
-  1 = { inventory: pad(["hopper_minecart"], 9) }
-  2 = { inventory: pad([], 9, "") } Throws the blocks of bamboo out at this side
-  3 = { inventory: pad([], 9, null) }
+  insert "box" { at: [0, 4, 2] }
+  insert "bamboo-field" { at: [1, 6, 8] }
+  insert "slice-collection" { at: [1, 3, 2] }
+  insert "cross-slice-collection" { at: [0, 3 - streams, 0] }
+  insert "flying-machine-home-station" { at: [1, 8, 6] }
+  insert "flying-machine" { at: [1, 8, 6] }
+  insert "flying-machine-return-station" { at: [1, 8, length + 8] }
+  insert "flying-machine-trigger" { at: [1, 9, 6] }
+  insert "minecart-trigger" { at: [1, 0, 5] }

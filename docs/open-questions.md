@@ -49,4 +49,5 @@ Nothing at the moment.
 | 33. Things to remove                     | Nothing. The help is to explain them better (34).                                                                                        |
 | 34. The help                             | Seven topics with details to fold open, by Neon. It opens over the app, in a window of its own, or at `/help/<topic>`.                   |
 | 35. The word subcomponent                | Stays.                                                                                                                                   |
-| 36. Symbols outside of a slice           | An error, in `insert` and in shapes.                                                                                                     |
+| 36. Symbols outside of a slice           | They work wherever a block is named, with the same notation (`fill: Sa:u`), but not in quotes.                                           |
+| 37. Labels                               | `as "..."` for what is placed, also above a layer, where it goes on until the next label. `slice "x"` defines and `slice as "x"` places. |

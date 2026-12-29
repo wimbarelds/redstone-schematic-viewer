@@ -5,7 +5,7 @@
   right: 56px;
   display: flex;
   flex-direction: column;
-  width: min(250px, 100% - 90px);
+  width: min(280px, 100% - 90px);
   max-height: calc(100% - 20px);
   background: var(--panel);
   border: 1px solid var(--line);
@@ -20,13 +20,18 @@
   }
   header {
     display: flex;
+    gap: 4px;
     align-items: center;
-    justify-content: space-between;
     padding: 6px 6px 6px 12px;
     border-bottom: 1px solid var(--line);
   }
   h2 {
+    flex: 1;
     margin: 0;
+  }
+  header button {
+    padding: 2px 8px;
+    font-size: 12px;
   }
   ul {
     margin: 0;
@@ -40,15 +45,6 @@
 #parts-button[aria-expanded="true"] {
   background: var(--accent);
   color: var(--on-accent);
-}
-#parts-show-all {
-  padding: 2px 8px;
-  font-size: 12px;
-
-  /* With everything on show, there is nothing to bring back. */
-  &:disabled {
-    visibility: hidden;
-  }
 }
 #parts-tree {
   overflow: auto;
@@ -74,7 +70,8 @@
     }
   }
 }
-.part-eye {
+.part-eye,
+.part-source {
   display: grid;
   flex: none;
   place-items: center;
@@ -82,9 +79,6 @@
   height: 26px;
   padding: 0;
 
-  .part &[aria-pressed="false"] {
-    color: var(--muted);
-  }
   svg {
     width: 17px;
     height: 17px;
@@ -93,6 +87,10 @@
     stroke-width: 1.7;
     stroke-linejoin: round;
   }
+}
+.part .part-eye[aria-pressed="false"],
+.part .part-source:not(:hover) {
+  color: var(--muted);
 }
 .part-name {
   display: flex;

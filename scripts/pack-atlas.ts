@@ -10,9 +10,11 @@ const CELL = 16;
 
 /** What is drawn from the textures of entities. The rest is all blocks and items. */
 const ENTITIES = [
+  "armadillo/armadillo",
   "banner/banner_base",
   "bed/",
   "bell/",
+  "boat/",
   "chest/",
   "conduit/base",
   "copper_golem/",

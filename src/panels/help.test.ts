@@ -3,14 +3,21 @@ import { describe, expect, it } from "vite-plus/test";
 import { composeDocument } from "../language/compose";
 import { parseDocument } from "../language/parser";
 import { isItem } from "../minecraft/items";
-import { canWaterlog, isBlock } from "../minecraft/resources";
+import { blockstateProperties, isBlock } from "../minecraft/resources";
+import { inlineHtml } from "./help";
 import { HELP_TOPICS, helpExamples, helpMarkdown, searchHelp } from "./help-content";
 
 const compose = (source: string) => {
   const doc = parseDocument(source, { isBlock });
-  const scene = composeDocument(doc, { isBlock, isItem, canWaterlog });
+  const scene = composeDocument(doc, { isBlock, isItem, statesOf: blockstateProperties });
   return { doc, scene };
 };
+
+it("draws code, also with backticks in it, and links", () => {
+  expect(inlineHtml("Use `a`, ``id`b` `` or **c**, see [D](#e/f).")).toBe(
+    'Use <code>a</code>, <code>id`b`</code> or <strong>c</strong>, see <button type="button" class="help-jump" data-jump-topic="e" data-jump-detail="f">D</button>.',
+  );
+});
 
 describe("help structure", () => {
   it("has unique topic and detail ids and valid cross-links", () => {
@@ -91,7 +98,7 @@ describe("help Markdown export", () => {
     expect(md).toContain("fill: smooth_stone, border: stone_bricks");
     expect(md).toContain("Drawn shapes keep their blocks");
     expect(md).toContain("needs a `build:` to place anything");
-    expect(md).toContain("legend symbols only work in slice cells");
+    expect(md).toContain("take a symbol of the legend or a block ID");
     expect(md).toContain("corner:` that does not fit");
   });
 

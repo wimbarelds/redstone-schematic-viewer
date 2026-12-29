@@ -1,31 +1,33 @@
 // The options that each thing takes in its `{ }`.
 import type { Diagnostic, OptionsBagNode } from "./ast";
 
-const PLACED = ["at", "overlap", "overlap-mode", "interactive"];
+/** Where something goes, which is up to each place that it is used in. */
+export const PLACING = [
+  "at",
+  "offset",
+  "rotate",
+  "flip",
+  "repeat",
+  "repeat-step",
+  "repeat-gap",
+  "repeat-overlap",
+  "overlap",
+  "overlap-mode",
+];
+const PLACED = [...PLACING, "interactive"];
+/** What a shape is drawn with. */
+export const LOOK = ["plane", "block", "fill", "border", "diagonals"];
 const CONTAINER = ["stack", "overlap", "overlap-mode"];
 
 export const OPTIONS = {
-  slice: ["plane", ...PLACED],
+  slice: ["plane", "stack", ...PLACED],
   shape: ["plane", ...PLACED],
   subcomponent: CONTAINER,
   build: CONTAINER,
-  insert: [
-    "at",
-    "offset",
-    "params",
-    "rotate",
-    "flip",
-    "repeat",
-    "repeat-step",
-    "repeat-gap",
-    "repeat-overlap",
-    "overlap",
-    "overlap-mode",
-    "interactive",
-  ],
+  insert: [...PLACED, "params", ...LOOK],
   param: ["min", "max", "step", "options"],
-  draw: ["params", "block", "fill", "border", "diagonals", "at"],
-  punch: ["params", "border", "diagonals", "at"],
+  draw: ["params", "block", "fill", "border", "diagonals", "at", "repeat"],
+  punch: ["params", "border", "diagonals", "at", "repeat"],
 };
 export type HasOptions = keyof typeof OPTIONS;
 

@@ -43,13 +43,15 @@ export interface PlacedCell {
   part?: string;
 }
 
-/** One `insert` or inline slice, with the parts that it is made of. */
+/** One `insert`, inline slice or shape, or labelled layers of a slice, with the parts that it is made of. */
 export interface ScenePart {
   /** Tells it from the other parts next to it. */
   key: string;
   label: string;
   copies: number;
   children: ScenePart[];
+  /** Its label, the name in its definition, or else where it is placed. Not for what is written in another schematic. */
+  source?: Span;
 }
 
 /** Joins the keys of nested parts into the path of a block. */
@@ -58,6 +60,8 @@ export const PART_SEPARATOR = "\n";
 export interface PlacedInstance {
   id: string;
   target: string;
+  /** What `as "..."` calls it. */
+  label?: string;
   astNode: ComposeItemNode;
   bounds: AABB;
   copyCount: number;
@@ -81,8 +85,8 @@ export interface ComposeOptions {
   resolveSchematic?: (path: string) => import("../ast").DocumentNode | undefined;
   isBlock?: (id: string) => boolean;
   isItem?: (id: string) => boolean;
-  /** Can this block be in water? */
-  canWaterlog?: (id: string) => boolean;
+  /** The states of a block, with the values that each can have. Without this they are not checked. */
+  statesOf?: (id: string) => Map<string, string[]>;
 }
 
 export interface ComposedScene {
@@ -90,6 +94,11 @@ export interface ComposedScene {
   /** Where the scene's [0, 0, 0] lies in the coordinates that `at:` is written in. */
   origin: Vec;
   cells: PlacedCell[];
+  /**
+   * What other parts replaced or emptied, for each place as in `keyOf`: from the bottom up, below the block in
+   * `cells`. Where a part left nothing, that is air.
+   */
+  covered: Map<string, PlacedCell[]>;
   instances: PlacedInstance[];
   parts: ScenePart[];
   params: ResolvedParam[];
@@ -118,6 +127,8 @@ export interface Volume {
   /** Set by containers: what was subtracted to bring the contents to [0, 0, 0]. */
   origin?: Vec;
   cells: Map<string, VolumeCell>;
+  /** See `ComposedScene`. */
+  covered?: Map<string, VolumeCell[]>;
   /** Exact per-placed-item bounding boxes (so diagonal/L-shaped shapes keep tight bounds). */
   boxes: Array<{ label: string; aabb: AABB }>;
   /** Implicit repeat axis (e.g. "z" for plane: xy, or the stack axis of a subcomponent). */
@@ -143,6 +154,29 @@ export const ALL_DIRS = "neswud";
 
 export const keyOf = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
+/** Changes all blocks of a volume, and those that they cover. The new places have to differ from each other. */
+export function mapCells(
+  { cells, covered }: Pick<Volume, "cells" | "covered">,
+  change: (vc: VolumeCell) => VolumeCell,
+): Pick<Volume, "cells" | "covered"> {
+  const changed = new Map<string, VolumeCell>();
+  for (const vc of cells.values()) {
+    const next = change(vc);
+    changed.set(keyOf(...next.pos), next);
+  }
+  if (!covered?.size) return { cells: changed };
+  const below = new Map<string, VolumeCell[]>();
+  for (const list of covered.values()) {
+    const next = list.map(change);
+    below.set(keyOf(...next[0]!.pos), next);
+  }
+  return { cells: changed, covered: below };
+}
+
+/** Moves all blocks of a volume, and those that they cover. */
+export const shiftCells = (vol: Pick<Volume, "cells" | "covered">, [dx, dy, dz]: Vec) =>
+  mapCells(vol, (vc) => ({ ...vc, pos: [vc.pos[0] + dx, vc.pos[1] + dy, vc.pos[2] + dz] }));
+
 export function withProvenance(
   vol: Volume,
   patch: {
@@ -151,8 +185,7 @@ export function withProvenance(
     insertSpan?: Span;
   },
 ): Volume {
-  const cells = new Map<string, VolumeCell>();
-  for (const [k, vc] of vol.cells) {
+  const cells = mapCells(vol, (vc) => {
     const prev = vc.provenance ?? {};
     const subcomponentNames = patch.subcomponentName
       ? prev.subcomponentNames
@@ -164,7 +197,7 @@ export function withProvenance(
         ? [...prev.insertSpans, patch.insertSpan]
         : [patch.insertSpan]
       : prev.insertSpans;
-    cells.set(k, {
+    return {
       ...vc,
       provenance: {
         ...prev,
@@ -172,16 +205,17 @@ export function withProvenance(
         ...(patch.importAlias ? { importAlias: patch.importAlias } : {}),
         ...(insertSpans ? { insertSpans } : {}),
       },
-    });
-  }
-  return { ...vol, cells };
+    };
+  });
+  return { ...vol, ...cells };
 }
 
 /** Lets the pointer go through these blocks, or not. */
 export function withInteractive(vol: Volume, interactive: boolean): Volume {
-  const cells = new Map<string, VolumeCell>();
-  for (const [k, vc] of vol.cells) cells.set(k, { ...vc, cell: { ...vc.cell, interactive } });
-  return { ...vol, cells };
+  return {
+    ...vol,
+    ...mapCells(vol, (vc) => ({ ...vc, cell: { ...vc.cell, interactive } })),
+  };
 }
 
 export function aabbIntersects(a: AABB, b: AABB): boolean {

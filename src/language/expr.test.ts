@@ -95,6 +95,30 @@ describe("v2 expression parser & evaluator", () => {
     ]);
   });
 
+  it("reads items by id and title between backticks", () => {
+    const potion = "splash_potion[potion_contents=infested]";
+    expect(evaluate(`id\`${potion}\``, {})).toBe(potion);
+    expect(evaluate("[] >> add(item`Splash Potion of Infestation`, 2)", {})).toEqual([
+      potion,
+      potion,
+    ]);
+    expect(evaluate('item`Jack o\'Lantern` + ":41"', {})).toBe("jack_o_lantern:41");
+    // `item` and `id` can still be the names of params.
+    expect(evaluate('item + ":41"', { item: "stick" })).toBe("stick:41");
+    const { error } = parseExpr("[id`stick`, id`stik`]");
+    expect(error?.message).toContain('"stik" is not a Minecraft item id.');
+    expect(error?.span).toMatchObject({ start: 12, end: 20 });
+  });
+
+  it("adds an item to a list with add(), in one slot each", () => {
+    expect(evaluate('[] >> add("splash_potion", 3)', {})).toEqual(Array(3).fill("splash_potion"));
+    expect(evaluate('[""] >> add(null, 2) >> add("stick")', {})).toEqual(["", null, null, "stick"]);
+    expect(evaluate('["a"] >> add(["b", "c"], 2)', {})).toEqual(["a", "b", "c", "b", "c"]);
+    expect(evaluate('["a"] >> add("b", 0)', {})).toEqual(["a"]);
+    expect(() => evaluate('"a" >> add("b", 2)', {})).toThrow(/adds to a list/);
+    expect(() => evaluate('[] >> add("a", 5000)', {})).toThrow(/up to 1000 slots/);
+  });
+
   it("parses angle literals (cw/ccw) and objects with signed axis keys", () => {
     expect(evaluate("90cw")).toBe(90);
     expect(evaluate("90ccw")).toBe(270);

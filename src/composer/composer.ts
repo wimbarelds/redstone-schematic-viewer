@@ -562,7 +562,8 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
       labelBtn.className = "outliner-select";
       const nameSpan = document.createElement("span");
       nameSpan.className = "outliner-name";
-      nameSpan.textContent = inst.target.split("/").pop() ?? inst.target;
+      nameSpan.textContent = inst.label ?? inst.target.split("/").pop() ?? inst.target;
+      if (inst.label) nameSpan.title = inst.target;
 
       const metaParts: string[] = [];
       if (inst.copyCount === 0) metaParts.push("not placed");
@@ -807,7 +808,7 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
     const { inst, idx: instIndex } = selectedEntries[0];
 
     if (inst.astNode.kind !== "insert") {
-      inspectorEl.innerHTML = `<div class="muted empty-hint"><strong>${escape(inst.target)}</strong> is written in place, so change it in the text.</div>`;
+      inspectorEl.innerHTML = `<div class="muted empty-hint"><strong>${escape(inst.label ?? inst.target)}</strong> is written in place, so change it in the text.</div>`;
       return;
     }
 
@@ -819,7 +820,7 @@ export function createComposer(cb: ComposerCallbacks): ComposerHandle {
     const header = document.createElement("div");
     header.className = "inspector-title";
     const strong = document.createElement("strong");
-    strong.textContent = inst.target;
+    strong.textContent = inst.label ? `${inst.label} (${inst.target})` : inst.target;
     const sizeBadge = document.createElement("span");
     sizeBadge.className = "muted";
     const sx = inst.bounds.max[0] - inst.bounds.min[0] + 1;

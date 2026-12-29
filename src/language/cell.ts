@@ -24,12 +24,16 @@ export interface Cell {
   sample?: boolean;
   /** A mob standing in the cell, for example a sheep around a torch. */
   mob?: { id: string; dir: Dir | "" };
+  /** The mobs in the boat of this cell, the first of them in front. */
+  passengers?: string[];
 }
 
 export interface Note {
   text: string;
   inventory?: Inventory;
-  /** The same note where it was first used, if the inventory is another one here. */
+  /** The mobs in a boat. */
+  passengers?: string[];
+  /** The same note where it was first used, if what is in it is different here. */
   first?: Note;
 }
 

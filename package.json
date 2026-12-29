@@ -8,9 +8,11 @@
     "dev": "vp dev",
     "build": "vp check && vp build",
     "preview": "vp preview",
-    "check": "vp check",
     "server": "wrangler d1 migrations apply DB --local -c server/wrangler.jsonc && wrangler dev -c server/wrangler.jsonc --port 8787 --var DEV_LOGIN:1",
-    "assets": "node scripts/assets.ts"
+    "assets": "node scripts/assets.ts",
+    "validate": "node --disable-warning=ExperimentalWarning scripts/schematics.ts validate",
+    "hash": "node --disable-warning=ExperimentalWarning scripts/schematics.ts hash",
+    "simplify": "node --disable-warning=ExperimentalWarning scripts/schematics.ts simplify"
   },
   "dependencies": {
     "gl-matrix": "^3.4.4"

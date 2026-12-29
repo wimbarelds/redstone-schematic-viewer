@@ -8,6 +8,7 @@ import type {
   ExprNode,
   ImportDeclNode,
   InsertNode,
+  LabelNode,
   LegendEntryNode,
   NoteDeclNode,
   OptionsBagNode,
@@ -22,8 +23,14 @@ import type {
   Tier,
 } from "./ast";
 import { hasBlocks, needsPlane } from "./ast";
-import { createSourceMap, findMatchingDelimiter, parseExpr, parseOptionsBag } from "./expr";
-import { unknownOptions } from "./options";
+import {
+  isQuoteMark,
+  createSourceMap,
+  findMatchingDelimiter,
+  parseExpr,
+  parseOptionsBag,
+} from "./expr";
+import { PLACING, unknownOptions } from "./options";
 
 export const BLOCK_ALIASES: Record<string, string> = {
   redstone_dust: "redstone_wire",
@@ -92,7 +99,7 @@ export function stripInlineComment(source: string, start: number, end: number): 
   let i = start;
   while (i < end) {
     const ch = source[i];
-    if (ch === '"' || ch === "'") {
+    if (isQuoteMark(ch)) {
       const q = ch;
       i++;
       while (i < end) {
@@ -204,9 +211,46 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     return lastContent + 1;
   };
 
+  const isQuote = (at: number) => source[at] === '"' || source[at] === "'";
+
+  /** Reads the text in quotes at `start`, on `line`, or reports what is wrong with it. */
+  const readQuoted = (start: number, line: LineInfo, what: string): LabelNode | undefined => {
+    const quote = source[start];
+    let text = "";
+    let pos = start + 1;
+    while (pos < line.contentEnd && source[pos] !== quote) {
+      if (source[pos] === "\\" && pos + 1 < line.contentEnd) pos++;
+      text += source[pos++];
+    }
+    if (pos >= line.contentEnd) {
+      addError(`Line ${line.lineNo}: unterminated ${what}.`, start, line.contentEnd);
+      return undefined;
+    }
+    if (!text.trim()) {
+      addError(`Line ${line.lineNo}: ${what} cannot be empty.`, start, pos + 1);
+      return undefined;
+    }
+    return { text, span: sourceMap.spanAt(start, pos + 1) };
+  };
+
+  /** Whether the word `as` is at `pos`, before a label. */
+  const isAs = (pos: number) =>
+    source.startsWith("as", pos) &&
+    !/[\w-]/.test(source[pos + 2] ?? "") &&
+    !/[\w-]/.test(source[pos - 1] ?? "");
+
+  /** Reads the label of the `as` at `pos`, or reports what is wrong with it. */
+  const readLabel = (pos: number, line: LineInfo): LabelNode | undefined => {
+    let start = pos + 2;
+    while (source[start] === " " || source[start] === "\t") start++;
+    if (isQuote(start)) return readQuoted(start, line, "label");
+    addError(`Line ${line.lineNo}: as takes a label in quotes, such as as "walls".`, pos, pos + 2);
+    return undefined;
+  };
+
   /**
    * Parses a header of the form:
-   *   `slice ["name"] [{ ... }]:`  or  `subcomponent "name" [{ ... }]:`  or  `build [{ ... }]:`
+   *   `slice ["name" | as "label"] [{ ... }]:`  or  `subcomponent "name" [{ ... }]:`  or  `build [{ ... }]:`
    * Supports multiline `{ ... }` inside the header. Returns next line index after the header.
    */
   const parseBlockHeader = (
@@ -217,6 +261,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
   ): {
     name?: string;
     nameSpan?: ReturnType<typeof sourceMap.spanAt>;
+    label?: LabelNode;
     options?: OptionsBagNode;
     headerEndOffset: number;
     nextLineIdx: number;
@@ -232,37 +277,13 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     let name: string | undefined;
     let nameSpan: ReturnType<typeof sourceMap.spanAt> | undefined;
 
-    if (allowName && pos < first.contentEnd && (source[pos] === '"' || source[pos] === "'")) {
-      const q = source[pos];
-      const nameStart = pos;
-      pos++;
-      let val = "";
-      let closed = false;
-      while (pos < first.contentEnd) {
-        const c = source[pos++];
-        if (c === "\\") {
-          if (pos < first.contentEnd) val += source[pos++];
-        } else if (c === q) {
-          closed = true;
-          break;
-        } else {
-          val += c;
-        }
-      }
-      if (!closed) {
-        addError(
-          `Line ${first.lineNo}: unterminated ${keyword} name.`,
-          nameStart,
-          first.contentEnd,
-        );
+    if (allowName && isQuote(pos)) {
+      const quoted = readQuoted(pos, first, `${keyword} name`);
+      if (!quoted)
         return { headerEndOffset: first.contentEnd, nextLineIdx: lineIdx + 1, ok: false };
-      }
-      if (!val) {
-        addError(`Line ${first.lineNo}: ${keyword} name cannot be empty.`, nameStart, pos);
-        return { headerEndOffset: first.contentEnd, nextLineIdx: lineIdx + 1, ok: false };
-      }
-      name = val;
-      nameSpan = sourceMap.spanAt(nameStart, pos);
+      name = quoted.text;
+      nameSpan = quoted.span;
+      pos = nameSpan.end;
       skipWs();
     } else if (requireName) {
       addError(
@@ -271,6 +292,22 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
         first.contentEnd,
       );
       return { headerEndOffset: first.contentEnd, nextLineIdx: lineIdx + 1, ok: false };
+    }
+
+    let label: LabelNode | undefined;
+    if ((keyword === "slice" || keyword === "shape") && isAs(pos)) {
+      const written = readLabel(pos, first);
+      if (!written)
+        return { headerEndOffset: first.contentEnd, nextLineIdx: lineIdx + 1, ok: false };
+      if (name)
+        addError(
+          `Line ${first.lineNo}: a ${keyword} has either a name, to insert it by, or a label. Write ${keyword} as "${written.text}" to place it here.`,
+          pos,
+          written.span.end,
+        );
+      else label = written;
+      pos = written.span.end;
+      skipWs();
     }
 
     let options: OptionsBagNode | undefined;
@@ -286,6 +323,13 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       } else {
         options = bagRes.bag;
         errors.push(...unknownOptions(keyword, options));
+        if (name && (keyword === "slice" || keyword === "shape"))
+          for (const { key, keySpan: span } of options?.entries ?? [])
+            if (PLACING.includes(key))
+              errors.push({
+                message: `Line ${span.line}: ${key} is for where a ${keyword} is placed, so it goes on its insert. Or write ${keyword} as "${name}" to place it here.`,
+                span,
+              });
       }
       pos = closeBrace + 1;
       skipWs();
@@ -313,6 +357,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     return {
       name,
       nameSpan,
+      label,
       options,
       headerEndOffset: pos,
       nextLineIdx: endLineIdx + 1,
@@ -327,7 +372,10 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     const bodyStart = header.nextLineIdx;
     const bodyEnd = collectBlockEnd(bodyStart, headerLine.indent);
 
+    const addUnusedLabel = ({ text, span }: LabelNode) =>
+      addError(`Line ${span.line}: no layer follows the label "${text}".`, span.start, span.end);
     const layers: RawGridRow[][] = [];
+    const layerLabels: NonNullable<SliceNode["layerLabels"]> = [];
     let currentLayer: RawGridRow[] = [];
 
     for (let i = bodyStart; i < bodyEnd; i++) {
@@ -344,6 +392,29 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       if (effEnd <= l.contentStart) continue;
 
       const rowStr = source.slice(l.contentStart, effEnd);
+      if (isAs(l.contentStart)) {
+        const label = readLabel(l.contentStart, l);
+        if (!label) continue;
+        if (currentLayer.length)
+          addError(
+            `Line ${l.lineNo}: a label goes above a layer, so leave a blank line before it.`,
+            l.contentStart,
+            effEnd,
+          );
+        const rest = source.slice(label.span.end, effEnd).trim();
+        if (rest)
+          addError(
+            rest === ":"
+              ? `Line ${l.lineNo}: the label of a layer has no ":" after it.`
+              : `Line ${l.lineNo}: unexpected text after the label.`,
+            label.span.end,
+            effEnd,
+          );
+        // Of two labels for one layer, the first would name nothing.
+        if (layerLabels.at(-1)?.from === layers.length) addUnusedLabel(layerLabels.pop()!);
+        layerLabels.push({ ...label, from: layers.length });
+        continue;
+      }
       if (!rowStr.startsWith("|")) {
         addError(
           `Line ${l.lineNo}: slice rows must be pipe-delimited (e.g. "| S | Rp:e2 | . |").`,
@@ -360,7 +431,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       let bracketDepth = 0;
       while (p < effEnd) {
         const ch = source[p];
-        if (ch === '"' || ch === "'") {
+        if (isQuoteMark(ch)) {
           const q = ch;
           p++;
           while (p < effEnd) {
@@ -492,6 +563,8 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       }
     }
     if (currentLayer.length > 0) layers.push(currentLayer);
+    if (layers.length && layerLabels.at(-1)?.from === layers.length)
+      addUnusedLabel(layerLabels.pop()!);
 
     if (header.ok && layers.length === 0) {
       addError(
@@ -507,11 +580,31 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       kind: "slice",
       name: header.name,
       nameSpan: header.nameSpan,
+      ...(header.label && { label: header.label }),
       options: header.options,
       layers,
+      ...(layerLabels.length && { layerLabels }),
       span: sourceMap.spanAt(headerLine.contentStart, lastSpanEnd),
     };
     return { node, nextIdx: bodyEnd };
+  };
+
+  /** The blocks of a shape are one `block`, or a `fill` and a `border`. */
+  const checkBlocks = (options: OptionsBagNode | undefined, line: string) => {
+    const given = (name: string) => options?.entries.find(({ key }) => key === name);
+    const block = given("block");
+    if (!block) return;
+    const { keySpan: span, value } = block;
+    if (value.kind === "object")
+      errors.push({
+        message: `Line ${span.line}: write fill and border without block, as in ${line} { fill: smooth_stone, border: glass }.`,
+        span,
+      });
+    else if (given("fill") || given("border"))
+      errors.push({
+        message: `Line ${span.line}: block is for all of it, so use fill and border instead.`,
+        span,
+      });
   };
 
   /** Parses an `insert <targetExpr> [{ options }]` statement (supporting multiline `{ ... }`). */
@@ -532,11 +625,12 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     // Target expression: either quoted string or expression up to first top-level '{' on this line.
     let targetEnd = effLineEnd;
     let braceStart = -1;
+    let label: LabelNode | undefined;
     let p = pos;
     let depth = 0;
     while (p < effLineEnd) {
       const ch = source[p];
-      if (ch === '"' || ch === "'") {
+      if (isQuoteMark(ch)) {
         const q = ch;
         p++;
         while (p < effLineEnd) {
@@ -553,6 +647,16 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       else if (ch === "{" && depth === 0) {
         braceStart = p;
         targetEnd = p;
+        break;
+      } else if (depth === 0 && p > pos && isAs(p)) {
+        targetEnd = p;
+        label = readLabel(p, line);
+        if (!label) return { nextIdx: collectBlockEnd(lineIdx + 1, line.indent) };
+        p = label.span.end;
+        while (p < effLineEnd && (source[p] === " " || source[p] === "\t")) p++;
+        if (source[p] === "{" && p < effLineEnd) braceStart = p;
+        else if (p < effLineEnd)
+          addError(`Line ${line.lineNo}: unexpected text after the label.`, p, effLineEnd);
         break;
       }
       p++;
@@ -576,7 +680,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     }
 
     let options: OptionsBagNode | undefined;
-    let stmtEnd = targetEnd;
+    let stmtEnd = label?.span.end ?? targetEnd;
     let nextIdx = lineIdx + 1;
 
     if (braceStart !== -1) {
@@ -595,6 +699,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       } else {
         options = bagRes.bag;
         errors.push(...unknownOptions("insert", options));
+        checkBlocks(options, `insert ${source.slice(pos, targetEnd)}`);
       }
       stmtEnd = closeBrace + 1;
       const closeLineIdx = lineIndexForOffset(closeBrace);
@@ -603,7 +708,13 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       let t = closeBrace + 1;
       while (t < trailingEnd && (source[t] === " " || source[t] === "\t")) t++;
       if (t < trailingEnd) {
-        addError(`Line ${closeLine.lineNo}: unexpected text after insert options.`, t, trailingEnd);
+        addError(
+          isAs(t)
+            ? `Line ${closeLine.lineNo}: a label goes before the options, as in insert "circle" as "floor" { ... }.`
+            : `Line ${closeLine.lineNo}: unexpected text after insert options.`,
+          t,
+          trailingEnd,
+        );
       }
       nextIdx = closeLineIdx + 1;
     }
@@ -612,6 +723,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       node: {
         kind: "insert",
         target: targetRes.node,
+        ...(label && { label }),
         options,
         span: sourceMap.spanAt(line.contentStart, stmtEnd),
       },
@@ -638,7 +750,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       let limit = stripInlineComment(source, pos, lines[endLineIdx].contentEnd);
       while (pos < limit) {
         const ch = source[pos];
-        if (ch === '"' || ch === "'") {
+        if (isQuoteMark(ch)) {
           pos++;
           while (pos < limit && source[pos] !== ch) pos += source[pos] === "\\" ? 2 : 1;
           pos++;
@@ -709,16 +821,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       if (bagRes.error) errors.push(bagRes.error);
       else options = bagRes.bag;
       errors.push(...unknownOptions(kind, options));
-      const given = (name: string) => options?.entries.find(({ key }) => key === name);
-      const block = kind === "draw" ? given("block") : undefined;
-      if (block && (block.value.kind === "object" || given("fill") || given("border")))
-        errors.push({
-          message:
-            block.value.kind === "object"
-              ? `Line ${block.keySpan.line}: write fill and border without block, as in draw "circle" { fill: smooth_stone, border: glass }.`
-              : `Line ${block.keySpan.line}: block is for all of it, so use fill and border instead.`,
-          span: block.keySpan,
-        });
+      if (kind === "draw") checkBlocks(options, 'draw "circle"');
       const params = isPolygon && options?.entries.find(({ key }) => key === "params");
       if (params)
         errors.push({
@@ -818,6 +921,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       kind: "shape",
       name: header.name,
       nameSpan: header.nameSpan,
+      ...(header.label && { label: header.label }),
       options: header.options,
       ...(params.length ? { params } : {}),
       ...(derived.length ? { derived } : {}),
@@ -836,7 +940,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     const res = parseShapeBlock(lineIdx);
     if (res.node.name) {
       addError(
-        `Line ${lines[lineIdx].lineNo}: a shape in here cannot have a name; define named shapes at top level.`,
+        `Line ${lines[lineIdx].lineNo}: write shape as "${res.node.name}" to place it here, or define it at top level to insert it.`,
         res.node.nameSpan!.start,
         res.node.nameSpan!.end,
       );
@@ -862,7 +966,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
         const res = parseSliceBlock(i);
         if (res.node.name) {
           addError(
-            `Line ${l.lineNo}: inline slice inside a composition block cannot have a name; define named slices at top level.`,
+            `Line ${l.lineNo}: write slice as "${res.node.name}" to place it here, or define it at top level to insert it.`,
             res.node.nameSpan!.start,
             res.node.nameSpan!.end,
           );
@@ -883,6 +987,48 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       }
     }
     return items;
+  };
+
+  /** Reads what a line of `params:` or `derived:` declares: one name, or several as in `[wide, deep] = size`. */
+  const readDeclared = (
+    { lineNo, contentStart }: LineInfo,
+    end: number,
+    what: string,
+    seen: Set<string>,
+  ): Array<Pick<ParamDeclNode, "name" | "nameSpan" | "item">> | undefined => {
+    const written = source.slice(contentStart, end);
+    const inList = written.match(/^\[(.*)\]$/)?.[1];
+    let at = contentStart + (inList === undefined ? 0 : 1);
+    const found = (inList ?? written).split(",").map((part) => {
+      const name = part.trim();
+      const start = at + part.indexOf(name);
+      at += part.length + 1;
+      return { name, nameSpan: sourceMap.spanAt(start, start + name.length) };
+    });
+    if (inList === undefined && found.length > 1) {
+      addError(
+        `Line ${lineNo}: several names go in brackets: [${found.map(({ name }) => name).join(", ")}] = ...`,
+        contentStart,
+        end,
+      );
+      return undefined;
+    }
+    for (const { name, nameSpan } of found) {
+      if (!VALID_IDENT.test(name)) {
+        addError(`Line ${lineNo}: invalid ${what} name "${name}".`, nameSpan.start, nameSpan.end);
+        return undefined;
+      }
+      if (seen.has(name))
+        addError(
+          `Line ${lineNo}: ${what} "${name}" is defined twice.`,
+          nameSpan.start,
+          nameSpan.end,
+        );
+      seen.add(name);
+    }
+    return inList === undefined
+      ? found
+      : found.map((name, index) => ({ ...name, item: { index, count: found.length } }));
   };
 
   /** Parses `params:` block into `target` (document root or subcomponent). */
@@ -915,20 +1061,11 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       ) {
         nameEnd--;
       }
-      const name = source.slice(l.contentStart, nameEnd);
-      if (!VALID_IDENT.test(name)) {
-        addError(`Line ${l.lineNo}: invalid parameter name "${name}".`, l.contentStart, nameEnd);
+      const names = readDeclared(l, nameEnd, "parameter", seen);
+      if (!names) {
         i++;
         continue;
       }
-      if (seen.has(name)) {
-        addError(
-          `Line ${l.lineNo}: parameter "${name}" is defined twice.`,
-          l.contentStart,
-          nameEnd,
-        );
-      }
-      seen.add(name);
 
       let valStart = eq + 1;
       while (valStart < effEnd && (source[valStart] === " " || source[valStart] === "\t"))
@@ -941,7 +1078,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       let depth = 0;
       while (p < effEnd) {
         const ch = source[p];
-        if (ch === '"' || ch === "'") {
+        if (isQuoteMark(ch)) {
           const q = ch;
           p++;
           while (p < effEnd) {
@@ -991,14 +1128,8 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
         nextIdx = lineIndexForOffset(closeBrace) + 1;
       }
 
-      const decl: ParamDeclNode = {
-        name,
-        nameSpan: sourceMap.spanAt(l.contentStart, nameEnd),
-        defaultValue: defRes.node,
-        options,
-        span: sourceMap.spanAt(l.contentStart, declEnd),
-      };
-      target.push(decl);
+      const span = sourceMap.spanAt(l.contentStart, declEnd);
+      for (const name of names) target.push({ ...name, defaultValue: defRes.node, options, span });
       i = nextIdx;
     }
     return bodyEnd;
@@ -1037,24 +1168,11 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       ) {
         nameEnd--;
       }
-      const name = source.slice(l.contentStart, nameEnd);
-      if (!VALID_IDENT.test(name)) {
-        addError(
-          `Line ${l.lineNo}: invalid derived variable name "${name}".`,
-          l.contentStart,
-          nameEnd,
-        );
+      const names = readDeclared(l, nameEnd, "derived variable", seen);
+      if (!names) {
         i++;
         continue;
       }
-      if (seen.has(name)) {
-        addError(
-          `Line ${l.lineNo}: derived variable "${name}" is defined twice.`,
-          l.contentStart,
-          nameEnd,
-        );
-      }
-      seen.add(name);
 
       // Include any strictly deeper-indented continuation lines (e.g. multiline >> pipe chains).
       let j = i + 1;
@@ -1081,13 +1199,8 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       if (exprRes.error || !exprRes.node) {
         if (exprRes.error) errors.push(exprRes.error);
       } else {
-        const decl: DerivedDeclNode = {
-          name,
-          nameSpan: sourceMap.spanAt(l.contentStart, nameEnd),
-          expr: exprRes.node,
-          span: sourceMap.spanAt(l.contentStart, exprEnd),
-        };
-        target.push(decl);
+        const span = sourceMap.spanAt(l.contentStart, exprEnd);
+        for (const name of names) target.push({ ...name, expr: exprRes.node, span });
       }
       i = j;
     }
@@ -1223,12 +1336,12 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
         blockId = aliased;
       } else {
         const parsed = parseExpr(source, rhsStart, rhsEnd, sourceMap);
-        if (parsed.error || !parsed.node) {
+        if (parsed.error || !parsed.node || parsed.node.kind === "cell") {
           // Direction, state, rider and blockstate notation is the likeliest mistake here.
           const modifier = rhsText.match(/^(?:minecraft:)?[a-z0-9_]+(:[^\s]+|\[.*\]|\+[^\s]+)$/i);
           if (modifier) {
             addError(
-              `Line ${l.lineNo}: a legend entry names only the block. Write "${modifier[1]}" in the slice cell, as in "${symbol}${modifier[1]}".`,
+              `Line ${l.lineNo}: a legend entry names only the block. Write "${modifier[1]}" where you use it, as in "${symbol}${modifier[1]}".`,
               rhsStart,
               rhsEnd,
             );
@@ -1322,7 +1435,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
         const text = source.slice(closeBrace + 1, closeLine.contentEnd).trim();
         const note: NoteDeclNode = {
           number: num,
-          inventoryExpr: exprRes.node,
+          contentsExpr: exprRes.node,
           text,
           span: sourceMap.spanAt(l.contentStart, closeLine.contentEnd),
         };
@@ -1653,12 +1766,36 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     }
   }
 
-  for (const { kind, name, nameSpan, span } of [...doc.slices, ...doc.shapes])
-    if (!name && !nameSpan)
+  for (const { kind, name, nameSpan, label, span } of [...doc.slices, ...doc.shapes])
+    if (label)
+      errors.push({
+        message: `Line ${span.line}: a ${kind} is not placed here, so it needs a name to insert it by: ${kind} "${label.text}".`,
+        span: label.span,
+      });
+    else if (!name && !nameSpan)
       errors.push({
         message: `Line ${span.line}: a ${kind} without a name goes in build:, as it can only be placed right there.`,
         span,
       });
+  for (const sub of doc.subcomponents) {
+    const targets = sub.items.flatMap((item) => (item.kind === "insert" ? item.target : []));
+    // Another expression can turn out to be any of them.
+    const isKnown = (target: ExprNode) =>
+      target.kind === "string" ||
+      target.kind === "cell" ||
+      (target.kind === "ident" &&
+        [
+          ...doc.imports.map(({ alias }) => alias),
+          ...[...doc.legend, ...(sub.legend ?? [])].map(({ symbol }) => symbol),
+        ].includes(target.name));
+    if (!targets.every(isKnown)) continue;
+    for (const { name, nameSpan } of sub.slices ?? [])
+      if (!targets.some((target) => target.kind === "string" && target.value === name))
+        warnings.push({
+          message: `Line ${nameSpan!.line}: "${name}" is never inserted. Write slice as "${name}" to place it here.`,
+          span: nameSpan!,
+        });
+  }
   for (const shape of flatless)
     if (hasBlocks(shape, doc.shapes)) errors.push({ message: needsPlane(shape), span: shape.span });
 

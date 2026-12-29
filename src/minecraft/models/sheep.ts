@@ -67,11 +67,13 @@ const textures = {
 
 /** The colours share a model, as the wool is tinted. */
 export const sheepModels = [
-  ...mobModels("white_sheep", textures, [...base, ...fleece]),
-  ...mobModels("dyed_sheep", textures, [...base, ...undercoat, ...fleece]),
+  ...mobModels("white_sheep", textures, [...base, ...fleece], { head: [base[0], fleece[0]] }),
+  ...mobModels("dyed_sheep", textures, [...base, ...undercoat, ...fleece], {
+    head: [base[0], undercoat[0], fleece[0]],
+  }),
 ];
 
 export const sheepDefinitions = [...SHEEP].map((id): [string, Json] => [
   id,
-  mobDefinition(id === "white_sheep" ? id : "dyed_sheep"),
+  mobDefinition(id === "white_sheep" ? id : "dyed_sheep", ["head"]),
 ]);

@@ -61,7 +61,7 @@ subcomponent "clock":
 subcomponent "field":
   slice { plane: xz }:
     | .              | .    | . |
-    | .              | S    | . |
+    | .              | St:w | . |
     | .              | .    | . |
 
     | .              | G    | . |
@@ -69,7 +69,7 @@ subcomponent "field":
     | .              | G    | . |
 
     | .              | .    | . |
-    | .              | St:w | . |
+    | .              | S    | . |
     | .              | .    | . |
 
 build { overlap: replace, overlap-mode: non-air }:
@@ -82,5 +82,5 @@ build { overlap: replace, overlap-mode: non-air }:
 
 notes:
   1 = Off: the farm runs
-  2 = { inventory: pad(["bone_meal"], 9) } The first one starts the crafter
-  3 = { inventory: pad([""], 9, null) } Only one slot is open
+  2 = { inventory: ["bone_meal"] >> pad(9) } The first one starts the crafter
+  3 = { inventory: [""] >> add(null, 8) } Only one slot is open

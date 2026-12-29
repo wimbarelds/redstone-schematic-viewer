@@ -3,11 +3,14 @@ import { mat4 } from "gl-matrix";
 import { itemQuads } from "../deepslate/item-model";
 import { Renderer } from "../deepslate/renderer";
 import type { Resources } from "../deepslate/resources";
+import { potionColor } from "./potions";
 import definitions from "../../mcmeta/summary/assets/item_definition/data.min.json";
 
 export interface Stack {
   id: string;
   count: number;
+  /** What is in a potion or on a tipped arrow, such as "infested": see potions.ts. */
+  potion?: string;
 }
 /** One entry per slot; null is an empty slot, "disabled" one that a crafter has switched off. */
 export type Inventory = Array<Stack | "disabled" | null>;
@@ -54,15 +57,16 @@ export function itemIcons(resources: Resources) {
   let renderer: Renderer | undefined;
   const cache = new Map<string, string>();
 
-  return (id: string) => {
-    let url = cache.get(id);
+  return (id: string, potion = "") => {
+    const key = `${id} ${potion}`;
+    let url = cache.get(key);
     if (url === undefined) {
       lastRenderer = renderer ??= new Renderer(gl, resources);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       renderer.use(VIEW, SLOT);
-      renderer.drawQuads(itemQuads(items[id]?.model, resources));
+      renderer.drawQuads(itemQuads(items[id]?.model, resources, potionColor(potion)));
       url = canvas.toDataURL();
-      cache.set(id, url);
+      cache.set(key, url);
     }
     return url;
   };

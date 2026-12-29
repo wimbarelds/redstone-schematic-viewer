@@ -117,7 +117,7 @@ build:
   insert "copper_bulb[lit=true, facing=east]" { at: [0, 1, 0], rotate: 90cw }
 `);
     expect(scene.errors).toEqual([]);
-    const resolved = resolveBlocks(scene.cells, scene.size, true);
+    const resolved = resolveBlocks(scene.cells, scene.size);
     const byPos = (x: number, y: number, z: number) =>
       resolved.blocks.find((b) => b.pos[0] === x && b.pos[1] === y && b.pos[2] === z);
 
@@ -354,7 +354,7 @@ build:
     expect(hopper?.instanceId).toBe(scene.instances[1].id);
 
     const note = scene.notes.get(1);
-    expect(note?.text).toBe("Clock delay items");
+    expect(note?.text).toBe("");
     expect(note?.inventory).toEqual([
       { id: "cobblestone", count: 64 },
       { id: "cobblestone", count: 64 },
@@ -444,7 +444,7 @@ ${build}
     const ids = (scene: ComposedScene) =>
       scene.cells.map((c) => `${c.pos.join()} ${c.cell.id}`).sort();
 
-    it("inserts a subcomponent with its own legend, notes and params", () => {
+    it("inserts a subcomponent with its own legend and params, without the text of its notes", () => {
       const scene = use('  insert "fan.loop" { at: [0, 0, 0], repeat: { y: 2 } }');
       expect(scene.errors).toEqual([]);
       expect(ids(scene)).toEqual([
@@ -453,7 +453,7 @@ ${build}
         "1,0,0 glass",
         "1,1,0 glass",
       ]);
-      expect(scene.notes.get(1)?.text).toBe("Starts here");
+      expect(scene.notes.size).toBe(0);
       expect(scene.cells[0]?.provenance?.importAlias).toBe("fan");
 
       const stone = use('  insert "fan.loop" { params: { middle: stone } }');

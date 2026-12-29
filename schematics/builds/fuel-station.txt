@@ -46,16 +46,15 @@ subcomponent "cauldrons":
     | Lc |
     | S  |
 
-  slice "counter" { plane: zy }:
-    | Lc 2 |
-
   insert "cauldron" { at: [0, 0, 0], repeat: { z: 11 } }
   insert "cauldron" { at: [1, 0, 0], repeat: { x: 12, z: 12 } }
-  insert "counter" { at: [0, 1, 6], overlap: replace }
+
+  slice as "counter" { plane: zy, at: [0, 1, 6], overlap: replace }:
+    | Lc 2 |
 
 # Moves the cauldrons from the counter along the back. When the back is full, all of them move one block forward
 subcomponent "back" { overlap-mode: non-air }:
-  slice "side" { plane: zy }:
+  slice as "side" { plane: zy }:
     | R | T | P:e  |
     | S | . | P:e  |
     | . | . | .    |
@@ -64,12 +63,12 @@ subcomponent "back" { overlap-mode: non-air }:
     | R | R | .    |
     | S | G | Rt:s |
 
-  slice "pusher" { plane: zy }:
+  slice as "pusher" { plane: zy, at: [2, 1, 0], repeat: { x: 12 } }:
     | R | .   |
     | S | P:s |
     | . | P:s |
 
-  slice "end" { plane: zy }:
+  slice as "end" { plane: zy, at: [13, 0, 0] }:
     | . | .    | .    |
     | . | .    | .    |
     | . | .    | Rt:w |
@@ -78,13 +77,9 @@ subcomponent "back" { overlap-mode: non-air }:
     | S | Rp:n | R    |
     | . | S    | G    |
 
-  insert "side"
-  insert "pusher" { at: [2, 1, 0], repeat: { x: 12 } }
-  insert "end" { at: [13, 0, 0] }
-
 # Moves the cauldrons at the front to the counter, one by one
 subcomponent "front" { overlap-mode: non-air }:
-  slice "counter" { plane: zy }:
+  slice as "counter" { plane: zy }:
     | R    | R   |
     | S    | S   |
     | .    | .   |
@@ -97,39 +92,37 @@ subcomponent "front" { overlap-mode: non-air }:
     | .    | P:n |
     | Rt:e | .   |
 
-  slice "last" { plane: zy }:
+  slice as "last" { plane: zy, at: [2, 1, 1] }:
     | .   | . | .    | T    | R     | R |
     | .   | . | .    | .    | S     | S |
 
     | P:n | . | Ob:n | Sp:n | Rp:w3 | R |
     | P:n | . | .    | .    | S     | S |
 
-  slice "unit" { plane: zy }:
+  slice as "unit" { plane: zy, at: [4, 1, 0], repeat: { x: 11 } }:
     | Pr:n | Pr:n | Pr:n | .     | .    | .     |
     | Ob:d | S    | S    | Pr:n^ | .    | .     |
     | .    | P:w  | Sp:n | S     | Ob:n | Rp:w4 |
     | .    | P:w  | Sp:n | .     | .    | S     |
 
-  slice "first" { plane: zy }:
+  slice as "first" { plane: zy, at: [15, 1, 0] }:
     | P:w | . | .    | .    | R | R | R |
     | P:w | . | .    | .    | S | S | S |
 
     | S   | . | Ob:n | Sp:n | T | . | . |
     | .   | . | .    | .    | . | . | . |
 
-  slice "return" { plane: xy }:
+  slice as "return" { plane: xy, at: [4, 1, 6] }:
     | Rp:e | . | Rp:e3 | R | R | R | R | R | R | R | R |
     | S    | . | S     | S | S | S | S | S | S | S | S |
 
-  insert "counter"
-  insert "last" { at: [2, 1, 1] }
-  insert "unit" { at: [4, 1, 0], repeat: { x: 11 } }
-  insert "first" { at: [15, 1, 0] }
-  insert "return" { at: [4, 1, 6] }
-
 # Closes the circuit at the front to start, and opens it to stop after the round
 subcomponent "switch" { overlap-mode: non-air }:
-  slice "button" { plane: zy }:
+  slice "wire" { plane: zy }:
+    | R |
+    | S |
+
+  slice as "button" { plane: zy }:
     | .   | R    | .    |
     | Cb  | S    | Cm:s |
     | .   | .    | S    |
@@ -138,18 +131,12 @@ subcomponent "switch" { overlap-mode: non-air }:
     | N 1 | Ob:s | S    |
     | .   | .    | .    |
 
-  slice "wire" { plane: zy }:
-    | R |
-    | S |
-
-  slice "gate" { plane: zy }:
-    | S    | Sp:n |
-    | Ob:u | Sp:n |
-
-  insert "button"
   insert "wire" { at: [0, 0, 3], repeat: { z: 9 } }
   insert "wire" { at: [1, 0, 11], repeat: { x: 6 } }
-  insert "gate" { at: [7, 0, 10] }
+
+  slice as "gate" { plane: zy, at: [7, 0, 10] }:
+    | S    | Sp:n |
+    | Ob:u | Sp:n |
 
 build { overlap-mode: non-air }:
   insert "cauldrons" { at: [4, 1, 3] }

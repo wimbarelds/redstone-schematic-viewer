@@ -58,10 +58,11 @@ export function listMaterials(cells: Cell[], legend: Map<string, string>): Mater
     if (cell.cart) material(cell.cart.id).count++;
     if (cell.frame) material(cell.frame.id).count++;
     if (cell.mob) material(cell.mob.id).count++;
+    for (const id of cell.passengers ?? []) material(id).count++;
   }
   return [...materials.values()].filter(({ id }) => !IGNORED.has(id));
 }
 
 /** Whether a cell holds this block, alone or along with another. */
 export const holds = (cell: Cell, id: string) =>
-  [cell.id, cell.cart?.id, cell.frame?.id, cell.mob?.id].includes(id);
+  [cell.id, cell.cart?.id, cell.frame?.id, cell.mob?.id, ...(cell.passengers ?? [])].includes(id);

@@ -1,12 +1,13 @@
 import { resolveBlocks } from "../minecraft/blocks";
-import { canWaterlog } from "../minecraft/resources";
+import { blockstateProperties } from "../minecraft/resources";
 import { describe, expect, it } from "vite-plus/test";
 import { groupBuildItemsIntoSubcomponent } from "./ast-edit";
 import { composeDocument, type ComposedScene } from "./compose";
 import { formatDocument, reorderDocumentSections } from "./format";
 import { parseDocument } from "./parser";
 
-const run = (src: string) => composeDocument(parseDocument(src), { canWaterlog });
+const run = (src: string) =>
+  composeDocument(parseDocument(src), { statesOf: blockstateProperties });
 const blocks = (scene: ComposedScene) =>
   scene.cells
     .map((c) => `${c.cell.id}@${c.pos.map((v, i) => v + scene.origin[i]).join(",")}`)
@@ -165,13 +166,13 @@ build:
   St = oak_stairs
 build:
   slice { plane: xz }:
-    | St:su | St:su | St:wu |
-    | St:eu | .     | St:wu |
-    | St:eu | St:nu | St:nu |
-
     | St:n | St:n | St:n[shape=straight] |
     | St:w | .    | St:e |
     | St:w | St:s | St:s |
+
+    | St:su | St:su | St:wu |
+    | St:eu | .     | St:wu |
+    | St:eu | St:nu | St:nu |
 `);
     expect(scene.errors).toEqual([]);
     const joined = resolveBlocks(scene.cells, scene.size)
@@ -693,6 +694,102 @@ build:
     expect(clean.cells.map((c) => c.cell.id)).toEqual(["glass", "dirt"]);
   });
 
+  it("fills in a param among the states of a block, and says when that is not a state", () => {
+    const hopper = (states: string, value = '"east"') =>
+      composeDocument(
+        parseDocument(`params:
+  output-facing = ${value}
+legend:
+  H = hopper
+build:
+  slice { plane: xy }:
+    | H[${states}] |
+`),
+        { statesOf: blockstateProperties },
+      );
+    const { errors, cells } = hopper("facing={output-facing}");
+    expect(errors).toEqual([]);
+    expect(cells[0]?.cell.rawProps).toEqual({ facing: "east" });
+    const problem = (...args: Parameters<typeof hopper>) =>
+      hopper(...args).errors.map((e) => e.message.replace(/^.*": /, ""));
+    expect(problem("facing=output-facing")).toEqual([
+      "put braces around a name to use its value: [facing={output-facing}].",
+    ]);
+    expect(problem("facing={output-facing}", '"up"')).toEqual([
+      'facing of hopper cannot be "up". It can be down, north, south, west, east.',
+    ]);
+    expect(problem("direction=east")[0]).toContain('hopper has no state "direction".');
+  });
+
+  it("fills in the title of an item for a frame", () => {
+    const { errors, cells } = composeDocument(
+      parseDocument(`params:
+  target = "Gold Ingot"
+build:
+  insert "item_frame:u=" + target
+  insert "item_frame:u=" + item\`Splash Potion of Healing\` { at: [1, 0, 0] }
+`),
+      { statesOf: blockstateProperties },
+    );
+    expect(errors).toEqual([]);
+    expect(cells.map(({ cell }) => cell.token)).toEqual([
+      "item_frame:u=gold_ingot",
+      "item_frame:u=splash_potion[potion_contents=healing]",
+    ]);
+  });
+
+  it("takes only what is in the blocks from the notes of an import, for blocks that are still there", () => {
+    const part = parseDocument(`legend:
+  H = hopper
+  B = oak_boat
+build:
+  slice { plane: xy }:
+    | H:d 1 2 | H:d 3 | B:n 4 | H:d 2 |
+notes:
+  1 = { inventory: ["stick"] } Input
+  2 = Rename the stick
+  3 = { inventory: ["bone"] } Output
+  4 = { passengers: ["zombie"] } Name it
+`);
+    const scene = composeDocument(
+      parseDocument(`imports:
+  part = "part"
+build { overlap: replace }:
+  insert "part"
+  insert "air" { at: [1, 0, 0] }
+`),
+      { resolveSchematic: (path) => (path === "part" ? part : undefined) },
+    );
+    expect(scene.errors).toEqual([]);
+    expect(
+      [...scene.notes.values()].map(({ inventory, passengers, ...rest }) => [
+        rest,
+        inventory?.length ?? passengers,
+      ]),
+    ).toEqual([
+      [{ text: "" }, 1],
+      [{ text: "" }, ["zombie"]],
+    ]);
+    expect(scene.cells.map(({ cell }) => cell.notes.length)).toEqual([1, 1, 0]);
+  });
+
+  it("warns when a param is not one of its options", () => {
+    const scene = compose(`subcomponent "p":
+  params:
+    side = "down" { options: ["down", "east"] }
+    n = 1 { options: [1, 2] }
+  insert "stone" { repeat: { x: n } }
+build:
+  insert "p" { params: { side: "up", n: 3 } }
+`);
+    expect(scene.errors).toEqual([]);
+    expect(scene.cells).toHaveLength(1);
+    expect(scene.warnings.map((w) => w.message)).toEqual([
+      'Line 3: parameter "side" cannot be "up", only "down", "east". It is now "down".',
+      'Line 4: parameter "n" cannot be 3, only 1, 2. It is now 1.',
+    ]);
+  });
+
   it("warns when a subcomponent parameter is clamped", () => {
     const scene = compose(`subcomponent "p":
   params:
@@ -775,7 +872,7 @@ build:
       "stone:w+glass:e",
     ]) {
       const [error] = parseDocument(`legend:\n  S = ${rhs}\n`, { isBlock }).errors;
-      expect(error?.message).toMatch(/in the slice cell/);
+      expect(error?.message).toMatch(/where you use it/);
       expect([error?.span?.line, error!.span!.end - error!.span!.start]).toEqual([2, rhs.length]);
     }
   });
@@ -847,6 +944,68 @@ build:
     expect(mobs.map((b) => b.properties.lift)).toEqual(["3", "0", "0", "0", "14"]);
   });
 
+  const mobsIn = (text: string) => {
+    const { cells, size, errors } = run(text);
+    const places = resolveBlocks(cells, size).blocks.map(({ id, properties: p }) =>
+      [id, p.facing, p.lift, p.east, p.south].filter((value) => value !== undefined).join(" "),
+    );
+    return { places, errors: errors.map((e) => e.message) };
+  };
+
+  it("seats the passengers of a boat, which turn along with it", () => {
+    const boats = (options: string) =>
+      mobsIn(`legend:
+  Bo = oak_boat
+  Wa = water
+subcomponent "boats":
+  slice { plane: xz }:
+    | Bo:n 1 | Bo:n 2 | Wa+Bo:n 3 |
+build:
+  insert "boats"${options}
+notes:
+  1 = { passengers: ["zombie"] }
+  2 = { passengers: ["zombie", "zombie"] } Two of them
+  3 = { passengers: ["warm_frog", "white_sheep"] }
+`);
+    const { places, errors } = boats("");
+    expect(errors).toEqual([]);
+    expect(places).toEqual([
+      "oak_boat north 0",
+      "zombie north -8.2",
+      "oak_boat north 0",
+      "zombie north -8.2 0 -3.2",
+      "zombie north -8.2 0 9.6",
+      "water",
+      "oak_boat north 0",
+      "warm_frog east 3 0 -6.4",
+      "white_sheep west 3 0 6.4",
+    ]);
+    const turned = boats(" { rotate: 90cw }").places;
+    expect(turned).toContain("zombie east -8.2 3.2 0");
+    expect(turned).toContain("zombie east -8.2 -9.6 0");
+  });
+
+  it("says what is wrong with the passengers of a boat", () => {
+    const wrong = (cell: string, note: string) =>
+      mobsIn(
+        `legend:\n  Bo = oak_boat\n  Zo = zombie\n  S = stone\nbuild:\n  slice:\n    | ${cell} |\nnotes:\n  1 = ${note}\n`,
+      ).errors.join();
+    const zombies = (count: number) => `{ passengers: [${Array(count).fill('"zombie"').join()}] }`;
+    expect(wrong("Bo:n 1", zombies(3))).toContain("a boat has room for 2 passengers");
+    expect(wrong("Bo:n 1", '{ passengers: ["iron_golem"] }')).toContain("too wide for a boat");
+    expect(wrong("Bo:n 1", '{ passengers: ["stone"] }')).toContain("not a mob");
+    expect(wrong("Bo:n 1", '{ passengers: "zombie" }')).toContain("must be a list of mobs");
+    expect(wrong("S 1", zombies(1))).toContain("only a boat can have");
+    expect(wrong("Bo:n+Zo:n", "x")).toContain('1 = { passengers: ["zombie"] } for Bo 1');
+  });
+
+  it("puts armadillos on the campfire that shares their cell", () => {
+    const { places } = mobsIn(
+      "legend:\n  Cf = campfire\n  Ar = scared_armadillo\nbuild:\n  slice:\n    | Cf+Ar |\n",
+    );
+    expect(places).toEqual(["campfire", "scared_armadillo south 7"]);
+  });
+
   it("connects panes to glass", () => {
     const { cells, size } = run(`legend:
   Gp = glass_pane
@@ -873,13 +1032,49 @@ build:
     expect(dust?.properties).toMatchObject({ north: "side", west: "side", east: "none" });
   });
 
+  it("gives dust that connects to nothing the shape of a plus, as in the game", () => {
+    const { cells, size } = run(`legend:
+  R = redstone_wire
+  S = stone
+build:
+  slice { plane: xy }:
+    | R |
+    | S |
+`);
+    const dust = resolveBlocks(cells, size).blocks.find(({ id }) => id === "redstone_wire");
+    const sides = { north: "side", east: "side", south: "side", west: "side" };
+    expect(dust?.properties).toMatchObject(sides);
+  });
+
+  it("stacks the layers of a flat slice down from the top one, and others away from the first", () => {
+    const layersOf = (plane: string) => {
+      const { cells } = run(`legend:
+  A = stone
+  B = dirt
+  C = glass
+build:
+  slice { plane: ${plane} }:
+    | A |
+
+    | B |
+
+    | C |
+`);
+      return ["stone", "dirt", "glass"].map((id) => cells.find(({ cell }) => cell.id === id)?.pos);
+    };
+    const layers = [0, 1, 2];
+    expect(layersOf("xz")).toEqual(layers.map((layer) => [0, 2 - layer, 0]));
+    expect(layersOf("xy")).toEqual(layers.map((layer) => [0, 0, layer]));
+    expect(layersOf("zy")).toEqual(layers.map((layer) => [layer, 0, 0]));
+  });
+
   it("shows the badge of a note in any layer of a slice, once for each note", () => {
     const { cells } = run(`legend:
   S = stone
 slice "layers" { plane: xz }:
-  | S 1 | S 2 |
-
   | S   | S 2 |
+
+  | S 1 | S 2 |
 build:
   insert "layers"
 notes:
@@ -888,8 +1083,8 @@ notes:
 `);
     const badges = cells.filter((c) => c.primarySlice && c.cell.notes.length);
     expect(badges.map((c) => [c.cell.notes, c.pos])).toEqual([
-      [[1], [0, 0, 0]],
       [[2], [1, 1, 0]],
+      [[1], [0, 0, 0]],
     ]);
   });
 
@@ -1053,5 +1248,54 @@ notes:
     ]);
     expect(run(src("a3")).errors).toEqual([]);
     expect(run(src("a3")).notes.get(1)?.inventory).toHaveLength(8);
+  });
+
+  it("puts the layers of a slice the other way round with a minus in its stack", () => {
+    const layers = (options: string) => {
+      const scene = run(`legend:
+  A = stone
+  B = glass
+  C = dirt
+build:
+  slice { ${options} }:
+    | A |
+
+    | B |
+
+    | C |
+`);
+      expect(scene.errors).toEqual([]);
+      return scene.cells.map(({ pos, cell }) => `${cell.id} ${pos.join()}`).sort();
+    };
+    for (const [plane, axis, inOrder, turned] of [
+      [
+        "xy",
+        "z",
+        ["dirt 0,0,2", "glass 0,0,1", "stone 0,0,0"],
+        ["dirt 0,0,0", "glass 0,0,1", "stone 0,0,2"],
+      ],
+      [
+        "zy",
+        "x",
+        ["dirt 2,0,0", "glass 1,0,0", "stone 0,0,0"],
+        ["dirt 0,0,0", "glass 1,0,0", "stone 2,0,0"],
+      ],
+      [
+        "xz",
+        "y",
+        ["dirt 0,0,0", "glass 0,1,0", "stone 0,2,0"],
+        ["dirt 0,2,0", "glass 0,1,0", "stone 0,0,0"],
+      ],
+    ] as const) {
+      expect(layers(`plane: ${plane}`)).toEqual(inOrder);
+      expect(layers(`plane: ${plane}, stack: ${axis}`)).toEqual(inOrder);
+      expect(layers(`plane: ${plane}, stack: -${axis}`)).toEqual(turned);
+    }
+    const wrong = run(
+      "legend:\n  A = stone\nbuild:\n  slice { plane: xz, stack: -z }:\n    | A |\n",
+    );
+    expect(wrong.errors.map(({ message }) => message)).toEqual([
+      "Line 4: the layers of a slice with plane: xz go along y, so its stack is y or -y.",
+    ]);
   });
 });

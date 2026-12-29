@@ -1,12 +1,14 @@
 // Context-aware autocomplete engine for v2 text schematics.
+import { isQuoteMark } from "./expr";
+import { allPotions, POTION_ITEMS } from "../minecraft/potions";
+import { itemTitle, titledItems, writeItem } from "../minecraft/titles";
 import { ATTRIBUTES, LAYOUTS, type Attribute } from "./tags";
 import { CARTS, RAILS } from "../minecraft/models/carts";
 import { FRAMES } from "../minecraft/models/frames";
-import { MOBS } from "../minecraft/models/mobs";
+import { fitsInBoat, MOBS } from "../minecraft/models/mobs";
 import { kindOf, LIQUIDS } from "./cell";
 import type { BlockstateSchema } from "../minecraft/resources";
 import {
-  hasBlocks,
   importedPart,
   type DocumentNode,
   type DocumentPart,
@@ -17,6 +19,7 @@ import {
 import { getBlockPropertyGroups, readCellProperties, type BlockPropertyGroups } from "./cell-props";
 import { isReadyMade, READY_MADE, SHAPE_PARAMS } from "./outlines";
 import { BLOCK_ALIASES } from "./parser";
+import { PLACING } from "./options";
 
 export type CompletionKind =
   | "keyword"
@@ -39,6 +42,8 @@ export interface CompletionItem {
   /** What can be written there, as code. Words in capitals stand for a value to fill in. */
   syntax?: string;
   kind: CompletionKind;
+  /** The item to draw, if the label is not its id. */
+  picture?: string;
 }
 
 export interface CompletionResult {
@@ -131,7 +136,7 @@ const TOP_LEVEL_ITEMS: CompletionItem[] = [
   {
     label: "shape",
     insertText:
-      'shape "" { plane: xz }:\n  draw "circle" { params: { width: 9 }, block: smooth_stone }',
+      'shape "" { plane: xz }:\n  draw "circle" { params: { size: 9 }, block: smooth_stone }',
     cursorOffset: 7,
     detail: "draw a circle, octagon or other shape",
     kind: "keyword",
@@ -149,6 +154,26 @@ const TOP_LEVEL_ITEMS: CompletionItem[] = [
     insertText: "notes:\n  1 = ",
     detail: "block annotations & inventories",
     kind: "keyword",
+  },
+];
+
+/** The ways to write an item that are checked, and that come with suggestions. */
+const ITEM_TAGS: CompletionItem[] = [
+  {
+    label: "id",
+    insertText: "id``",
+    cursorOffset: 3,
+    syntax: "id`ID`",
+    detail: "an item by its id",
+    kind: "function",
+  },
+  {
+    label: "item",
+    insertText: "item``",
+    cursorOffset: 5,
+    syntax: "item`TITLE`",
+    detail: "an item by its title",
+    kind: "function",
   },
 ];
 
@@ -217,6 +242,14 @@ const BUILTIN_PIPE_FNS: CompletionItem[] = [
     kind: "function",
   },
   {
+    label: "add",
+    insertText: 'add("", 1)',
+    cursorOffset: 5,
+    syntax: "add(LIST, ITEM, SLOTS)",
+    detail: "puts an item in that many more slots",
+    kind: "function",
+  },
+  {
     label: "pad",
     insertText: "pad(5)",
     cursorOffset: 4,
@@ -236,6 +269,46 @@ const BUILTIN_VARS: Record<string, string> = {
   "repeat-index-y": "which copy this is along y, from 0",
   "repeat-index-z": "which copy this is along z, from 0",
 };
+
+const PLANE: CompletionItem = {
+  label: "plane",
+  insertText: "plane: ",
+  syntax: "xy | xz | zy",
+  detail: "the way that it lies",
+  kind: "property",
+};
+const LAYER_STACK: CompletionItem = {
+  label: "stack",
+  insertText: "stack: ",
+  syntax: "x | -x | y | -y | z | -z",
+  detail: "which way its layers go, for y from the top down",
+  kind: "property",
+};
+const DIAGONALS: CompletionItem = {
+  label: "diagonals",
+  insertText: "diagonals: joined",
+  syntax: "open | joined",
+  detail: "whether blocks of the border may touch at only a corner",
+  kind: "property",
+};
+/** What a shape is made of. */
+const BLOCK_KEYS: CompletionItem[] = [
+  {
+    label: "block",
+    insertText: "block: ",
+    syntax: "BLOCK",
+    detail: "what all of it is made of",
+    kind: "property",
+  },
+  { label: "fill", insertText: "fill: ", syntax: "BLOCK", detail: "the inside", kind: "property" },
+  {
+    label: "border",
+    insertText: "border: ",
+    syntax: "BLOCK",
+    detail: "the edge",
+    kind: "property",
+  },
+];
 
 const INSERT_OPTION_KEYS: CompletionItem[] = [
   {
@@ -327,51 +400,38 @@ const INSERT_OPTION_KEYS: CompletionItem[] = [
   },
 ];
 
-const SLICE_OPTION_KEYS: CompletionItem[] = [
-  {
-    label: "plane",
-    insertText: "plane: ",
-    syntax: "xy | xz | zy",
-    detail: "the way that it lies",
-    kind: "property",
-  },
-  {
-    label: "at",
-    insertText: "at: [0, 0, 0]",
-    cursorOffset: 5,
-    syntax: "[X, Y, Z]",
-    detail: "position",
-    kind: "property",
-  },
-  {
-    label: "overlap",
-    insertText: "overlap: ",
-    syntax: "error | replace | keep",
-    detail: "when blocks are in the same place",
-    kind: "property",
-  },
-  {
-    label: "overlap-mode",
-    insertText: "overlap-mode: ",
-    syntax: "bounding-box | non-air",
-    detail: "what counts as overlap",
-    kind: "property",
-  },
-  {
-    label: "interactive",
-    insertText: "interactive: false",
-    syntax: "true | false",
-    detail: "whether you can point at it",
-    kind: "property",
-  },
+/** The options of an insert that names a shape. */
+const SHAPE_OPTION_KEYS: CompletionItem[] = [
+  ...INSERT_OPTION_KEYS,
+  PLANE,
+  ...BLOCK_KEYS,
+  DIAGONALS,
 ];
+
+const SLICE_OPTION_KEYS: CompletionItem[] = [
+  PLANE,
+  ...INSERT_OPTION_KEYS.filter(({ label }) => label !== "params"),
+];
+/** Those of a slice or shape with a name, which has no place of its own. */
+const DEFINITION_OPTION_KEYS = SLICE_OPTION_KEYS.filter(({ label }) => !PLACING.includes(label));
+/** A shape has no layers. */
+const withStack = (keys: CompletionItem[]) => [keys[0]!, LAYER_STACK, ...keys.slice(1)];
+
+const AS: CompletionItem = {
+  label: "as",
+  insertText: 'as ""',
+  cursorOffset: 4,
+  syntax: 'as "label"',
+  detail: "what to call it in the list of parts",
+  kind: "keyword",
+};
 
 const CONTAINER_OPTION_KEYS: CompletionItem[] = [
   {
     label: "stack",
     insertText: "stack: ",
     syntax: "x | -x | y | -y | z | -z",
-    detail: "puts its parts one after another",
+    detail: "puts its parts one after another, for y from the top down",
     kind: "property",
   },
   {
@@ -390,13 +450,6 @@ const CONTAINER_OPTION_KEYS: CompletionItem[] = [
   },
 ];
 
-const DIAGONALS: CompletionItem = {
-  label: "diagonals",
-  insertText: "diagonals: joined",
-  syntax: "open | joined",
-  detail: "whether blocks of the border may touch at only a corner",
-  kind: "property",
-};
 const STEP_AT: CompletionItem = {
   label: "at",
   insertText: "at: [0, 0]",
@@ -414,25 +467,20 @@ const STEP_PARAMS: CompletionItem = {
   kind: "property",
 };
 
+const STEP_REPEAT: CompletionItem = {
+  label: "repeat",
+  insertText: "repeat: ",
+  syntax: "N",
+  detail: "how many copies, which can differ by repeat-index",
+  kind: "property",
+};
+
 const DRAW_OPTION_KEYS: CompletionItem[] = [
   STEP_PARAMS,
-  {
-    label: "block",
-    insertText: "block: ",
-    syntax: "BLOCK",
-    detail: "what all of it is made of",
-    kind: "property",
-  },
-  { label: "fill", insertText: "fill: ", syntax: "BLOCK", detail: "the inside", kind: "property" },
-  {
-    label: "border",
-    insertText: "border: ",
-    syntax: "BLOCK",
-    detail: "the edge",
-    kind: "property",
-  },
+  ...BLOCK_KEYS,
   DIAGONALS,
   STEP_AT,
+  STEP_REPEAT,
 ];
 
 const PUNCH_OPTION_KEYS: CompletionItem[] = [
@@ -446,6 +494,7 @@ const PUNCH_OPTION_KEYS: CompletionItem[] = [
   },
   DIAGONALS,
   STEP_AT,
+  STEP_REPEAT,
 ];
 
 const POLYGON: CompletionItem = {
@@ -513,14 +562,14 @@ const OPTION_VALUES: Record<string, CompletionItem[]> = {
   ],
   plane: [
     { label: "xy", insertText: "xy", detail: "side view (stacks +z)", kind: "value" },
-    { label: "xz", insertText: "xz", detail: "top view (stacks +y)", kind: "value" },
+    { label: "xz", insertText: "xz", detail: "top view (stacks down)", kind: "value" },
     { label: "zy", insertText: "zy", detail: "depth side view (stacks +x)", kind: "value" },
   ],
   stack: [
     { label: "x", insertText: "x", detail: "+X (east)", kind: "value" },
     { label: "-x", insertText: "-x", detail: "-X (west)", kind: "value" },
-    { label: "y", insertText: "y", detail: "+Y (up)", kind: "value" },
-    { label: "-y", insertText: "-y", detail: "-Y (down)", kind: "value" },
+    { label: "y", insertText: "y", detail: "from the top down", kind: "value" },
+    { label: "-y", insertText: "-y", detail: "from the bottom up", kind: "value" },
     { label: "z", insertText: "z", detail: "+Z (south)", kind: "value" },
     { label: "-z", insertText: "-z", detail: "-Z (north)", kind: "value" },
   ],
@@ -580,8 +629,8 @@ const OPTION_VALUES: Record<string, CompletionItem[]> = {
 };
 
 const OPTION_KEYS = {
-  insert: INSERT_OPTION_KEYS,
-  slice: SLICE_OPTION_KEYS,
+  insert: SHAPE_OPTION_KEYS,
+  slice: withStack(SLICE_OPTION_KEYS),
   container: CONTAINER_OPTION_KEYS,
   param: PARAM_OPTION_KEYS,
   draw: DRAW_OPTION_KEYS,
@@ -601,7 +650,8 @@ export const describeShape = (name: string) => {
   if (name === POLYGON.label) return POLYGON;
   if (!isReadyMade(name)) return undefined;
   const { detail, params } = READY_MADE[name]!;
-  return { detail, syntax: `params: { ${params.map((param) => `${param}: N`).join(", ")} }` };
+  const takes = params.map((param) => `${param}: ${SHAPE_PARAMS[param].syntax}`).join(", ");
+  return { detail, syntax: `params: { ${takes} }` };
 };
 export const describeShapeParam = (name: string) =>
   SHAPE_PARAMS[name as keyof typeof SHAPE_PARAMS] as { detail: string } | undefined;
@@ -704,7 +754,7 @@ function openBraceIn(text: string): { at: number; direct: boolean } {
     if (quote) {
       if (ch === "\\") i++;
       else if (ch === quote) quote = "";
-    } else if (ch === '"' || ch === "'") quote = ch;
+    } else if (isQuoteMark(ch)) quote = ch;
     else if (ch === "{" || ch === "[" || ch === "(") open.push(i);
     else if (ch === "}" || ch === "]" || ch === ")") open.pop();
   }
@@ -754,6 +804,31 @@ function getScopedLegend(
     map.set(l.symbol, { symbol: l.symbol, blockId: bid, detail: bid || "local computed block" });
   }
   return [...map.values()];
+}
+
+/** The symbols of the legend, for where a block is named. */
+const symbolItems = (ctx: CompletionContext, sub: ActiveScope | undefined): CompletionItem[] =>
+  getScopedLegend(ctx.doc, sub).map(({ symbol, detail }) => ({
+    label: symbol,
+    insertText: symbol,
+    detail,
+    kind: "symbol",
+  }));
+
+/** The state of a block that is a value, as in `fill: Sa:u`. */
+function completeBlockValue(
+  before: string,
+  offset: number,
+  ctx: CompletionContext,
+  sub: ActiveScope | undefined,
+): CompletionResult | null | undefined {
+  const written = before.match(/(?:^|[\s([+])((\w+)(?::[\w*~=-]*)?(?:\[[^\]]*)?)$/);
+  if (!written || !/[:[]/.test(written[1]!)) return undefined;
+  const name = written[2]!;
+  const blocks = new Map(getScopedLegend(ctx.doc, sub).map((l) => [l.symbol, l.blockId]));
+  if (!blocks.has(name) && ctx.blockIds().includes(name))
+    blocks.set(name, BLOCK_ALIASES[name] ?? name);
+  return blocks.has(name) ? completeBlockState(written[1]!, offset, ctx, blocks) : undefined;
 }
 
 const SCOPE_QUALIFIER_ITEMS: CompletionItem[] = [
@@ -841,7 +916,7 @@ const importItems = (ctx: CompletionContext, write: (name: string) => string): C
     detail: `import ${path}`,
     kind: "variable" as const,
   })),
-  ...importedParts(ctx, write, ({ outline }) => !outline),
+  ...importedParts(ctx, write, () => true),
 ];
 
 /** The shapes that `draw` and `punch` can name: in a shape itself, those that come before it. */
@@ -852,19 +927,96 @@ function shapeItems(
 ): CompletionItem[] {
   const names = (ctx.doc?.shapes ?? []).flatMap(({ name }) => (name ? [name] : []));
   const own = within && names.includes(within) ? names.slice(0, names.indexOf(within)) : names;
-  const item = (label: string, detail: string): CompletionItem => ({
-    label,
-    insertText: write(label),
-    detail,
-    kind: "component",
-  });
   return [
-    ...own.map((name) => item(name, "local shape")),
-    ...Object.entries(READY_MADE)
-      .filter(([name]) => !own.includes(name))
-      .map(([name, { detail }]) => item(name, detail)),
+    ...ownAndReadyMade(own, write),
     ...importedParts(ctx, write, ({ kind }) => kind === "shape"),
   ];
+}
+
+const ownAndReadyMade = (own: string[], write: (name: string) => string, quoted = false) =>
+  [
+    ...own.map((name) => [name, "local shape"] as const),
+    ...Object.entries(READY_MADE)
+      .filter(([name]) => !own.includes(name))
+      .map(([name, { detail }]) => [name, detail] as const),
+  ].map(([name, detail]): CompletionItem => ({
+    label: quoted ? `"${name}"` : name,
+    insertText: write(name),
+    detail,
+    kind: "component",
+  }));
+
+/** The shapes that an `insert` can name, apart from those of an import. */
+const localShapes = (ctx: CompletionContext, write: (name: string) => string, quoted = false) =>
+  ownAndReadyMade(
+    (ctx.doc?.shapes ?? []).flatMap(({ name }) => name ?? []),
+    write,
+    quoted,
+  ).filter(({ label }) => !ctx.doc?.subcomponents.some(({ name }) => label === name));
+
+/** The items inside id`...` and item`...`. */
+function completeTagged(
+  before: string,
+  offset: number,
+  source: string,
+  ctx: CompletionContext,
+): CompletionResult | null {
+  const [, tag, q = ""] = before.match(/(?:^|[^\w`])(id|item)`([^`]*)$/) ?? [];
+  if (!tag) return null;
+  const potions = tag === "id" && completePotion(/`(?:minecraft:)?$/, before, offset, source);
+  if (potions) return potions;
+  const end = source[offset] === "`" ? "" : "`";
+  const items = rankAndFilter(
+    tag === "id"
+      ? ctx.itemIds().map((id) => ({
+          label: id,
+          insertText: `${id}${end}`,
+          detail: itemTitle(id),
+          kind: "item" as const,
+        }))
+      : titledItems().map((item) => {
+          const title = itemTitle(item.id, item.potion);
+          const picture = writeItem(item);
+          return { label: title, insertText: `${title}${end}`, kind: "item" as const, picture };
+        }),
+    q,
+  );
+  return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+}
+
+/** What is in a potion, after `splash_potion[`. What comes before the item has to end with `start`. */
+function completePotion(
+  start: RegExp,
+  before: string,
+  offset: number,
+  source: string,
+): CompletionResult | null {
+  const match = before.match(/^(.*?)([a-z_]+)\[((?:potion_contents=)?([a-z_]*))$/);
+  if (!match) return null;
+  const [, front = "", item = "", typed = "", q = ""] = match;
+  if (!POTION_ITEMS.has(item) || !start.test(front)) return null;
+  const isName = q === typed && "potion_contents".startsWith(q);
+  const items = rankAndFilter(
+    allPotions().map((id) => ({
+      label: id,
+      insertText: `potion_contents=${id}${source[offset] === "]" ? "" : "]"}`,
+      detail: itemTitle(item, id),
+      kind: "item" as const,
+      picture: writeItem({ id: item, potion: id }),
+    })),
+    isName ? "" : q,
+  );
+  return items.length ? { replaceStart: offset - typed.length, replaceEnd: offset, items } : null;
+}
+
+/** Does the last insert name a shape? Its options can be on later lines. */
+function insertsShape(before: string, ctx: CompletionContext): boolean {
+  const name = [...before.matchAll(/^\s*insert\s+(?:"([^"]*)")?/gm)].at(-1)?.[1];
+  if (!name || !ctx.doc) return false;
+  if (isReadyMade(name) || ctx.doc.shapes.some((shape) => shape.name === name)) return true;
+  const imported = importedPart(ctx.doc, name);
+  const parts = imported ? (ctx.resolveLibraryParts?.(imported.from.path) ?? []) : [];
+  return parts.some((part) => part.name === imported?.part && part.kind === "shape");
 }
 
 function rankAndFilter(items: CompletionItem[], prefix: string, limit = 30): CompletionItem[] {
@@ -1005,8 +1157,12 @@ function completeBlockState(
   offset: number,
   ctx: CompletionContext,
   legend?: Map<string, string>,
+  source = "",
 ): CompletionResult | null | undefined {
   const blockOf = (name: string) => (legend ? legend.get(name) : name);
+
+  const potions = completePotion(/:[neswud]?=$/, cellBefore, offset, source);
+  if (potions) return potions;
 
   // Item IDs inside an item frame `If:e=item` or `Cm:w+If:e=item`
   const frameItemMatch = cellBefore.match(/(?:^|\s|\+)([A-Za-z0-9_]+):[neswud]?=([a-z0-9_]*)$/i);
@@ -1117,6 +1273,9 @@ export function getCompletions(
   // Never auto-pop inside comments
   if (trimmedBefore.startsWith("#")) return null;
 
+  const tagged = completeTagged(lineBefore, offset, source, ctx);
+  if (tagged) return tagged;
+
   // 1. Header value completion (`tier: ...`, `tags: ...`)
   if (indent === 0) {
     const tierMatch = lineBefore.match(/^tier:\s*([a-z-]*)$/i);
@@ -1167,7 +1326,8 @@ export function getCompletions(
         section === "shape"
           ? ctx.doc?.shapes.find(({ name }) => name === rawTarget)
           : findActiveSubcomponent(ctx.doc, rawTarget);
-      const isReady = !localSub && section === "shape" && isReadyMade(rawTarget);
+      const isAlias = section !== "shape" && ctx.doc?.imports.some((i) => i.alias === rawTarget);
+      const isReady = !localSub && !isAlias && isReadyMade(rawTarget);
       let paramNames: string[] = [];
       const imported = ctx.doc && importedPart(ctx.doc, rawTarget);
       if (localSub?.params?.length) {
@@ -1208,12 +1368,20 @@ export function getCompletions(
       if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
     }
 
+    const inState = completeBlockValue(insideBrace, offset, ctx, activeSub);
+    if (inState !== undefined) return inState;
+
     // Option value position: `key: <val>`
     const valMatch = insideBrace.match(/(?:^|[,{])\s*([a-z-]+)\s*:\s*([a-z0-9_-]*)$/i);
     if (valMatch) {
       const key = valMatch[1]!.toLowerCase();
       const q = valMatch[2]!;
-      const enumOpts = OPTION_VALUES[key];
+      let enumOpts = OPTION_VALUES[key];
+      if (key === "stack" && /^\s*slice\b/.test(lineBefore)) {
+        const plane = lineBefore.match(/\bplane:\s*(xz|zy)\b/)?.[1];
+        const axis = plane === "xz" ? "y" : plane === "zy" ? "x" : "z";
+        enumOpts = enumOpts?.filter(({ label }) => label.endsWith(axis));
+      }
       if (enumOpts) {
         const items = rankAndFilter(enumOpts, q);
         if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
@@ -1229,7 +1397,9 @@ export function getCompletions(
       const q = braceExprWord[1]!;
       const pool: CompletionItem[] = [
         ...collectScopeVarItems(ctx.doc, activeSub, true),
+        ...symbolItems(ctx, activeSub),
         ...SCOPE_QUALIFIER_ITEMS,
+        ...ITEM_TAGS,
         ...BUILTIN_PIPE_FNS,
         ...ctx.blockIds().map((id) => ({
           label: id,
@@ -1250,15 +1420,20 @@ export function getCompletions(
         -1,
       );
       const stepOptions = step?.[1] === "punch" ? PUNCH_OPTION_KEYS : DRAW_OPTION_KEYS;
+      const inFlat = /^\s*\w+\s+["']/.test(lineBefore) ? DEFINITION_OPTION_KEYS : SLICE_OPTION_KEYS;
       const pool =
         section === "params"
           ? PARAM_OPTION_KEYS
           : /^\s*(?:slice|shape)\b/i.test(lineBefore)
-            ? SLICE_OPTION_KEYS
+            ? /^\s*slice\b/i.test(lineBefore)
+              ? withStack(inFlat)
+              : inFlat
             : /^\s*(?:subcomponent|build)\b/i.test(lineBefore)
               ? CONTAINER_OPTION_KEYS
               : section !== "shape"
-                ? INSERT_OPTION_KEYS
+                ? insertsShape(source.slice(0, offset), ctx)
+                  ? SHAPE_OPTION_KEYS
+                  : INSERT_OPTION_KEYS
                 : stepOptions.filter((item) => item !== STEP_PARAMS || !step?.[2]);
       const items = rankAndFilter(pool, q);
       if (items.length) return { replaceStart: offset - q.length, replaceEnd: offset, items };
@@ -1338,7 +1513,7 @@ export function getCompletions(
     const scopedLegend = getScopedLegend(ctx.doc, inSubcomponent ? activeSub : undefined);
     const legendMap = new Map(scopedLegend.map((l) => [l.symbol, l.blockId]));
 
-    const inState = completeBlockState(cellBefore, offset, ctx, legendMap);
+    const inState = completeBlockState(cellBefore, offset, ctx, legendMap, source);
     if (inState !== undefined) return inState;
 
     // 6c. Legend symbol at start of cell (or after `+` rider)
@@ -1394,13 +1569,29 @@ export function getCompletions(
     }
   }
 
+  // 6b. Between the layers of a slice
+  if (section === "slice") {
+    const q = lineBefore.match(/^\s+([a-z]*)$/i)?.[1];
+    if (q !== undefined && "as".startsWith(q) && (explicit || q))
+      return { replaceStart: offset - q.length, replaceEnd: offset, items: [AS] };
+  }
+
   // 7. Inside `build:` / `subcomponent:`
   if (section === "build" || section === "subcomponent") {
+    // Before the options: a label for what is placed
+    const labelMatch = lineBefore.match(
+      /^\s*(?:insert\s+(?:"[^"]*"|[^\s"{]+)|slice|shape)\s+([a-z]*)$/i,
+    );
+    if (labelMatch && "as".startsWith(labelMatch[1]!) && (explicit || labelMatch[1])) {
+      const q = labelMatch[1]!;
+      return { replaceStart: offset - q.length, replaceEnd: offset, items: [AS] };
+    }
+
     // 7a. Inside quoted insert target: `insert "<caret>"`
     const quotedInsert = lineBefore.match(/^\s*insert\s+"([^"]*)$/i);
     if (quotedInsert) {
       const q = quotedInsert[1]!;
-      const inState = completeBlockState(q, offset, ctx);
+      const inState = completeBlockState(q, offset, ctx, undefined, source);
       if (inState !== undefined) return inState;
       const hasClosingQuote = source[offset] === '"';
       const quote = hasClosingQuote ? "" : '"';
@@ -1433,15 +1624,7 @@ export function getCompletions(
           kind: "component",
         });
       }
-      for (const shape of ctx.doc?.shapes ?? []) {
-        if (!shape.name || !hasBlocks(shape, ctx.doc!.shapes)) continue;
-        candidates.push({
-          label: shape.name,
-          insertText: `${shape.name}${quote}`,
-          detail: "local shape",
-          kind: "component",
-        });
-      }
+      candidates.push(...localShapes(ctx, (name) => `${name}${quote}`));
       candidates.push(...importItems(ctx, (name) => `${name}${quote}`));
       for (const entry of ctx.libraryEntries()) {
         candidates.push({
@@ -1487,16 +1670,8 @@ export function getCompletions(
           kind: "component",
         });
       }
-      for (const shape of ctx.doc?.shapes ?? []) {
-        if (!shape.name || !hasBlocks(shape, ctx.doc!.shapes)) continue;
-        const name = `"${shape.name}"`;
-        candidates.push({
-          label: name,
-          insertText: name,
-          detail: "local shape",
-          kind: "component",
-        });
-      }
+      candidates.push(...localShapes(ctx, (name) => `"${name}"`, true));
+      candidates.push(...symbolItems(ctx, activeSub));
       const items = rankAndFilter(candidates, q);
       return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
     }
@@ -1515,14 +1690,16 @@ export function getCompletions(
         },
         {
           label: "slice",
-          insertText: "slice { plane: xy }:\n    | ",
-          detail: "inline anonymous slice",
+          insertText: 'slice as "" { plane: xy }:\n    | ',
+          cursorOffset: 10,
+          detail: "place layers of blocks here",
           kind: "keyword",
         },
         {
           label: "shape",
-          insertText: "shape { plane: xz }:\n    draw ",
-          detail: "inline anonymous shape",
+          insertText: 'shape as "" { plane: xz }:\n    draw ',
+          cursorOffset: 10,
+          detail: "draw a shape here",
           kind: "keyword",
         },
       ];
@@ -1557,7 +1734,7 @@ export function getCompletions(
   const inPoints = section === "shape" && /\bpolygon\b|^\s*[[\]]/.test(lineBefore);
   if (section === "derived" || section === "params" || section === "notes" || inPoints) {
     // Item IDs inside `stack("...")` or `inventory: ["..."]`
-    const itemStrMatch = lineBefore.match(/(?:stack\(|inventory:\s*\[[^\]]*)"([a-z0-9_]*)$/i);
+    const itemStrMatch = lineBefore.match(/(?:stack\(|add\(|inventory:\s*\[[^\]]*)"([a-z0-9_]*)$/i);
     if (itemStrMatch) {
       const q = itemStrMatch[1]!;
       const hasClosingQuote = source[offset] === '"';
@@ -1567,6 +1744,26 @@ export function getCompletions(
           insertText: hasClosingQuote ? id : `${id}"`,
           detail: "item",
           kind: "item" as const,
+        })),
+        q,
+      );
+      return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;
+    }
+
+    // Potions inside `"splash_potion[..."`
+    const potions = completePotion(/"(?:minecraft:)?$/, lineBefore, offset, source);
+    if (potions) return potions;
+
+    // Mobs inside `passengers: ["..."]`
+    const mobMatch = lineBefore.match(/passengers:\s*\[[^\]]*"([a-z0-9_]*)$/i);
+    if (mobMatch) {
+      const q = mobMatch[1]!;
+      const items = rankAndFilter(
+        [...MOBS].filter(fitsInBoat).map((id) => ({
+          label: id,
+          insertText: source[offset] === '"' ? id : `${id}"`,
+          detail: "mob",
+          kind: "block" as const,
         })),
         q,
       );
@@ -1600,7 +1797,7 @@ export function getCompletions(
             }))
           : [];
       const items = rankAndFilter(
-        [...vars, ...SCOPE_QUALIFIER_ITEMS, ...BUILTIN_PIPE_FNS, ...blocks],
+        [...vars, ...SCOPE_QUALIFIER_ITEMS, ...ITEM_TAGS, ...BUILTIN_PIPE_FNS, ...blocks],
         q,
       );
       return items.length ? { replaceStart: offset - q.length, replaceEnd: offset, items } : null;

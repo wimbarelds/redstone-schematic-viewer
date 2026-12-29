@@ -44,7 +44,7 @@ slice "carry" { plane: zy }:
 
 # Stops the carry during a reset, through the line below the digits
 subcomponent "carry-stop":
-  slice { plane: xy }:
+  slice as "stop" { plane: xy }:
     | A    | .     |
     | R:*9 | .     |
     | A    | Rt:e- |
@@ -54,7 +54,7 @@ subcomponent "carry-stop":
 
 # Fills up all digits, through the line over them, until they wrap to 0
 subcomponent "reset" { overlap-mode: non-air }:
-  slice "reset-button" { plane: zy }:
+  slice as "reset-button" { plane: zy, at: [0, 2, 0] }:
     | R    | .    | .     | .       | .      |
     | A    | .    | .     | .       | .      |
     | Ob:u | .    | .     | .       | .      |
@@ -62,40 +62,36 @@ subcomponent "reset" { overlap-mode: non-air }:
     | G    | G    | H:s   | Cr:un 5 | Bt:s 4 |
     | .    | .    | .     | Ss:u    | .      |
 
-  slice "reset-done" { plane: zy }:
+  slice as "reset-done" { plane: zy, at: [1, 2, 1] }:
     | Cr:s 6 | Cm:s* | Cm:e* |
     | .      | Ss:u  | Ss:u  |
 
-  insert "reset-button" { at: [0, 2, 0] }
-  insert "reset-done" { at: [1, 2, 1] }
   insert "carry-stop" { at: [2, 0, 3] }
   insert "redstone_wire" { at: [1, 7, 0], repeat: { x: 2 + 2 * digits } }
   insert "glass" { at: [1, 6, 0], repeat: { x: 3 } }
   insert "glass" { at: [5, 6, 0], repeat: { x: digits - 1 }, repeat-gap: { x: 1 } }
 
 subcomponent "slow-clock":
-  slice { plane: xz, at: [0, 1, 0] }:
+  slice as "loop" { plane: xz, at: [0, 1, 0] }:
     | .    | Rt:n- | Rp:e3   | Rp:e2 | R |
     | Ob:w | N:*   | Rp:w2=* | Rp:w2 | R |
-  slice { plane: zy, at: [2, 0, 2] }:
+  slice as "lever" { plane: zy, at: [2, 0, 2] }:
     | Rp:n* | A | Lv:s* 8 |
     | G     | . | .       |
   insert "glass" { at: [2, 0, 0], repeat: { x: 3, z: 2 } }
   insert "brown_carpet" { at: [1, 2, 1] }
 
 subcomponent "clocks":
-  slice "clock-line" { plane: xz }:
-    | A    | G | G | G |
-    | G    | . | . | . |
-
+  slice as "clock-line" { plane: xz, at: [0, 1, 0] }:
     | Pr:n | R | R | R |
     | Pr:n | . | . | . |
 
-  slice "fast-clock" { plane: zy }:
+    | A    | G | G | G |
+    | G    | . | . | . |
+
+  slice as "fast-clock" { plane: zy, at: [3, 3, 0] }:
     | A | Ob:n | . | Ob:s | Sp:n | A | Lv:s 7 |
 
-  insert "clock-line" { at: [0, 1, 0] }
-  insert "fast-clock" { at: [3, 3, 0] }
   insert "slow-clock" { at: [1, 0, 2] }
 
 build { overlap-mode: non-air }:

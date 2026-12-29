@@ -40,9 +40,22 @@ function completeAt(sourceWithCaret: string, explicit = false) {
 }
 
 describe("getCompletions", () => {
+  it("offers a label for what is placed, and only the options that a definition has", () => {
+    const labels = (source: string) => completeAt(source)?.items.map(({ label }) => label) ?? [];
+    expect(labels('build:\n  insert "glass" a<caret>')).toEqual(["as"]);
+    expect(labels("build:\n  slice a<caret>")).toEqual(["as"]);
+    expect(labels("build:\n  slice { plane: xz }:\n    a<caret>")).toEqual(["as"]);
+    expect(labels('slice "a" { i<caret> }:')).toEqual(["interactive", "plane", "stack"]);
+    expect(labels('slice "a" { rep<caret> }:')).toEqual([]);
+    expect(labels('slice "a" { st<caret> }:')).toEqual(["stack"]);
+    expect(labels('shape "a" { st<caret> }:')).toEqual([]);
+    expect(labels('slice "a" { plane: xz, stack: <caret> }:')).toEqual(["y", "-y"]);
+    expect(labels('build:\n  slice as "a" { ro<caret> }:')[0]).toBe("rotate");
+  });
+
   it("only suggests options that exist", () => {
     for (const [of, header] of [
-      ["slice", 'slice "a" { '],
+      ["slice", 'build:\n  slice as "a" { '],
       ["build", "build { "],
       ["insert", 'build:\n  insert "stone" { '],
       ["param", "params:\n  a = 1 { "],
@@ -116,6 +129,27 @@ describe("getCompletions", () => {
 
     const itemRes = completeAt('notes:\n  1 = { inventory: [stack("cobble<caret>"');
     expect(itemRes?.items.some((i) => i.label === "cobblestone")).toBe(true);
+
+    const inNote = (text: string) =>
+      completeAt(`notes:\n  1 = { inventory: [] >> add(${text}<caret>, 2) }`);
+    expect(inNote("ite")?.items[0]).toMatchObject({ label: "item", insertText: "item``" });
+    expect(inNote("id`hay_b")?.items[0]).toMatchObject({
+      insertText: "hay_block`",
+      detail: "Hay Bale",
+    });
+    expect(inNote("id`splash_potion[inf")?.items[0]?.label).toBe("infested");
+    expect(inNote("item`splash potion of inf")?.items[0]).toMatchObject({
+      insertText: "Splash Potion of Infestation`",
+      picture: "splash_potion[potion_contents=infested]",
+    });
+    expect(inNote("item`Music Disc")).toBeNull();
+
+    for (const typed of ["", "inf", "potion_contents=", "potion_contents=inf"]) {
+      const potions = completeAt(`notes:\n  1 = { inventory: ["splash_potion[${typed}<caret>"`);
+      const infested = potions?.items.find((i) => i.label === "infested");
+      expect(infested?.insertText).toBe("potion_contents=infested]");
+      expect(infested?.detail).toBe("Splash Potion of Infestation");
+    }
   });
 
   it("returns grouped blockstate properties immediately when typing an exact slice symbol", () => {
@@ -303,5 +337,6 @@ build:
     expect(labels('"oak_stairs:<caret>"')).toContain("su");
     expect(labels('"oak_stairs[shape=str<caret>"')).toEqual(["straight"]);
     expect(labels('"item_frame:e=diamond_sw<caret>"')).toEqual(["diamond_sword"]);
+    expect(labels('"item_frame:e=potion[infes<caret>"')).toEqual(["infested"]);
   });
 });

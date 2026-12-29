@@ -130,13 +130,12 @@ type Size = Record<"width" | "height" | "corner", number>;
 export interface ReadyMade {
   /** What it is, for a tooltip. */
   detail: string;
-  params: Array<keyof Size>;
+  params: Array<"size" | "corner">;
   outline: (size: Size) => Outline;
 }
 
-export const SHAPE_PARAMS: Record<keyof Size, { detail: string; syntax: string }> = {
-  width: { syntax: "N", detail: "how wide it is" },
-  height: { syntax: "N", detail: "how high it is, or the same as its width" },
+export const SHAPE_PARAMS: Record<"size" | "corner", { detail: string; syntax: string }> = {
+  size: { syntax: "N | [N, N]", detail: "how many blocks it is along each axis of its plane" },
   corner: { syntax: "N", detail: "how much is cut off each corner" },
 };
 
@@ -158,22 +157,22 @@ const half = (size: number) => Math.floor((size - 1) / 2);
 export const READY_MADE: Record<string, ReadyMade> = {
   rectangle: {
     detail: "with straight corners",
-    params: ["width", "height"],
+    params: ["size"],
     outline: ({ width, height }) => cutCorners(width, height, 0, 0),
   },
   diamond: {
     detail: "with its points in the middle of each side",
-    params: ["width", "height"],
+    params: ["size"],
     outline: ({ width, height }) => cutCorners(width, height, half(width), half(height)),
   },
   octagon: {
     detail: "a rectangle with its corners cut off",
-    params: ["width", "height", "corner"],
+    params: ["size", "corner"],
     outline: ({ width, height, corner }) => cutCorners(width, height, corner, corner),
   },
   circle: {
-    detail: "round, or an ellipse if its height differs",
-    params: ["width", "height"],
+    detail: "round, or an ellipse if its sides differ",
+    params: ["size"],
     outline: ({ width, height }) => ellipse(width, height),
   },
 };

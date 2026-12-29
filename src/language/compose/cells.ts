@@ -1,8 +1,10 @@
 import { CARTS, RAILS } from "../../minecraft/models/carts";
 import { FRAMES } from "../../minecraft/models/frames";
-import { MOBS } from "../../minecraft/models/mobs";
-import type { Inventory, Stack } from "../../minecraft/items";
-import { isBareState, isChest, kindOf, LIQUIDS, type Cell, type Dir } from "../cell";
+import { BOATS } from "../../minecraft/models/boats";
+import { boatOf, fitsInBoat, MOBS } from "../../minecraft/models/mobs";
+import type { Inventory } from "../../minecraft/items";
+import { readId, readItem, readTitle, splitQuantity, writeItem } from "../../minecraft/titles";
+import { isBareState, isChest, kindOf, LIQUIDS, type Cell, type Dir, type Note } from "../cell";
 import type { Diagnostic, ExprNode, Span } from "../ast";
 import {
   EvalError,
@@ -85,7 +87,7 @@ function extractRawProps(
       }
       const k = trimmed.slice(0, eq).trim();
       const v = trimmed.slice(eq + 1).trim();
-      if (!/^[a-z0-9_]+$/i.test(k) || !/^[a-z0-9_]+$/i.test(v)) {
+      if (!/^[a-z0-9_]+$/i.test(k) || !/^[a-z0-9_-]+$/i.test(v)) {
         errors.push({
           message: `Line ${span.line} "${input}": invalid blockstate "${trimmed}".`,
           span,
@@ -101,17 +103,56 @@ function extractRawProps(
   };
 }
 
+export interface CellContext {
+  legend: Map<string, string>;
+  isBlock: (id: string) => boolean;
+  isItem: (id: string) => boolean;
+  /** The states of a block, with the values that each can have. */
+  statesOf?: (id: string) => Map<string, string[]>;
+  /** The names that have a value here, such as those of params. */
+  names?: string[];
+  allowDirectBlockId?: boolean;
+}
+
+/** What is wrong with the states between brackets, if the block cannot have them. */
+function wrongState(
+  id: string,
+  rawProps: Record<string, string>,
+  { statesOf, names = [] }: CellContext,
+): string | undefined {
+  const states = statesOf?.(id);
+  if (!states) return undefined;
+  for (const [key, value] of Object.entries(rawProps)) {
+    if (FRAMES.has(id) && key === "potion_contents") continue;
+    const values = states.get(key);
+    if (!values) {
+      const known = [...states.keys()].join(", ");
+      return `${id} has no state "${key}". ${known ? `It has ${known}.` : "It has none."}`;
+    }
+    if (values.includes(value)) continue;
+    const name = names.find((name) => name.toLowerCase() === value);
+    if (name) return `put braces around a name to use its value: [${key}={${name}}].`;
+    return `${key} of ${id} cannot be "${value}". It can be ${values.join(", ")}.`;
+  }
+  return undefined;
+}
+
+/** Writes the id of what is in a frame, if that is a title: a param can have either. */
+function withFrameId(token: string): string {
+  const [, before, title] = token.match(/^(.*=)([A-Z][^=[\]]*)$/) ?? [];
+  const item = title ? readTitle(title) : "";
+  return typeof item === "string" ? token : before + writeItem(item);
+}
+
 export function parseCellToken(
-  token: string,
+  rawToken: string,
   notes: number[],
-  legend: Map<string, string>,
-  isBlock: (id: string) => boolean,
-  isItem: (id: string) => boolean,
   span: Span,
   errors: Diagnostic[],
-  canWaterlog: (id: string) => boolean,
-  allowDirectBlockId = false,
+  context: CellContext,
 ): Cell | null {
+  const { legend, isBlock, isItem, statesOf, allowDirectBlockId = false } = context;
+  const token = withFrameId(rawToken);
   const fail = (message: string) => {
     errors.push({ message: `Line ${span.line} "${token}": ${message}`, span });
     return null;
@@ -140,7 +181,10 @@ export function parseCellToken(
       allowDirectBlockId ? `"${symbol}" is not a block.` : `"${symbol}" is not in the legend.`,
     );
 
-  if (inWater && !canWaterlog(id)) return fail(`${id} cannot be waterlogged.`);
+  const wrong = rawProps && wrongState(id, rawProps, context);
+  if (wrong) return fail(wrong);
+  if (inWater && statesOf && !statesOf(id).has("waterlogged"))
+    return fail(`${id} cannot be waterlogged.`);
   const kind = kindOf(id);
   const bare = isBareState(id, state);
   const dir = bare ? "" : state.charAt(0);
@@ -148,7 +192,8 @@ export function parseCellToken(
   if (dir && LIQUIDS.has(id)) return fail(`${id} takes a level from 0 (source) to 15.`);
   if (dir && !ALL_DIRS.includes(dir)) return fail("direction must be one of n e s w u d.");
   if (kind) {
-    if (!dir && kind.dirs && !kind.optional) {
+    // The game's own notation has it among the states: hopper[facing=east].
+    if (!dir && kind.dirs && !kind.optional && !rawProps?.facing) {
       return fail(`${id} needs a direction (${kind.dirs.split("").join(" ")}).`);
     }
     if (dir && !kind.dirs.includes(dir)) {
@@ -196,8 +241,13 @@ export function parseCellToken(
         : "the top of a crafter that faces sideways is always up.",
     );
   }
-  if (FRAMES.has(id) && setting && !isItem(setting.slice(1))) {
-    return fail(`"${setting.slice(1)}" is not a Minecraft item id.`);
+  if (FRAMES.has(id) && (setting || rawProps?.potion_contents)) {
+    const contents = rawProps?.potion_contents;
+    const item = readId(
+      setting.slice(1) + (contents ? `[potion_contents=${contents}]` : ""),
+      isItem,
+    );
+    if (typeof item === "string") return fail(item);
   }
 
   const cell: Cell = {
@@ -217,17 +267,28 @@ export function parseCellToken(
       legend.get(cartSymbol) ??
       (allowDirectBlockId && isBlock(cartSymbol) ? cartSymbol : undefined);
     if (cartId && FRAMES.has(cartId)) {
-      const written = cartState.match(/^([neswud])?(?:=([a-z0-9_]+))?$/);
+      const written = cartState.match(/^([neswud])?(?:=([a-z0-9_]+(?:\[.*\])?))?$/);
       if (more.length || !written) return fail("a frame is written like If:e or If:e=diamond.");
-      const [, frameDir = "s", item = ""] = written;
-      if (item && !isItem(item)) return fail(`"${item}" is not a Minecraft item id.`);
-      cell.frame = { id: cartId, dir: frameDir, item };
+      const [, frameDir = "s", held] = written;
+      const item = held ? readId(held, isItem) : { id: "" };
+      if (typeof item === "string") return fail(item);
+      cell.frame = {
+        id: cartId,
+        dir: frameDir,
+        item: item.id,
+        ...(item.potion && { potion: item.potion }),
+      };
       return cell;
     }
     const cartDir = cartState;
     if (cartId && MOBS.has(cartId)) {
       if (more.length || cartDir.length > 1 || (cartDir && !HORIZONTAL.includes(cartDir))) {
         return fail("a mob can only face n e s w.");
+      }
+      if (BOATS.has(id)) {
+        return fail(
+          `what is in a boat goes in a note: 1 = { passengers: ["${cartId}"] } for ${symbol} 1.`,
+        );
       }
       cell.mob = { id: cartId, dir: cartDir as Dir | "" };
       return cell;
@@ -243,17 +304,41 @@ export function parseCellToken(
   return cell;
 }
 
-export function evalInventoryObject(
+export const hasBoat = (cell: Cell) => boatOf(cell) !== undefined;
+
+function readPassengers(value: Value, span: Span, errors: Diagnostic[]): string[] | undefined {
+  const fail = (message: string) => void errors.push({ message, span });
+  if (!Array.isArray(value)) return fail('passengers must be a list of mobs, such as ["zombie"].');
+  if (value.length > 2) return fail("a boat has room for 2 passengers.");
+  const ids = value.map((entry) =>
+    typeof entry === "string" ? entry.replace(/^minecraft:/, "") : describeValue(entry),
+  );
+  const wrong = ids.find((id) => !fitsInBoat(id));
+  if (wrong === undefined) return ids;
+  return fail(
+    MOBS.has(wrong) && !BOATS.has(wrong)
+      ? `"${wrong}" is too wide for a boat.`
+      : `"${wrong}" is not a mob that can be drawn.`,
+  );
+}
+
+/** What a note says between braces: the inventory of a block, or the passengers of a boat. */
+export function evalNoteContents(
   expr: ExprNode,
   env: EvalEnv,
   isItem: (id: string) => boolean,
   errors: Diagnostic[],
-): Inventory | undefined {
+): Pick<Note, "inventory" | "passengers"> | undefined {
   try {
     const raw = evalExpr(expr, env);
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !("inventory" in raw)) {
+    const isObject = typeof raw === "object" && raw !== null && !Array.isArray(raw);
+    if (isObject && "passengers" in raw) {
+      const passengers = readPassengers(raw.passengers as Value, expr.span, errors);
+      return passengers && { passengers };
+    }
+    if (!isObject || !("inventory" in raw)) {
       errors.push({
-        message: "Note object must look like { inventory: [...] }.",
+        message: "Note object must look like { inventory: [...] } or { passengers: [...] }.",
         span: expr.span,
       });
       return undefined;
@@ -282,11 +367,9 @@ export function evalInventoryObject(
         continue;
       }
       if (isSlotValue(entry)) {
-        if (!isItem(entry.id)) {
-          errors.push({ message: `"${entry.id}" is not a Minecraft item id.`, span: expr.span });
-          continue;
-        }
-        inv.push({ id: entry.id, count: entry.count } as Stack);
+        const item = readItem(entry.id, isItem);
+        if (typeof item === "string") errors.push({ message: item, span: expr.span });
+        else inv.push({ ...item, count: entry.count });
         continue;
       }
       if (typeof entry === "string") {
@@ -294,25 +377,13 @@ export function evalInventoryObject(
           inv.push(null);
           continue;
         }
-        const m = entry.match(/^(?:minecraft:)?([a-z0-9_]+)(?::(\d+))?$/);
-        if (!m) {
-          errors.push({
-            message: `"${entry}" is not written as item_id:quantity.`,
-            span: expr.span,
-          });
-          continue;
-        }
-        const [, id, countStr = "1"] = m;
-        if (!isItem(id)) {
-          errors.push({ message: `"${id}" is not a Minecraft item id.`, span: expr.span });
-          continue;
-        }
+        const [name, countStr = "1"] = splitQuantity(entry);
+        const item = readItem(name, isItem);
         const count = Number(countStr);
-        if (count < 1 || count > 99) {
+        if (typeof item === "string") errors.push({ message: item, span: expr.span });
+        else if (count < 1 || count > 99)
           errors.push({ message: `"${entry}" needs a quantity from 1 to 99.`, span: expr.span });
-          continue;
-        }
-        inv.push({ id, count });
+        else inv.push({ ...item, count });
         continue;
       }
       errors.push({
@@ -320,7 +391,7 @@ export function evalInventoryObject(
         span: expr.span,
       });
     }
-    return inv;
+    return { inventory: inv };
   } catch (e) {
     if (e instanceof EvalError) errors.push({ message: e.message, span: e.span });
     return undefined;

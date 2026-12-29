@@ -120,10 +120,9 @@ export function parseRawCellToken(blockId: string, rawToken: string): ParsedCell
       const eq = part.indexOf("=");
       if (eq > 0) {
         const k = part.slice(0, eq).trim().toLowerCase();
-        const v = part
-          .slice(eq + 1)
-          .trim()
-          .toLowerCase();
+        const written = part.slice(eq + 1).trim();
+        // The name of a param, as in facing={output}, can have capitals.
+        const v = written.includes("{") ? written : written.toLowerCase();
         if (k && v) rawProps[k] = v;
       }
     }

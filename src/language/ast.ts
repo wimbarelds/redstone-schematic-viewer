@@ -45,6 +45,8 @@ export type ExprNode =
   | { kind: "null"; span: Span }
   | { kind: "ident"; name: string; span: Span }
   | { kind: "scoped-ident"; scope: ScopeQualifier; name: string; span: Span }
+  /** A block as in a slice, with what shares its cell: `Sa:u`, `Cb[lit=true]`, `Cf:e+Ar:n`. */
+  | { kind: "cell"; blocks: Array<{ name: string; nameSpan: Span; state: string }>; span: Span }
   | { kind: "placeholder"; span: Span }
   | { kind: "angle"; degrees: 0 | 90 | 180 | 270; raw: string; span: Span }
   | { kind: "unary"; op: UnaryOp; operand: ExprNode; span: Span }
@@ -84,9 +86,16 @@ export type SignedAxis = "x" | "-x" | "y" | "-y" | "z" | "-z";
 export type OverlapPolicy = "error" | "replace" | "keep";
 export type OverlapMode = "bounding-box" | "non-air";
 
+/** Which item of its value a name stands for, as in `[wide, deep] = size`. */
+export interface ItemOf {
+  index: number;
+  count: number;
+}
+
 export interface ParamDeclNode {
   name: string;
   nameSpan: Span;
+  item?: ItemOf;
   defaultValue: ExprNode;
   options?: OptionsBagNode;
   span: Span;
@@ -95,6 +104,7 @@ export interface ParamDeclNode {
 export interface DerivedDeclNode {
   name: string;
   nameSpan: Span;
+  item?: ItemOf;
   expr: ExprNode;
   span: Span;
 }
@@ -130,13 +140,23 @@ export interface RawGridRow {
   span: Span;
 }
 
+/** What `as "..."` calls something, for people to read. */
+export interface LabelNode {
+  text: string;
+  span: Span;
+}
+
 export interface SliceNode {
   kind: "slice";
+  /** What an insert places it by. One that is placed where it is written has none. */
   name?: string;
   nameSpan?: Span;
+  label?: LabelNode;
   options?: OptionsBagNode;
   /** Blank-line-separated layers stacked along the plane's implicit orthogonal axis. */
   layers: RawGridRow[][];
+  /** Labels between the layers. Each is for the layers from `from` on, up to the next label. */
+  layerLabels?: Array<LabelNode & { from: number }>;
   span: Span;
 }
 
@@ -144,6 +164,7 @@ export interface InsertNode {
   kind: "insert";
   /** String literal ("ab", "smooth_stone") or variable expression (clock, floor-block). */
   target: ExprNode;
+  label?: LabelNode;
   options?: OptionsBagNode;
   span: Span;
 }
@@ -163,6 +184,7 @@ export interface ShapeNode {
   kind: "shape";
   name?: string;
   nameSpan?: Span;
+  label?: LabelNode;
   options?: OptionsBagNode;
   params?: ParamDeclNode[];
   derived?: DerivedDeclNode[];
@@ -194,7 +216,7 @@ export interface BuildNode {
 
 export interface NoteDeclNode {
   number: number;
-  inventoryExpr?: ExprNode;
+  contentsExpr?: ExprNode;
   text: string;
   span: Span;
 }

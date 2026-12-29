@@ -19,7 +19,10 @@ interface Face {
 export interface BlockModelElement {
   from: number[];
   to: number[];
-  rotation?: { origin: Triple; axis: Axis; angle: number; rescale?: boolean };
+  rotation?:
+    | { origin: Triple; axis: Axis; angle: number; rescale?: boolean }
+    /** Around more than one axis, x first. */
+    | { origin: Triple; angles: Triple };
   faces?: Partial<Record<Direction, Face>>;
   /** Has all faces lit as if they face this way. Dust, torches and plants are as bright as the top of a block. */
   shade_direction_override?: Direction;
@@ -218,11 +221,18 @@ export class BlockModel {
 
     const matrix = mat4.create();
     if (rotation) {
-      const { axis, angle, rescale } = rotation;
       const origin = vec3.fromValues(...rotation.origin);
       mat4.translate(matrix, matrix, origin);
-      mat4.rotate(matrix, matrix, glMatrix.toRadian(angle), AXES[axis]);
-      if (rescale) mat4.scale(matrix, matrix, RESCALE[axis]);
+      if ("angles" in rotation) {
+        const [x, y, z] = rotation.angles;
+        mat4.rotateZ(matrix, matrix, glMatrix.toRadian(z));
+        mat4.rotateY(matrix, matrix, glMatrix.toRadian(y));
+        mat4.rotateX(matrix, matrix, glMatrix.toRadian(x));
+      } else {
+        const { axis, angle, rescale } = rotation;
+        mat4.rotate(matrix, matrix, glMatrix.toRadian(angle), AXES[axis]);
+        if (rescale) mat4.scale(matrix, matrix, RESCALE[axis]);
+      }
       mat4.translate(matrix, matrix, vec3.negate(origin, origin));
     }
     return transformed(quads, matrix);

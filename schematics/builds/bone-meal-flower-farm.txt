@@ -31,33 +31,30 @@ legend:
 
 # Each side pushes once its own edge of the field is grass, so the two sides take turns
 subcomponent "field" { overlap: replace, overlap-mode: non-air }:
-  slice "west" { plane: xy }:
+  insert "grass_block" { at: [3, 1, 1], repeat: { x: 9, z: 9 } }
+
+  slice as "west" { plane: xy, at: [0, 0, 1], repeat: { z: 9 } }:
     | R | T | P:e |
     | S | . | .   |
 
-  slice "west-input" { plane: xy }:
+  slice as "west-input" { plane: xy, at: [0, 0, 10] }:
     | R | Rp:w | R | R |
     | S | S    | S | S |
 
-  slice "east" { plane: xy }:
+  slice as "east" { plane: xy, at: [13, 0, 1], repeat: { z: 9 } }:
     | P:w | T | R |
     | .   | . | S |
 
-  slice "east-input" { plane: xy }:
+  slice as "east-input" { plane: xy, at: [12, 0, 10] }:
     | R | R | Rp:e | R |
     | S | S | S    | S |
 
-  insert "grass_block" { at: [3, 1, 1], repeat: { x: 9, z: 9 } }
-  insert "west" { at: [0, 0, 1], repeat: { z: 9 } }
-  insert "west-input" { at: [0, 0, 10] }
-  insert "east" { at: [13, 0, 1], repeat: { z: 9 } }
-  insert "east-input" { at: [12, 0, 10] }
   insert "white_stained_glass" { at: [3, 2, 0], repeat: { x: 10, z: 2 }, repeat-gap: { z: 9 } }
   insert "white_stained_glass" { at: [3, 2, 1], repeat: { x: 2, z: 9 }, repeat-gap: { x: 8 } }
 
 # Turns both bulbs on or off. The torches only power the grass above them while the bulbs are off
 subcomponent "switch" { overlap: replace, overlap-mode: non-air }:
-  slice "rails" { plane: xy }:
+  slice as "rails" { plane: xy, at: [0, 0, 2] }:
     | .    | .    | .    | N 1  | .    | .    | .    | .    | .    | .    |
     | .    | .    | .    | Ob:d | .    | .    | .    | .    | .    | .    |
     | Bu:* | .    | .    | Ob:d | .    | .    | .    | .    | .    | Bu:* |
@@ -65,23 +62,15 @@ subcomponent "switch" { overlap: replace, overlap-mode: non-air }:
     | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e |
     | S    | S    | S    | S    | S    | S    | S    | S    | S    | S    |
 
-  slice "torch" { plane: zy }:
+  slice as "torch" { plane: zy, at: [0, 2, 0], repeat: { x: 2 }, repeat-gap: { x: 8 } }:
     | Rt:u- | .     |
     | S     | Cm:n* |
     | .     | S     |
 
-  insert "rails" { at: [0, 0, 2] }
-  insert "torch" { at: [0, 2, 0], repeat: { x: 2 }, repeat-gap: { x: 8 } }
-
 # Every move of the grass fires the dispenser. The two observers only click together when the bone meal runs out
 # and there are bone blocks left
 subcomponent "bone-meal" { overlap: replace, overlap-mode: non-air }:
-  slice "clock" { plane: xy }:
-    | R    | Cm:w | Cr:n 3 | H:w  | .     | .     | .    |
-    | S    | S    | Ob:u   | Ph:w | Sp:w* | Rp:w* | Rt:s |
-    | Sp:e | Ob:d | .      | .    | .     | S     | .    |
-
-  slice "supply" { plane: xy }:
+  slice as "supply" { plane: xy }:
     | Ob:d | .     | Ds:u | Cm:e | S    | R | R |
     | S    | Rp:e  | Dr:u | S    | Cm:e | S | G |
     | .    | S     | .    | .    | S    | . | . |
@@ -94,8 +83,11 @@ subcomponent "bone-meal" { overlap: replace, overlap-mode: non-air }:
     | .    | S     | H:n  | G    | G    | G | S |
     | .    | .     | .    | .    | .    | . | . |
 
-  insert "supply"
-  insert "clock" { at: [0, 0, 3] }
+  slice as "clock" { plane: xy, at: [0, 0, 3] }:
+    | R    | Cm:w | Cr:n 3 | H:w  | .     | .     | .    |
+    | S    | S    | Ob:u   | Ph:w | Sp:w* | Rp:w* | Rt:s |
+    | Sp:e | Ob:d | .      | .    | .     | S     | .    |
+
   insert "hopper:n" { at: [3, 2, 4], repeat: { z: 3 } }
   insert "barrel:u" { at: [3, 3, 6] }
 
@@ -106,5 +98,5 @@ build { overlap: replace, overlap-mode: non-air }:
 
 notes:
   1 = Click to start or stop
-  2 = { inventory: pad([], 9, null) }
-  3 = { inventory: pad([""], 9, null) }
+  2 = { inventory: [] >> add(null, 9) }
+  3 = { inventory: [""] >> add(null, 8) }

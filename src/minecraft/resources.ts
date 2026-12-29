@@ -12,7 +12,7 @@ import uvMap from "../../mcmeta/atlas/packed.json";
 import atlasUrl from "../../mcmeta/atlas/packed.png";
 import { CARTS, cartDefinition, cartModels } from "./models/carts";
 import { chestDefinitions, chestModels } from "./models/chests";
-import { frameItem, type PixelsOf } from "./models/frame-items";
+import { frameItem, frameTints, type PixelsOf } from "./models/frame-items";
 import { frameModel, frameVariants } from "./models/frames";
 import { allMobDefinitions, allMobModels, MOBS } from "./models/mobs";
 import { sheepTints } from "./models/sheep";
@@ -87,8 +87,6 @@ export function blockstateSchema(id: string): BlockstateSchema {
   schemaCache.set(id, res);
   return res;
 }
-
-export const canWaterlog = (id: string) => blockstateSchema(id).properties.has("waterlogged");
 
 /** Returns known blockstate property names and their possible values for a Minecraft block ID. */
 export function blockstateProperties(id: string): Map<string, string[]> {
@@ -217,7 +215,7 @@ function buildResources(atlas: HTMLImageElement, overlay?: ResourceOverlay): Res
   for (const [id, json] of [...chestDefinitions, ...skullDefinitions, ...allMobDefinitions])
     definitions["minecraft:" + id] = BlockDefinition.fromJson(json);
 
-  Object.assign(BlockColors, sheepTints);
+  Object.assign(BlockColors, sheepTints, frameTints);
 
   definitions["minecraft:shulker_box"] = BlockDefinition.fromJson(shulkerDefinition);
 

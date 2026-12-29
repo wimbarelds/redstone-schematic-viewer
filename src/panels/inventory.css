@@ -63,3 +63,25 @@
     text-shadow: 2px 2px #3f3f3f;
   }
 }
+
+/* Who goes in a boat: the mobs, an arrow and the boat. */
+.passengers {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  margin-block: 4px;
+
+  img {
+    width: 32px;
+    height: 32px;
+  }
+  svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    opacity: 0.7;
+  }
+}

@@ -48,6 +48,27 @@ export function readSignedAxis(node: ExprNode, errors: Diagnostic[]): SignedAxis
   return null;
 }
 
+/**
+ * Whether the layers of a slice go the other way than they do without a `stack:`: `xy` to the south, `zy` to the east,
+ * and `xz` from the top down, which is `y` as it is in a build.
+ */
+export function readLayersReversed(
+  node: ExprNode | undefined,
+  plane: Plane,
+  errors: Diagnostic[],
+): boolean {
+  const written = node && readSignedAxis(node, errors);
+  if (!written) return false;
+  const axis = plane === "xy" ? "z" : plane === "xz" ? "y" : "x";
+  if (written === axis) return false;
+  if (written === `-${axis}`) return true;
+  errors.push({
+    message: `the layers of a slice with plane: ${plane} go along ${axis}, so its stack is ${axis} or -${axis}.`,
+    span: node.span,
+  });
+  return false;
+}
+
 export function readRotate(
   node: ExprNode | undefined,
   env: EvalEnv,

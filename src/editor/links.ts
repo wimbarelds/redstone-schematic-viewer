@@ -13,6 +13,7 @@ import type { TokenizeOptions } from "../language/highlight";
 import { BLOCK_ALIASES } from "../language/parser";
 import type { Definition, Mention } from "../language/references";
 import { materialName } from "../minecraft/materials";
+import { itemTitle, readItem, writeItem } from "../minecraft/titles";
 import { codeHtml } from "../ui/code";
 import { escape } from "../ui/elements";
 import type { Box } from "../ui/tooltip";
@@ -73,7 +74,7 @@ interface Known {
   isBlock: (id: string) => boolean;
   isItem: (id: string) => boolean;
   icon: (id: string) => string;
-  itemIcon: (id: string) => string;
+  itemIcon: (id: string, potion?: string) => string;
 }
 
 /** What a name is that no schematic defines, if it is anything. */
@@ -84,8 +85,8 @@ export function describeMention({ kind, name, of }: Mention, known: Known): stri
     const shown = lines.filter(Boolean).map((line) => `<div>${line}</div>`);
     return `<div class="text origin">${titled(name, what)}${shown.join("")}</div>`;
   };
-  const picture = (id: string, what: string, icon: string) =>
-    `<div class="text origin pictured"><img alt="" src="${icon}"><div>${titled(materialName(id), what)}<div><code>${escape(id)}</code></div></div></div>`;
+  const picture = (id: string, what: string, icon: string, title = materialName(id)) =>
+    `<div class="text origin pictured"><img alt="" src="${icon}"><div>${titled(title, what)}<div><code>${escape(id)}</code></div></div></div>`;
   switch (kind) {
     case "function":
       return words("function", describeFunction(name));
@@ -97,8 +98,12 @@ export function describeMention({ kind, name, of }: Mention, known: Known): stri
       return words(name === "polygon" ? "shape" : "ready-made shape", describeShape(name));
     case "shape-param":
       return words("param of a ready-made shape", describeShapeParam(name));
-    case "item":
-      return known.isItem(name) ? picture(name, "item", known.itemIcon(name)) : undefined;
+    case "item": {
+      const item = readItem(name, known.isItem);
+      if (typeof item === "string") return undefined;
+      const { id, potion } = item;
+      return picture(writeItem(item), "item", known.itemIcon(id, potion), itemTitle(id, potion));
+    }
     case "word": {
       const id = Object.hasOwn(BLOCK_ALIASES, name) ? BLOCK_ALIASES[name] : name;
       return known.isBlock(id)

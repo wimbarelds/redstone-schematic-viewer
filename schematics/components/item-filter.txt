@@ -5,24 +5,34 @@ layout: vertical
 author: ImpulseSV
 tags: sorting
 
+params:
+  target = item`Iron Ingot`
+  stack-size = 64 { options: [64, 16] } # of the target: 16 for ender pearls, for example
+  filter = item`Copper Nugget`
+  output-facing = "down" { options: ["down", "east", "west", "north", "south"] }
+  repeat-with-comparator = false # can be useful to limit signal strength bleed of nearby redstone
+  add-itemframe = false
+
+derived:
+  # One more of these gives the signal that opens the hoppers
+  filter-amount = stack-size == 64 ? 41 : 10
+
 legend:
   H  = hopper
   S  = smooth_stone
   C  = comparator
-  r  = repeater
+  r  = repeat-with-comparator ? comparator : repeater
   R  = redstone_wire
   T  = redstone_torch
-  Ch = chest
 
 build:
-  slice { plane: xy }:
-    | H:s   | .     | .    | .    | . |
-    | H:w 1 | C:e=* | R:*2 | R:*1 | . |
-    | H:d   | S     | S    | S    | R |
-    | H:d   | T:w   | S    | r:w1 | S |
-    | H:d   | .     | .    | S    | . |
-    | Ch 2  | .     | .    | .    | . |
+  slice as "filter" { plane: xy }:
+    | H:e 1                     | C:e=* | R:*2 | R:*1 | . |
+    | H:d                       | S     | S    | S    | R |
+    | H[facing={output-facing}] | T:w   | S    | r:w  | S |
+    | H[facing={output-facing}] | .     | .    | S    | . |
+
+  insert "item_frame:u=" + target as "item-frame" { at: [0, 4, 0], repeat: { x: add-itemframe ? 1 : 0 } }
 
 notes:
-  1 = { inventory: ['cobblestone:41', 'name_tag', 'name_tag', 'name_tag', 'name_tag'] } Filter hopper: 41 of the item to sort, plus 1 each of 4 renamed blockers
-  2 = Sorted items end up here
+  1 = { inventory: [target + ":" + filter-amount, filter, filter, filter, filter] } Filter hopper: the item to sort, plus 4 slots with 1 filter item
