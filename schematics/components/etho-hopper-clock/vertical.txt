@@ -1,0 +1,43 @@
+# Hopper clock (Etho)
+variant: vertical
+tier: component
+category: clocks
+layout: vertical
+author: Etho
+tags: timing
+
+params:
+  delay-ticks = 64 { min: 0, max: 2560, step: 8 }
+
+derived:
+  items = delay-ticks / 8
+    >> round
+    >> clamp(0, 320)
+  # What a comparator makes of that many items in a hopper
+  signal = 1 + floor(items * 14 / 320)
+
+legend:
+  H  = hopper
+  C  = comparator
+  R  = redstone_wire
+  SP = sticky_piston
+  PH = piston_head
+  B  = redstone_block
+  S  = smooth_stone
+
+slice "running" { plane: xy }:
+  | R:*{signal} | SP:e* | PH:e  | B 2 | SP:w | R |
+  | S           | C:w*  | H:e 1 | H:w | C:e  | S |
+  | .           | S     | .     | .   | S    | . |
+
+slice "empty" { plane: xy }:
+  | R | SP:e | B 2   | .   | SP:w | R |
+  | S | C:w  | H:e 1 | H:w | C:e  | S |
+  | . | S    | .     | .   | S    | . |
+
+build:
+  insert items > 0 ? "running" : "empty" as "clock"
+
+notes:
+  1 = { inventory: [stack("cobblestone", items) >> pad(5)] } Put items in one hopper only. Half a period is 0.4s (4 redstone ticks) per item
+  2 = Locks one hopper at a time. Take the output from this block moving

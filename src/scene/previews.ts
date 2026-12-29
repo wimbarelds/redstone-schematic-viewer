@@ -6,7 +6,7 @@ import { frameOf } from "../minecraft/models/frames";
 import { isItem } from "../minecraft/items";
 import { listMaterials } from "../minecraft/materials";
 import type { View } from "../language/cell";
-import { canWaterlog, isBlock } from "../minecraft/resources";
+import { blockstateProperties, isBlock } from "../minecraft/resources";
 import type { DocumentNode } from "../language/ast";
 import { composeDocument, type ComposedScene } from "../language/compose";
 
@@ -41,7 +41,7 @@ const compose = (doc: DocumentNode) =>
     resolveSchematic: (path) => resolveLibraryDocument(path, isBlock),
     isBlock,
     isItem,
-    canWaterlog,
+    statesOf: blockstateProperties,
   });
 
 export function createPreviews(cb: PreviewCallbacks) {
@@ -61,7 +61,7 @@ export function createPreviews(cb: PreviewCallbacks) {
       if (frame) cb.ensureFrame(frame.id, frame.item);
     }
     const view = viewOf(doc, composed.size);
-    const { size, blocks } = resolveBlocks(composed.cells, composed.size, view === "top");
+    const { size, blocks } = resolveBlocks(composed.cells, composed.size);
     return { size, view, blocks, paramNames: composed.params.map((p) => p.name) };
   }
 

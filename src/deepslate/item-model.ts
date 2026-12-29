@@ -40,14 +40,19 @@ export function itemParts(json: Json | undefined, place: "gui" | "fixed" = "gui"
   }
 }
 
-export function itemQuads(json: Json | undefined, resources: Atlas & BlockModels): Quad[] {
+/** The quads of an item in a slot, with the colour of what is in it if that is a potion. */
+export function itemQuads(
+  json: Json | undefined,
+  resources: Atlas & BlockModels,
+  potion?: number,
+): Quad[] {
   return itemParts(json).flatMap((part) => {
     const model = resources.getBlockModel(Identifier.parse(part.base ?? part.model));
     if (!model) return [];
     const tints: Json[] = part.tints ?? [];
     const quads = part.base
       ? specialItem(part.model, resources)
-      : model.quads(resources, {}, (i) => (tints[i] ? tintOf(tints[i]) : [1, 1, 1]));
+      : model.quads(resources, {}, (i) => (tints[i] ? tintOf(tints[i], potion) : [1, 1, 1]));
     const matrix = model.slotTransform();
     // The foot of a bed is a block away from its head.
     const [x, y, z] = (!part.base && part.transformation?.translation) || [0, 0, 0];
@@ -56,8 +61,22 @@ export function itemQuads(json: Json | undefined, resources: Atlas & BlockModels
   });
 }
 
-function tintOf({ type, value, default: standard }: Json): Color {
+const isTinted = ({ type }: Json) => plain(type) !== "constant";
+
+/** The layers of an item that have a colour of their own. */
+export const tintedLayers = ({ tints = [] }: Json): boolean[] => tints.map(isTinted);
+
+/** That colour, of which an item has one at most. */
+export function itemTint(json: Json | undefined, potion?: number): Color {
+  const tint = itemParts(json, "fixed")
+    .flatMap(({ tints = [] }) => tints)
+    .find(isTinted);
+  return tint ? tintOf(tint, potion) : [1, 1, 1];
+}
+
+function tintOf({ type, value, default: standard }: Json, potion?: number): Color {
   if (plain(type) === "grass") return GRASS;
+  if (plain(type) === "potion" && potion !== undefined) return rgb(potion);
   const color = plain(type) === "constant" ? value : standard;
   return Array.isArray(color) ? (color as Color) : rgb(color ?? 0);
 }

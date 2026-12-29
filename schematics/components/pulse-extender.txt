@@ -1,0 +1,35 @@
+# Pulse extender
+tier: component
+category: signals
+layout: horizontal
+tags: timing, pulse
+
+description:
+  Keeps a pulse going for about 1.5 seconds longer for each comparator. The input pulse has to be at least 2
+  gameticks for each comparator: a shorter one does not fill the loop, which makes the output flicker.
+
+params:
+  x = 3 { min: 3, max: 9 }
+  z = 2 { min: 2, max: 9 }
+
+legend:
+  C = comparator
+  R = redstone_wire
+  S = smooth_stone
+
+build:
+  insert "rectangle" as "floor" { plane: xz, params: { size: [x, z] }, border: S }
+
+  # The last side has one comparator less: without two dusts in a row the pulse would never end
+  shape as "loop" { plane: xz, at: [0, 1, 0] }:
+    draw "rectangle" { params: { size: [x, z] }, border: R }
+    draw "rectangle" { params: { size: [x - 2, 1] }, at: [1, 0], block: C:e= }
+    draw "rectangle" { params: { size: [x - 2, 1] }, at: [1, z - 1], block: C:w= }
+    draw "rectangle" { repeat: z - 2, params: { size: 1 }, at: [0, 1 + repeat-index], block: C:n= }
+    draw "rectangle" { repeat: max(0, z - 3), params: { size: 1 }, at: [x - 1, 1 + repeat-index], block: C:s= }
+
+  slice as "corner" { plane: xz, at: [x - 1, 1, 0], overlap: replace }:
+    | S 1 |
+
+notes:
+  1 = Solid block lets signal strength decay by only 1 per loop instead of 2

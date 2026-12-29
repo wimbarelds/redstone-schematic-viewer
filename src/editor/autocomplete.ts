@@ -85,7 +85,7 @@ export function attachAutocomplete(
 
   function positionPopup() {
     const coords = editor.getCaretCoords();
-    const maxW = mode === "slice" ? 420 : 320;
+    const maxW = 420;
     const maxH = mode === "slice" ? 340 : 236;
     const left = Math.max(8, Math.min(coords.left, window.innerWidth - maxW - 8));
     const spaceBelow = window.innerHeight - coords.bottom - 8;
@@ -107,7 +107,8 @@ export function attachAutocomplete(
     const { replaceStart, replaceEnd } = currentList;
     const text = editor.textarea.value;
     // A name between quotes is complete once it is picked, so typing goes on after the closing quote.
-    const closesQuote = text[replaceStart - 1] === '"' && text[replaceEnd] === '"';
+    const closesQuote =
+      ['"', "`"].includes(text[replaceStart - 1]!) && text[replaceEnd] === text[replaceStart - 1];
     const nextCursor =
       replaceStart + (item.cursorOffset ?? item.insertText.length + (closesQuote ? 1 : 0));
     close();
@@ -147,7 +148,7 @@ export function attachAutocomplete(
         image.className = "ac-picture";
         if (image instanceof HTMLImageElement) {
           image.alt = "";
-          image.dataset[item.kind === "item" ? "item" : "icon"] = item.label;
+          image.dataset[item.kind === "item" ? "item" : "icon"] = item.picture ?? item.label;
         }
         btn.append(image);
       }

@@ -990,7 +990,9 @@ export class Viewer {
   /** A small picture of one block, for the legend. Small models are enlarged to fill it. */
   snapshot(id: string, properties: Record<string, string>) {
     const block = { pos: [0, 0, 0] as Vec, id, properties };
-    const steps = this.snapshotSteps([1, 1, 1], "side", [block], 320, 320);
+    // Some mobs are taller than a block.
+    const height = Math.ceil(hitboxOf(block)?.[1][1] ?? 1);
+    const steps = this.snapshotSteps([1, height, 1], "side", [block], 320, 320);
     let step = steps.next();
     while (!step.done) step = steps.next();
     return cropped(step.value, 80);

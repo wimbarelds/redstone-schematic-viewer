@@ -23,10 +23,11 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app h
 - Sections use space indentation (`description:`, `imports:`, `params:`, `derived:`, `legend:`, `slice`, `shape`, `subcomponent`, `build:`, `notes:`). Tabs are rejected to avoid misaligned grids.
 - `description:` is free text: nothing in it is parsed, not even `#`. It is one block of prose for the whole schematic, while `notes:` belong to blocks.
 - Blank lines are allowed between sections — both at the document root and inside a `subcomponent` body.
-- Inside a `slice` body, blank lines separate stacked layers along the plane's orthogonal axis (`+z` for `xy`, `+y` for `xz`, `+x` for `zy`).
+- Inside a `slice` body, blank lines separate stacked layers along the plane's orthogonal axis (`+z` for `xy`, `+x` for `zy`). Those of `xz` go down, so that the top layer comes first: up in the build is up in the text, as with the rows of `xy` and `zy`. `stack:` with a minus turns the order of the layers around (`{ plane: xy, stack: -z }`), so that a slice can follow the direction of the `stack:` it is in. It is written out and not taken over from there, as the same slice would otherwise change with its place. `at:` stays the lowest corner.
+- **What is above in the text is above in the build**, also in a `stack: y`: its first part is on top, and so is the first copy of a `repeat: 5` in it. `stack: -y` is the other way round. A `repeat: { y: 5 }`, or a repeat outside of a stack, still goes up from its place, as `at:` is the lowest corner.
 - **Top-down reading & declare-before-use:**
   - **Canonical top-level order:** header (`#`, `tier`, `variant`, `category`, `layout`, `author`, `tags`) → `description:` → `imports:` → `params:` → `derived:` → `legend:` → definitions (`slice`, `shape` and `subcomponent`, which may interleave) → `build:` → `notes:`.
-  - **Canonical `subcomponent` order:** `params:` → `derived:` → `legend:` → local named `slice`s → composition body (`insert` / inline anonymous `slice:`). `imports:` is top-level only.
+  - **Canonical `subcomponent` order:** `params:` → `derived:` → `legend:` → local named `slice`s → composition body (`insert`, and slices and shapes that are placed where they are written). `imports:` is top-level only.
   - **Out-of-order sections produce a hard error.**
   - **Options that do not exist are errors**, everywhere, and the message lists the ones that do.
   - **A name is declared once per scope** (`imports:` aliases, `params:` and `derived:` share one). Shadowing a name from an enclosing scope is fine; the scope qualifiers reach past it.
@@ -81,7 +82,7 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app h
 
 ### Scoped `subcomponent`s (mini-documents)
 
-- A `subcomponent` is a reusable assembly that mirrors the structure of a document: it may declare its own indented `params:`, `derived:`, `legend:`, and local named `slice`s alongside inline anonymous `slice:` blocks and `insert` statements.
+- A `subcomponent` is a reusable assembly that mirrors the structure of a document: it may declare its own indented `params:`, `derived:`, `legend:`, and local named `slice`s alongside `insert` statements and the slices and shapes that it places directly.
 - A `subcomponent` declares its own inputs and defaults in `params:` so reading the definition tells you its interface without hunting through call sites.
 - **Lexical scoping (not dynamic scoping):**
   - Identifier resolution order inside a `subcomponent` is strictly lexical:
@@ -133,7 +134,7 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app h
 - **Local vs. shared:** building blocks that stand on their own live as their own schematics, imported via top-level `imports:`. A `subcomponent` belongs to its file, but other files can use it.
 - **Parts of an import:** `insert "fan.inner-loop"` places one subcomponent or named slice of the schematic imported as `fan`.
   - Every named part can be used, without marking it as shared. Renaming one breaks the files that use it, with an error that lists the parts there are.
-  - Scoping stays lexical: a part sees the legend, notes and parameter defaults of the file it was written in. `params:` only reaches the parameters that the subcomponent itself declares.
+  - Scoping stays lexical: a part sees the legend, notes and parameter defaults of the file it was written in. Of the notes, only the inventories and passengers show in the file that imports it: those are part of the build, while the text is about using the part by itself. `params:` only reaches the parameters that the subcomponent itself declares.
   - The dot was chosen over a part in the path (`"components/fan#inner-loop"`) and a list (`inner-loop from "..."`), as it leaves `imports:` as it was and suits autocomplete.
 
 ### Implicit 1×1×1 block components
@@ -144,14 +145,17 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app h
 ### Shapes
 
 - A `shape` is a definition like a `slice` or `subcomponent`, drawn by `draw` and `punch` lines that are read as `insert` is: first what, then options in braces.
-- **A name in quotes with `params:`, not a function:** `draw "octagon" { params: { width: 41 } }` instead of `octagon(41)`. Functions are built in, take values by position and only calculate, while shapes are defined in schematics and take their params by name. The order of params has no meaning, imports work as for any part (`draw "castle.tower"`), and a param can hold the name of a shape. There is one form only, although the function is shorter.
+- **A name in quotes with `params:`, not a function:** `draw "octagon" { params: { size: 41 } }` instead of `octagon(41)`. Functions are built in, take values by position and only calculate, while shapes are defined in schematics and take their params by name. The order of params has no meaning, imports work as for any part (`draw "castle.tower"`), and a param can hold the name of a shape. There is one form only, although the function is shorter.
 - `polygon` is a word of the language and not a shape, as it takes points instead of params.
 - **`block:` is for all of it, `fill:` and `border:` for a part of it.** Giving only one of the two leaves the other as it was, and `block:` next to them is an error, as it would have to mean the rest. A `punch` has nothing to fill, so it only takes a `border:`.
-- **Blocks are written in full**, as with `insert`: the symbols of the legend are only for the cells of slices.
+- **Blocks are written as in a slice**, also in `insert` and `params:`: `fill: Sa:u`, `insert G`. A symbol is a value like the name of a block, so it has no quotes. In quotes it is a text, which a rename or a check of the names would miss, so that is an error. An entry of the legend itself still names only a block.
+- **`insert` draws a shape directly**, with `plane:` and the blocks among its options, so that a shape that is used once needs no definition. The options belong to the `insert` and not to `params:`, as in `draw`.
+- **`size: [5, 3]`, not a width and a height:** in a flat shape there is no height, and which way the width goes depends on the plane. The two numbers follow the letters of the plane, as `at:` does. One number is for both.
 - **`diagonals: open | joined`** says how a border goes round a corner of blocks. The extra blocks of `joined` go inwards, so that a shape keeps its size, and around a hole they go outwards, so that the hole does. Where two straight sides meet, the corner is always there.
 - **A shape with blocks needs a `plane:`.** Most shapes are floors, while slices are mostly walls, so any default would be wrong half of the time. An outline lies the way of the shape that draws it.
-- **A shape is drawn with the blocks it has**, and `block:`, `fill:` and `border:` give it others, so that what you see of a shape by itself is what you get. A shape without blocks is an outline: it cannot be inserted, as there is nothing to place. The ready-made shapes are outlines.
+- **A shape is drawn with the blocks it has**, and `block:`, `fill:` and `border:` give it others, so that what you see of a shape by itself is what you get. A shape without blocks is an outline, which needs blocks from the `draw` or `insert` that uses it. The ready-made shapes are outlines.
 - **A `corner` that does not fit is an error if the line has only numbers.** With a param or a formula in it, the line can be right for other values, so it is cut off as far as there is room.
+- **`repeat:` of a `draw` or `punch` is only a number.** An `insert` also says which way its copies go, but in a shape everything is centered, so copies differ by what `repeat-index` does in their size, blocks or `at:`. That is enough for rings (water that flows in from a rim) and for rows (`at: [3 * repeat-index, 0]`).
 - The ready-made shapes behave as if they were written in the language, and a shape of the same name replaces one.
 
 ### `build:`
@@ -159,6 +163,16 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app h
 - **Everything that is placed is in a `build:`**, also a single slice. A lone slice used to count as the build, which was an exception to learn, and it stopped being one as soon as another part was added.
 - **A file with only named parts can go without it**, as a collection for others to import. The Viewer shows the parts next to each other, and inserting such a file as a whole is an error that lists them.
 - A slice or shape without a name outside of a `build:` or `subcomponent` is an error, but is still shown while you write.
+
+### Names and labels
+
+- **A name after the word is for `insert` to use, and `as "..."` is a label on what is placed.** `slice "stop"` defines, `slice as "stop"` places. Most slices are used once, so they need no `insert`, and still have something to be called by in the list of parts and the Composer.
+- `define slice "stop"` next to `slice "stop"` was the alternative. At top level everything is a definition, so there it would be on every slice, shape and subcomponent, or `slice "stop"` would mean something else in a subcomponent.
+- Placing a slice only if nothing inserts it was another. Turning an `insert` into a comment would then make the slice show up somewhere else.
+- **What is placed directly takes the options of an `insert`**, such as `at:`, `repeat:` and `rotate:`. On a slice with a name they are an error, as its place is up to each `insert`.
+- **A label in a slice goes on for the layers after it**, up to the next label, so that a part can be several layers high. It has no `:` and the rows are not indented, as it marks where a part starts instead of holding one. It needs a blank line above it, as it starts a layer.
+- Layers with the same label are one part, also if others are in between. Two inserts with the same label are two parts.
+- A slice in a subcomponent that nothing inserts gets a warning with the `as` to write, and not an error, as that is what you see between writing a slice and its `insert`.
 
 ### Overlap safety defaults
 

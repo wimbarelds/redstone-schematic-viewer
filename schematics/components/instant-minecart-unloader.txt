@@ -1,0 +1,74 @@
+# Instant minecart unloader
+tier: component
+category: transport
+layout: vertical
+author: ilmango
+tags: hopper-minecart, items
+
+description:
+  A hopper minecart collects the items on top of the blocks above its rails, and drops them all at once into the
+  water. A short pulse into the dropper sends it out, or let it loop by itself.
+
+params:
+  auto-loop = false
+  add-lever = true # stops the loop. Several next to each other can share one that powers their note blocks
+  length = 10 { min: 5 }
+
+derived:
+  lever-power = add-lever ? "*" : ""
+  # A redstone block powers the rail on top of it and 8 more on both sides. The station has the first 3 rails
+  rails = length + 3
+  spacing = 17
+  redstone-blocks = (rails + 8) / spacing >> floor
+  # Up to 8 rails past the last stretch are too few for the next block, so those get one at the end
+  rest = rails % spacing
+  block-at-end = rest > 0 && rest <= 8
+
+legend:
+  S  = smooth_stone
+  Sa = smooth_stone_slab
+  G  = glass
+  Pr = powered_rail
+  Dt = detector_rail
+  Rb = redstone_block
+  Ob = observer
+  N  = note_block
+  Lv = lever
+  Sw = add-lever ? lever : air
+  Ds = dispenser
+  Dr = dropper
+  H  = hopper
+  Ac = amethyst_cluster
+  Mu = mud
+  Lc = lava_cauldron
+  Wa = water
+
+# The amethyst stops the minecart so close to the edge that it drops onto the lower rail, where the lava breaks it.
+# What it held falls into the water. The minecart itself goes through the hopper, back to the dropper
+slice "station" { plane: xy }:
+  | G    | Ac:e  | Pr:w* | .      | .     |
+  | .    | Sa    | Mu    | Pr:w^* | Pr:w* |
+  | Wa:1 | Pr:w~ | Lc    | Ds:u   | S     |
+  | S    | S     | H:e   | Dr:u 1 | .     |
+
+# Sends out the next minecart when one passes the detector rail. That rail passes on no power, so the upper lever does
+slice "loop" { plane: xy }:
+  | G     | . | .    | .               | .                   |
+  | Lv:d* | . | .    | .               | .                   |
+  | .     | . | .    | .               | .                   |
+  | .     | . | .    | Dt:w            | .                   |
+  | .     | . | .    | Ob:d            | .                   |
+  | .     | . | Ob:w | N:{lever-power} | Sw:e{lever-power} 2 |
+
+build { overlap: replace, overlap-mode: non-air }:
+  insert "station"
+  insert "powered_rail:w*" { at: [5, 2, 0], repeat: { x: length } }
+  insert "smooth_stone" { at: [5, 1, 0], repeat: { x: length } }
+  insert "redstone_block" { at: [10, 1, 0], repeat: { x: redstone-blocks }, repeat-step: { x: spacing } }
+  insert "redstone_block" { at: [4 + length, 1, 0], repeat: { x: block-at-end ? 1 : 0 } }
+  insert "smooth_stone" { at: [5 + length, 2, 0] }
+  insert "loop" { at: [2, 0, 0], repeat: { x: auto-loop ? 1 : 0 } }
+
+notes:
+  1 = { inventory: ["hopper_minecart"] >> pad(9) }
+  2 = Turn off to start the loop, and on to stop it

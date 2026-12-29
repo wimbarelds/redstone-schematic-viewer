@@ -54,7 +54,7 @@ slice "animation-slices" { plane: xy }:
   | .    | .    | .     | Pr:e | Pr:e | Pr:e | Ob:e | N    | N    | Ob:e  | Bc   | Bc   | .    |
   | Bc   | Ar:e | Ar:e^ | Ob:e | N    | N    | Ob:e | N    | N    | Ob:e  | N    | N    | .    |
   | N    | N    | N     | N    | Ob:e | N    | Ob:e | N    | Ob:e | R     | R    | Pr:e | Pr:e |
-  | Ob:u | Ob:u | N     | N    | Ob:e | N    | Ob:e | N    | Ob:e | N 2   | N    | Ob:d | Ob:d |
+  | Ob:u | Ob:u | N     | N    | Ob:e | N    | Ob:e | N    | Ob:e | N 1   | N    | Ob:d | Ob:d |
   | N    | N    | Ob:u  | Ob:u | H:d  | N    | Ob:e | Ob:e | H:d  | Ob:d  | Ob:d | N    | N    |
   | N    | N    | N     | N    | Ob:u | .    | .    | .    | N    | N     | N    | N    | N    |
   | Ob:u | Ob:u | Ob:u  | Ob:u | Ob:u | .    | .    | .    | Ob:d | Ob:d  | Ob:d | Ob:d | Ob:d |
@@ -74,4 +74,4 @@ build:
   insert "blades" { at: [0, 1, exploded ? 11 : 3] }
 
 notes:
-  2 = Outer loop, for all other pixels. A pulse comes by here 2 game ticks after it does at the mark of the inner loop, so that they turn together
+  1 = Outer loop, for all but the 8 pixels around the hub. A pulse comes by here 2 game ticks after it does at the sloped rail at the top right of the inner loop, so that they turn together

@@ -167,7 +167,7 @@ describe("v2 schematic AST parser", () => {
       notes: [],
     });
     expect(doc.notes).toHaveLength(1);
-    expect(doc.notes[0].inventoryExpr?.kind).toBe("object");
+    expect(doc.notes[0].contentsExpr?.kind).toBe("object");
     expect(doc.notes[0].text).toBe("Hopper delay items");
   });
 

@@ -59,7 +59,7 @@ slice "animation-slices" { plane: xy }:
   | .    | .    | Ob:w | N    | Ob:w | N    | Ob:w | N    | .    |
 
 subcomponent "inner-loop":
-  slice { plane: xy }:
+  slice as "loop" { plane: xy }:
     | .     | Pr:e  | Ob:e | Ob:e | Ob:e | Pr:e  | .       |
     | Pr:e^ | G     | Ob:d | Ob:d | Ob:d | G     | Pr:w^ 1 |
     | Ob:u  | Ob:e  | S    | S    | S    | Ob:w  | Ob:d    |
@@ -69,7 +69,7 @@ subcomponent "inner-loop":
     | G     | Pr:w^ | Ob:w | Ob:w | Ob:w | Pr:e^ | G       |
     | .     | G     | .    | .    | .    | G     | .       |
 
-  slice { plane: xy, at: [2, 3, 1] }:
+  slice as "center" { plane: xy, at: [2, 3, 1] }:
     | Rp:s1 | N    | Rp:s1 |
     | N     | .    | N     |
     | Rp:s1 | N    | Rp:s1 |

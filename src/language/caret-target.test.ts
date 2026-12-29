@@ -16,7 +16,7 @@ function setup(source: string, extraDocs: Record<string, string> = {}) {
       return txt ? parseDocument(txt, { isBlock }) : undefined;
     },
   });
-  const resolved = resolveBlocks(scene.cells, scene.size, false);
+  const resolved = resolveBlocks(scene.cells, scene.size);
   return { doc, scene, blocks: resolved.blocks };
 }
 

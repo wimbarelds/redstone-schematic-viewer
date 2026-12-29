@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { inventoryHtml } from "./inventory";
+import { inventoryHtml, passengersHtml } from "./inventory";
 
 describe("inventoryHtml", () => {
   const html = (inventory: Parameters<typeof inventoryHtml>[0], crafter?: boolean) =>
@@ -18,4 +18,19 @@ describe("inventoryHtml", () => {
     expect(slots).toContain('src="iron_nugget.png"');
     expect(slots).toContain("<i>8</i>");
   });
+});
+
+it("says what is in a potion", () => {
+  const stack = { id: "splash_potion", count: 1, potion: "infested" };
+  const html = inventoryHtml([stack], (id, potion) => `${id}-${potion}.png`);
+  expect(html).toContain('title="Splash Potion of Infestation × 1"');
+  expect(html).toContain('src="splash_potion-infested.png"');
+});
+
+it("shows the heads of passengers in front of their boat, the first one first", () => {
+  const icons = { head: (id: string) => `${id}-head.png`, icon: (id: string) => `${id}.png` };
+  const html = passengersHtml(["zombie", "white_sheep"], "oak_boat", icons);
+  const pictures = [...html.matchAll(/src="([^"]+)"/g)].map(([, src]) => src);
+  expect(pictures).toEqual(["zombie-head.png", "white_sheep-head.png", "oak_boat.png"]);
+  expect(html).toContain('aria-label="zombie and white sheep in oak boat"');
 });

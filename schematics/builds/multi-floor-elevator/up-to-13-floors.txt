@@ -54,7 +54,7 @@ subcomponent "panel":
   legend:
     Sk = sticky-block
 
-  slice { plane: xy }:
+  slice as "memory" { plane: xy }:
     | Ws | Bc | Ws | Pb | Ws   | R  | .      | .     | .     | . |
     | Ws | Bc | Ws | Pb | Ob:e | S  | Dr:d   | .     | L:*   | . |
     | Ws | Bc | Ws | Pb | Ob:e | S  | Dr:u 1 | Cm:e* | S     | . |
@@ -77,10 +77,17 @@ subcomponent "chosen-lower" { overlap: replace }:
   params:
     level = 2
 
-  slice "gate-up" { plane: zy }:
-    | Sp:s | Qb |
+  insert "dust" { repeat: { z: level + 7 } }
+  insert "reader" { repeat: { z: level - 1 } }
+  slice as "repeater" { plane: xy, at: [0, 1, level + 1] }:
+    | Rp:s |
 
-  slice "to-gate-up" { plane: xy }:
+  slice as "to-shaft-up" { plane: xy, at: [1, 0, level + 2] }:
+    | .  | .  | .  | .  | .  | .  | R  |
+    | R  | R  | R  | R  | R  | R  | Ws |
+    | Ws | Ws | Ws | Ws | Ws | Ws | .  |
+
+  slice as "to-gate-up" { plane: xy, at: [7, 0, level] }:
     | .  | .    | T  |
     | .  | .    | .  |
     | .  | .    | T  |
@@ -93,50 +100,39 @@ subcomponent "chosen-lower" { overlap: replace }:
     | .  | R    | S  |
     | .  | Ws   | .  |
 
-  slice "gate-down" { plane: zy }:
-    | Po:w | Ph:ns | Sp:n* |
-    | Ps   | Ph:ns | Sp:n* |
+  slice as "gate-up" { plane: zy, at: [10, 0, level], repeat: { y: 5 } }:
+    | Sp:s | Qb |
 
-  insert "dust" { repeat: { z: level + 7 } }
-  insert "reader" { repeat: { z: level - 1 } }
-  slice { plane: xy, at: [0, 1, level + 1] }:
-    | Rp:s |
-
-  slice { plane: xy, at: [1, 0, level + 2] }:
-    | .  | .  | .  | .  | .  | .  | R  |
-    | R  | R  | R  | R  | R  | R  | Ws |
-    | Ws | Ws | Ws | Ws | Ws | Ws | .  |
-  insert "to-gate-up" { at: [7, 0, level] }
-  insert "gate-up" { at: [10, 0, level], repeat: { y: 5 } }
-
-  slice { plane: xy, at: [1, 0, level + 6] }:
+  slice as "to-gate-down" { plane: xy, at: [1, 0, level + 6] }:
     | R  | R  | R  | R  | R  | S | Rt:e | R:* | S |
     | Ws | Ws | Ws | Ws | Ws | . | .    | S   | . |
-  insert "gate-down" { at: [10, 0, level + 4] }
+
+  slice as "gate-down" { plane: zy, at: [10, 0, level + 4] }:
+    | Po:w | Ph:ns | Sp:n* |
+    | Ps   | Ph:ns | Sp:n* |
 
 # When the chosen floor is higher: closes the shaft down, and lets go of who is still in there
 subcomponent "chosen-higher" { overlap: replace }:
   params:
     level = 1
 
-  slice "gate-down" { plane: zy }:
-    | Qb | Sp:n |
-
   insert "dust" { at: [0, 2, 0], repeat: { z: floors + 8 } }
   insert "reader" { at: [0, 2, 0], repeat: { z: floors - level } }
-  slice { plane: xy, at: [0, 3, floors + 2] }:
+  slice as "repeater" { plane: xy, at: [0, 3, floors + 2] }:
     | Rp:s |
 
-  slice { plane: xy, at: [0, 0, floors + 5] }:
+  slice as "to-trapdoor" { plane: xy, at: [0, 0, floors + 5] }:
     | S | R | .  | .  | .  | .  | .  | .  | .  |
     | . | S | R  | R  | R  | R  | R  | R  | R  |
     | . | . | Ws | Ws | Ws | Ws | Ws | Ws | Ws |
 
-  slice { plane: xy, at: [1, 2, floors + 7] }:
+  slice as "to-gate-down" { plane: xy, at: [1, 2, floors + 7] }:
     | .  | .  | .  | .  | .  | .  | .  | .    | R |
     | R  | R  | R  | R  | R  | R  | R  | Rp:e | S |
     | Ws | Ws | Ws | Ws | Ws | Ws | Ws | Ws   | . |
-  insert "gate-down" { at: [10, 2, floors + 6], repeat: { y: 3 } }
+
+  slice as "gate-down" { plane: zy, at: [10, 2, floors + 6], repeat: { y: 3 } }:
+    | Qb | Sp:n |
 
 # The right shaft goes up along the bubble column, the left one goes down
 slice "shafts" { plane: xz }:
@@ -168,7 +164,7 @@ build { overlap: replace, overlap-mode: non-air }:
     params: { level: repeat-index + 2 }
   }
 
-  slice { plane: zy, at: [10, 4, floors + 3] }:
+  slice as "ground-floor" { plane: zy, at: [10, 4, floors + 3] }:
     | Qb | .  | . | .    | .  |
     | Qb | .  | . | .    | .  |
     | Qb | .  | . | .    | .  |

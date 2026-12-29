@@ -1,12 +1,14 @@
 // The shape of every kind of block, worked out once and kept the way the graphics card wants it.
+import { mat4 } from "gl-matrix";
 import type { BlockDefinition } from "../deepslate/block-definition";
 import { BlockState } from "../deepslate/block-state";
 import type { Cull } from "../deepslate/cull";
 import type { Identifier } from "../deepslate/identifier";
-import type { Quad } from "../deepslate/quad";
+import { transformed, type Quad } from "../deepslate/quad";
 import type { Resources } from "../deepslate/resources";
 import { specialQuads } from "../deepslate/special-blocks";
 import { contentOf, type Content } from "./liquids";
+import { MOBS, mobOffset } from "../minecraft/models/mobs";
 import { fallbackProperties } from "../minecraft/resources";
 
 /** How many numbers each corner of a quad has for the graphics card. */
@@ -109,6 +111,8 @@ export function quadsIn(state: BlockState, resources: Resources, cull: Cull = {}
   try {
     const definition = resources.getBlockDefinition(name);
     const own = definition?.quads(name, properties, resources, cull) ?? [];
+    if (MOBS.has(name.path))
+      return transformed(own, mat4.fromTranslation(mat4.create(), mobOffset(properties)));
     return [...own, ...specialQuads(state, resources, cull)];
   } catch (error) {
     console.error(`Error rendering block ${name.toString()}`, error);

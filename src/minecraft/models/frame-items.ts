@@ -1,7 +1,10 @@
 // How an item looks in an item frame: its picture with a thin edge, or for most blocks, a small block that is half sunk
 // into the frame.
 import definitions from "../../../mcmeta/summary/assets/item_definition/data.min.json";
-import { itemParts } from "../../deepslate/item-model";
+import type { Color } from "../../deepslate/colors";
+import { itemParts, itemTint, tintedLayers } from "../../deepslate/item-model";
+import { potionColor } from "../potions";
+import { FRAMES } from "./frames";
 
 type Json = Record<string, any>;
 
@@ -18,13 +21,30 @@ export type PixelsOf = (texture: string) => ((u: number, v: number) => boolean) 
 const FRONT = 14.75;
 const BACK = 15.25;
 
-/** The picture of an item, with an edge along the outline of what is on it. */
-function flatElements(filled: (u: number, v: number) => boolean): Json[] {
+/** The colour of what is in a frame, for the layers that take one. */
+export const frameTints: Record<string, (properties: Record<string, string>) => Color> =
+  Object.fromEntries(
+    [...FRAMES].map((id) => [
+      id,
+      ({ item = "", potion_contents: potion = "" }) =>
+        itemTint((definitions as Json)[item]?.model, potionColor(potion)),
+    ]),
+  );
+
+/** A layer of the picture of an item, with an edge along the outline of what is on it. */
+function flatElements(
+  filled: (u: number, v: number) => boolean,
+  layer: number,
+  isTinted = false,
+): Json[] {
+  const look = { texture: `#item${layer}`, ...(isTinted && { tintindex: layer }) };
+  // Each next layer lies just in front of the one before.
+  const front = FRONT - layer * 0.02;
   const elements: Json[] = [
     {
-      from: [4, 4, FRONT],
+      from: [4, 4, front],
       to: [12, 12, BACK],
-      faces: { north: { uv: [0, 0, 16, 16], texture: "#item" } },
+      faces: { north: { uv: [0, 0, 16, 16], ...look } },
     },
   ];
   const isFilled = (u: number, v: number) => u >= 0 && v >= 0 && u < 16 && v < 16 && filled(u, v);
@@ -35,9 +55,9 @@ function flatElements(filled: (u: number, v: number) => boolean): Json[] {
       const open = { up: [u, v - 1], down: [u, v + 1], east: [u - 1, v], west: [u + 1, v] };
       const sides = Object.entries(open).filter(([, [x, y]]) => !isFilled(x, y));
       if (!sides.length) continue;
-      const face = { uv: [u + 0.1, v + 0.1, u + 0.9, v + 0.9], texture: "#item" };
+      const face = { uv: [u + 0.1, v + 0.1, u + 0.9, v + 0.9], ...look };
       elements.push({
-        from: [12 - (u + 1) / 2, 12 - (v + 1) / 2, FRONT],
+        from: [12 - (u + 1) / 2, 12 - (v + 1) / 2, front],
         to: [12 - u / 2, 12 - v / 2, BACK],
         faces: Object.fromEntries(sides.map(([side]) => [side, face])),
       });
@@ -93,15 +113,22 @@ function wholeModel(id: string, models: Json): { elements?: Json[]; textures: Js
 
 /** What to draw for an item, or undefined if there is neither a texture nor a model for it. */
 export function frameItem(item: string, models: Json, pixelsOf: PixelsOf): FrameItem | undefined {
-  const flat = (texture: string) => {
-    const filled = pixelsOf(texture);
-    return filled && { elements: flatElements(filled), textures: { item: texture } };
+  const flat = (textures: string[], tinted: boolean[] = []) => {
+    const layers = textures.map(pixelsOf);
+    if (!layers.every((filled) => filled !== undefined)) return undefined;
+    return {
+      elements: layers.flatMap((filled, i) => flatElements(filled, i, tinted[i])),
+      textures: Object.fromEntries(textures.map((texture, i) => [`item${i}`, texture])),
+    };
   };
   // The game draws some items in code, and a bed is two blocks long: those have no small block here.
   const parts = itemParts((definitions as Json)[item]?.model, "fixed");
   const name = parts.length === 1 && !parts[0].base ? parts[0].model : "";
   const { elements, textures } = wholeModel(name, models);
-  if (textures.layer0) return flat(path(textures.layer0.sprite ?? textures.layer0));
+  const pictures: string[] = [];
+  for (let layer; (layer = textures[`layer${pictures.length}`]);)
+    pictures.push(path(layer.sprite ?? layer));
+  if (pictures.length) return flat(pictures, tintedLayers(parts[0]!));
   if (elements?.length)
     return {
       elements: elements.map(smallElement),
@@ -112,5 +139,5 @@ export function frameItem(item: string, models: Json, pixelsOf: PixelsOf): Frame
         }),
       ),
     };
-  return flat(`item/${item}`) ?? flat(`block/${item}`);
+  return flat([`item/${item}`]) ?? flat([`block/${item}`]);
 }

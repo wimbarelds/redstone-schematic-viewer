@@ -21,11 +21,22 @@ function extractTokens(source: string) {
 }
 
 describe("tokenizeSchematic", () => {
+  it("colours as like the other words of the language", () => {
+    const source = `subcomponent "a":
+  slice as "b" { plane: xz }:
+    as "c"
+    | glass |
+  insert "a" as "d" { at: [0, 0, 0] }
+`;
+    const as = extractTokens(source).filter(({ text }) => text === "as");
+    expect(as.map(({ cls }) => cls)).toEqual(["keyword", "keyword", "keyword"]);
+  });
+
   it("emits strictly sorted, non-overlapping tokens across a full v2 schematic", () => {
     const src = `# Etho hopper clock
 tier: component
 imports:
-  ext = "components/comparator-pulse-extender"
+  ext = "components/pulse-extender"
 params:
   delay-ticks = 64 { min: 8, max: 2560 }
 derived:

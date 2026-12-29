@@ -12,13 +12,20 @@ export interface Frame {
   dir: string;
   /** The item shown inside, or "" for an empty frame. */
   item: string;
+  /** What is in that item, if it is a potion: see potions.ts. */
+  potion?: string;
 }
 
 /** The frame a cell holds: either the cell itself, or one sharing it, written after a "+". */
 export function frameOf(cell: Cell): Frame | undefined {
   if (cell.frame) return cell.frame;
   if (FRAMES.has(cell.id))
-    return { id: cell.id, dir: cell.dir || "s", item: cell.setting.slice(1) };
+    return {
+      id: cell.id,
+      dir: cell.dir || "s",
+      item: cell.setting.slice(1),
+      potion: cell.rawProps?.potion_contents,
+    };
 }
 
 /** The frame is modelled hanging on the south wall of its cell, facing north. */

@@ -38,7 +38,7 @@ const shape = (...lines: string[]) =>
 
 describe("drawing shapes", () => {
   it("fills all of it, only the inside, only the edge or both with their own", () => {
-    const size = "params: { width: 4 }";
+    const size = "params: { size: 4 }";
     expect(plan(shape(`draw "rectangle" { ${size}, block: stone }`))).toEqual(
       Array(4).fill("ssss"),
     );
@@ -63,8 +63,8 @@ describe("drawing shapes", () => {
   });
 
   it("punches a hole in the middle, which can have a border", () => {
-    const base = 'draw "rectangle" { params: { width: 7 }, block: stone }';
-    const hole = 'punch "rectangle" { params: { width: 3 }';
+    const base = 'draw "rectangle" { params: { size: 7 }, block: stone }';
+    const hole = 'punch "rectangle" { params: { size: 3 }';
     expect(plan(shape(base, `${hole} }`))[3]).toBe("ss...ss");
     expect(plan(shape(base, `${hole}, border: glass }`))).toEqual([
       "sssssss",
@@ -77,14 +77,43 @@ describe("drawing shapes", () => {
     ]);
   });
 
+  it("repeats a line, with rings around the same middle or copies in a row", () => {
+    const ring = 'draw "diamond" { repeat: 3, params: { size: 7 - 2 * repeat-index }';
+    const blocks = "border: [stone, glass, dirt][repeat-index]";
+    expect(plan(shape(`${ring}, ${blocks} }`))).toEqual([
+      "...s...",
+      "..sgs..",
+      ".sgdgs.",
+      "sgd.dgs",
+      ".sgdgs.",
+      "..sgs..",
+      "...s...",
+    ]);
+    const row = 'punch "rectangle" { repeat: 3, params: { size: 1 }, at: [1 + 2 * repeat-index, 1]';
+    expect(
+      plan(shape('draw "rectangle" { params: { size: [7, 3] }, block: stone }', `${row} }`)),
+    ).toEqual(["sssssss", "s.s.s.s", "sssssss"]);
+    // Polygons too, and the count can be a formula.
+    expect(
+      plan(
+        shape("draw polygon [[0, repeat-index], [repeat-index, 0]] { repeat: 1 + 2, block: dirt }"),
+      ),
+    ).toEqual(["ddd", "dd.", "d.."]);
+    const none = shape(
+      'draw "circle" { params: { size: 1 }, block: stone }',
+      `${ring}, ${blocks} }`,
+    );
+    expect(plan(none.replace("repeat: 3", "repeat: 0"))).toEqual(["s"]);
+  });
+
   it("can fill a hole again, and can have holes elsewhere", () => {
     expect(
       plan(
         shape(
-          'draw "rectangle" { params: { width: 5 }, block: stone }',
-          'punch "rectangle" { params: { width: 3 } }',
-          'draw "rectangle" { params: { width: 1 }, block: glass }',
-          'punch "rectangle" { params: { width: 1 }, at: [0, 4] }',
+          'draw "rectangle" { params: { size: 5 }, block: stone }',
+          'punch "rectangle" { params: { size: 3 } }',
+          'draw "rectangle" { params: { size: 1 }, block: glass }',
+          'punch "rectangle" { params: { size: 1 }, at: [0, 4] }',
         ),
       ),
     ).toEqual(["sssss", "s...s", "s.g.s", "s...s", ".ssss"]);
@@ -92,14 +121,14 @@ describe("drawing shapes", () => {
 
   it("puts no border where the shape does not go", () => {
     const text = shape(
-      'draw "rectangle" { params: { width: 4 }, block: stone }',
-      'punch "rectangle" { params: { width: 2 }, at: [3, 1], border: glass }',
+      'draw "rectangle" { params: { size: 4 }, block: stone }',
+      'punch "rectangle" { params: { size: 2 }, at: [3, 1], border: glass }',
     );
     expect(plan(text)).toEqual(["ssgg", "ssg.", "ssg.", "ssgg"]);
   });
 
   it("puts a polygon where its points are, and can move it", () => {
-    const base = 'draw "rectangle" { params: { width: 5 }, block: stone }';
+    const base = 'draw "rectangle" { params: { size: 5 }, block: stone }';
     const small = "draw polygon [[0, 0], [1, 0], [1, 1], [0, 1]]";
     expect(plan(shape(base, `${small} { block: glass }`))[0]).toBe("ggsss");
     expect(plan(shape(base, `${small} { block: glass, at: [3, 4] }`))).toEqual([
@@ -113,7 +142,7 @@ describe("drawing shapes", () => {
   });
 
   it("joins a diagonal border if asked", () => {
-    const draw = 'draw "diamond" { params: { width: 5 }, border: stone';
+    const draw = 'draw "diamond" { params: { size: 5 }, border: stone';
     expect(plan(shape(`${draw} }`))).toEqual(["..s..", ".s.s.", "s...s", ".s.s.", "..s.."]);
     expect(plan(shape(`${draw}, diagonals: joined }`))).toEqual([
       "..s..",
@@ -139,8 +168,8 @@ describe("drawing shapes", () => {
 
   it("clears with air, and reads blocks with a state", () => {
     const text = shape(
-      'draw "rectangle" { params: { width: 3 }, block: "oak_slab:u" }',
-      'draw "rectangle" { params: { width: 1 }, block: air }',
+      'draw "rectangle" { params: { size: 3 }, block: "oak_slab:u" }',
+      'draw "rectangle" { params: { size: 1 }, block: air }',
     );
     const { cells, errors } = compose(text);
     expect(errors).toEqual([]);
@@ -153,8 +182,8 @@ const RING = `shape "ring":
   params:
     size = 7
     hole = 3
-  draw "rectangle" { params: { width: size } }
-  punch "rectangle" { params: { width: hole } }
+  draw "rectangle" { params: { size: size } }
+  punch "rectangle" { params: { size: hole } }
 `;
 
 describe("shapes of your own", () => {
@@ -162,7 +191,7 @@ describe("shapes of your own", () => {
     const text = `${RING}
 shape "fountain" { plane: xz }:
   draw "ring" { params: { hole: 5 }, border: glass }
-  draw "rectangle" { params: { width: 5 }, block: water }
+  draw "rectangle" { params: { size: 5 }, block: water }
 
 build:
   insert "fountain"
@@ -181,8 +210,8 @@ build:
     outline = "rectangle"
   derived:
     inner = size - 2
-  draw outline { params: { width: size }, block: ground }
-  draw "circle" { params: { width: inner }, block: glass }
+  draw outline { params: { size: size }, block: ground }
+  draw "circle" { params: { size: inner }, block: glass }
 
 build:
   insert "floor" { params: { size: 5, ground: dirt, outline: "diamond" } }
@@ -192,12 +221,12 @@ build:
 
   it("keep their own blocks where they are not given others", () => {
     const text = (options: string, plane = " { plane: xz }") => `shape "dot" { plane: xz }:
-  draw "rectangle" { params: { width: 5 }, block: gold_block }
-  draw "rectangle" { params: { width: 3 }, block: air }
-  draw "rectangle" { params: { width: 1 }, block: stone }
+  draw "rectangle" { params: { size: 5 }, block: gold_block }
+  draw "rectangle" { params: { size: 3 }, block: air }
+  draw "rectangle" { params: { size: 1 }, block: stone }
 
 shape "a"${plane}:
-  draw "rectangle" { params: { width: 5 }, block: dirt }
+  draw "rectangle" { params: { size: 5 }, block: dirt }
   draw "dot"${options}
 
 build:
@@ -215,7 +244,7 @@ build:
   it("keep their own blocks from another schematic, which then needs a plane too", () => {
     const library = {
       castle:
-        'shape "dot" { plane: xz }:\n  draw "rectangle" { params: { width: 2 }, block: stone }\n',
+        'shape "dot" { plane: xz }:\n  draw "rectangle" { params: { size: 2 }, block: stone }\n',
     };
     const text = `imports:
   castle = "castle"
@@ -234,7 +263,7 @@ build:
 
   it("replace a ready-made shape of the same name", () => {
     const text = `shape "circle":
-  draw "rectangle" { params: { width: 2 } }
+  draw "rectangle" { params: { size: 2 } }
 
 build:
   shape { plane: xz }:
@@ -268,12 +297,12 @@ build:
     derived:
       wide = size + 1
     draw "rectangle"
-      { params: { width: wide }, border: stone }
+      { params: { size: wide }, border: stone }
 
 build:
   insert "tower" { params: { size: 4 }, repeat: { y: 2 } }
   shape { plane: xz, at: [1, 0, 1] , overlap: replace, overlap-mode: non-air }:
-    draw "rectangle" { params: { width: 2 }, block: glass }
+    draw "rectangle" { params: { size: 2 }, block: glass }
 `;
     expect(plan(text)).toEqual(["sssss", "sgg.s", "sgg.s", "s...s", "sssss"]);
   });
@@ -298,8 +327,75 @@ test("an octagon can be written on several lines, as in the help", () => {
   const rows = plan(text);
   expect(rows[0]).toBe("...sss...");
   expect(rows[4]).toBe("ssss.ssss");
-  const ready = shape('draw "octagon" { block: stone }', 'punch "circle" { params: { width: 1 } }');
+  const ready = shape('draw "octagon" { block: stone }', 'punch "circle" { params: { size: 1 } }');
   expect(rows).toEqual(plan(ready));
+});
+
+describe("shapes in an insert", () => {
+  const build = (...lines: string[]) => `build:\n${lines.map((l) => `  ${l}\n`).join("")}`;
+
+  it("need no shape of their own", () => {
+    const line =
+      'insert "rectangle" { plane: xz, params: { size: [4, 3] }, fill: stone, border: glass }';
+    expect(plan(build(line))).toEqual(["gggg", "gssg", "gggg"]);
+  });
+
+  it("lie along the axes of their plane, in that order", () => {
+    const size = (plane: string) =>
+      compose(
+        build(`insert "rectangle" { plane: ${plane}, params: { size: [4, 3] }, block: stone }`),
+      ).size;
+    expect(size("xz")).toEqual([4, 1, 3]);
+    expect(size("xy")).toEqual([4, 3, 1]);
+    expect(size("zy")).toEqual([1, 3, 4]);
+  });
+
+  it("can be other blocks and another size in each copy", () => {
+    const { cells, errors } = compose(
+      build(
+        'insert "rectangle" { plane: xz, params: { size: [2, 1] }, repeat: { y: 3 },',
+        "  block: repeat-index >> even ? stone : glass }",
+      ),
+    );
+    expect(errors).toEqual([]);
+    const at = (y: number) => cells.filter(({ pos }) => pos[1] === y).map(({ cell }) => cell.id);
+    expect([0, 1, 2].map(at)).toEqual([
+      ["stone", "stone"],
+      ["glass", "glass"],
+      ["stone", "stone"],
+    ]);
+  });
+
+  it("give blocks to an outline, and others to a shape that has some", () => {
+    const pad =
+      'shape "pad" { plane: xz }:\n  draw "rectangle" { params: { size: 3 }, block: dirt }\n\n';
+    expect(plan(pad + build('insert "pad" { border: glass }'))).toEqual(["ggg", "gdg", "ggg"]);
+    expect(compose(pad + build('insert "pad" { plane: xy, border: glass }')).size).toEqual([
+      3, 3, 1,
+    ]);
+    const ring = build('insert "ring" { plane: xz, params: { size: 3, hole: 1 }, block: stone }');
+    expect(plan(`${RING}\n${ring}`).join("")).toContain("s");
+    const library = { castle: `${RING}` };
+    const imported = 'imports:\n  castle = "castle"\n\n';
+    const tower = build('insert "castle.ring" { plane: xz, block: stone }');
+    expect(plan(imported + tower, library).join("")).toContain("s");
+  });
+
+  it("say what is missing or does not fit", () => {
+    const first = (line: string) => messages(build(line))[0];
+    expect(first('insert "circle" { block: stone }')).toContain(
+      'Line 2: a shape needs a plane, such as insert "circle" { plane: xz }',
+    );
+    expect(first('insert "circle" { plane: xz }')).toContain('"circle" is only an outline');
+    expect(first('insert "stone" { border: glass }')).toBe(
+      'Line 2: "border" is for a shape, which "stone" is not.',
+    );
+    expect(first('insert "circle" { plane: xz, block: stone, fill: glass }')).toContain(
+      "use fill and border instead",
+    );
+    expect(first('insert "circle" { plane: xz, block: 3 }')).toContain("expected a block");
+    expect(first('insert "circle" { plane: xz, block: ston }')).toContain("ston");
+  });
 });
 
 describe("mistakes in shapes", () => {
@@ -319,11 +415,17 @@ describe("mistakes in shapes", () => {
       'Line 3: write fill and border without block, as in draw "circle" { fill: smooth_stone, border: glass }.',
     );
     expect(first('draw "circle" { block: stone, colour: 3 }')).toContain('no option "colour"');
-    expect(first('draw "circle" { params: { size: 3 }, block: stone }')).toContain(
-      '"circle" has no parameter "size"',
+    expect(first('draw "circle" { params: { sise: 3 }, block: stone }')).toContain(
+      '"circle" has no parameter "sise"',
     );
-    expect(first('draw "circle" { params: { width: 0 }, block: stone }')).toContain(
-      '"width" of "circle" must be a number from 1 to 1000, not 0',
+    expect(first('draw "circle" { params: { width: 5, height: 3 }, block: stone }')).toBe(
+      'Line 3: "circle" has one size instead of a width and a height, such as size: [5, 3].',
+    );
+    expect(first('draw "circle" { params: { size: [5, 3, 1] }, block: stone }')).toContain(
+      "or two such as [9, 5], not [5, 3, 1]",
+    );
+    expect(first('draw "circle" { params: { size: 0 }, block: stone }')).toContain(
+      '"size" of "circle" must be a number from 1 to 1000, or two such as [9, 5], not 0',
     );
     expect(first('draw "circle" { block: stone, diagonals: yes }')).toContain("open or joined");
     expect(first('punch "circle"', 'draw "circle" { block: stone }')).toContain("nothing above");
@@ -335,8 +437,20 @@ describe("mistakes in shapes", () => {
     expect(first("draw polygon [[0, 0], [2, 0, 1]] { block: stone }")).toContain("list of points");
     expect(first("draw polygon [[0, 0], [2000, 0]] { block: stone }")).toContain("1000 blocks");
     expect(first('draw "circle" { block: stone, at: [1, 2, 3] }')).toContain("two numbers");
+    const repeated = (repeat: string, size = "9") =>
+      messages(
+        shape(`draw "circle" { repeat: ${repeat}, params: { size: ${size} }, block: stone }`),
+      );
+    expect(repeated("{ x: 3 }")).toEqual([
+      "Line 3: repeat in a shape takes one number, from 0 to 1000. The other options can use repeat-index to make each copy different.",
+    ]);
+    expect(repeated("[{ count: 3, step: [1, 0, 1] }]")[0]).toContain("takes one number");
+    expect(repeated("-1")[0]).toContain("from 0 to 1000, not -1.");
+    expect(repeated('"a"')[0]).toContain("from 0 to 1000, not string.");
+    // Every copy has it, but it is one mistake.
+    expect(repeated("3", "sise")).toHaveLength(1);
     const corner = (width: string) =>
-      messages(shape(`draw "octagon" { params: { width: ${width}, corner: 20 }, block: stone }`));
+      messages(shape(`draw "octagon" { params: { size: ${width}, corner: 20 }, block: stone }`));
     expect(corner("9")).toEqual([
       "Line 3: a corner of 20 is too large for 9 by 9 blocks (it can be 4 at most).",
     ]);
@@ -358,7 +472,7 @@ describe("mistakes in shapes", () => {
       'shape "a" { plane: xz }:\n  draw "b" { block: stone }\n\nshape "b":\n  draw "circle"\n';
     expect(messages(later)).toEqual(['Line 2: shape "b" is used before it is declared (line 4).']);
     expect(messages(`${RING}\nbuild:\n  insert "ring"\n`)[0]).toContain(
-      'Line 9: shape "ring" is only an outline. Draw it in a shape',
+      'Line 9: shape "ring" is only an outline. Give it blocks and a plane: insert "ring" {',
     );
     expect(messages('build:\n  insert "circle"\n')[0]).toContain('"circle" is only an outline');
     expect(messages(`slice "ring":\n  | stone |\n\n${RING}`)[0]).toContain("already defined");
@@ -369,7 +483,7 @@ describe("a schematic without a build", () => {
   const PARTS = `# Castle
 ${RING}
 shape "gate" { plane: xz }:
-  draw "rectangle" { params: { width: 2 }, block: stone }
+  draw "rectangle" { params: { size: 2 }, block: stone }
 
 subcomponent "post":
   insert "dirt" { repeat: { y: 3 } }
@@ -423,7 +537,7 @@ describe("the editor", () => {
 shape "floor" { plane: xz }:
   draw "ring" { params: { size: 9 }, fill: stone, border: glass, diagonals: joined }
   punch polygon [[1, 1], [2, 1]]
-  draw "circle" { params: { width: 3 }, block: dirt }
+  draw "circle" { params: { size: 3 }, block: dirt }
 
 build:
   insert "floor"
@@ -467,7 +581,7 @@ build:
       "shape rectangle",
       "shape polygon",
       "shape circle",
-      "shape-param width",
+      "shape-param size",
       "option block draw",
       "option fill draw",
       "option diagonals draw",
@@ -505,7 +619,7 @@ build:
     [0, 0], [4, 0]
   ]
   punch "circle" {
-    params: { width: 1 }
+    params: { size: 1 }
   }
   draw "circle"
 
@@ -523,7 +637,7 @@ build:
     [0, 0], [4, 0]
   ]
   punch "circle" {
-    params: { width: 1 }
+    params: { size: 1 }
   }
   draw "circle"
 `);
@@ -556,12 +670,15 @@ build:
     expect(names).toEqual(["ring", "rectangle", "diamond", "octagon", "circle", "castle.ring"]);
     expect(labels("  draw po")).toContain("polygon");
     expect(labels('  draw "ring" { params: { ')).toEqual(["size", "hole"]);
-    expect(labels('  draw "octagon" { params: { ')).toEqual(["width", "height", "corner"]);
+    expect(labels('  draw "octagon" { params: { ')).toEqual(["size", "corner"]);
     expect(labels('  draw "ring" { params: { size: 3 }, b')).toContain("block");
     expect(labels('  draw "ring" { ', "", true)).toEqual(
       expect.arrayContaining(["block", "fill", "border"]),
     );
     expect(labels('  draw "ring" { fill: smooth_st')).toContain("smooth_stone");
+    expect(labels('  draw "ring" { r')).toContain("repeat");
+    expect(labels('  punch "ring" { r')).toContain("repeat");
+    expect(labels('  draw "ring" { repeat: 3, params: { size: 9 - rep')).toContain("repeat-index");
     expect(labels('  punch "ring" { b')).toContain("border");
     expect(labels('  punch "ring" { b')).not.toContain("block");
     expect(labels("  draw polygon [\n    [0, 0]\n  ] { d")).toContain("diagonals");
@@ -569,8 +686,13 @@ build:
     const inserted = labels('  draw "ring" { block: stone }\n\nbuild:\n  insert "');
     expect(inserted).toContain("floor");
     expect(inserted).toContain("castle.post");
-    expect(inserted).not.toContain("ring");
-    expect(inserted).not.toContain("castle.ring");
+    // Outlines too, as an insert can give them blocks.
+    expect(inserted).toEqual(expect.arrayContaining(["ring", "rectangle", "castle.ring"]));
+    const inBuild = (line: string, explicit = false) =>
+      labels(`  draw "ring" { block: S }\n\nbuild:\n  ${line}`, "", explicit);
+    expect(inBuild('insert "circle" { params: { ')).toEqual(["size"]);
+    expect(inBuild('insert "circle" { ', true)).toEqual(expect.arrayContaining(["plane", "fill"]));
+    expect(inBuild('insert "stone" { ', true)).not.toContain("fill");
   });
 });
 
@@ -579,7 +701,7 @@ describe("shapes that go wrong", () => {
   | stone |
 
 shape "a" { plane: xz }:
-  draw "circle" { params: { width: 5 }, block: stone }
+  draw "circle" { params: { size: 5 }, block: stone }
 
 build:
   insert "a"
@@ -599,7 +721,7 @@ build:
 
   /** Shapes that each draw the one before ten times. With `width`, every time is another. */
   const chain = (levels: number, params = "") => {
-    let text = `shape "s0":\n  params:\n    n = 1\n  draw "rectangle" { params: { width: 1 } }\n\n`;
+    let text = `shape "s0":\n  params:\n    n = 1\n  draw "rectangle" { params: { size: 1 } }\n\n`;
     for (let i = 1; i <= levels; i++) {
       const draw = (_: unknown, j: number) =>
         `  draw "s${i - 1}"${params && ` { params: { n: ${params.replace("j", String(j))} } }`}\n`;
@@ -628,7 +750,7 @@ build:
   });
 
   it("shows an outline without a name as a sample too", () => {
-    const text = 'shape:\n  draw "rectangle" { params: { width: 2 } }\n';
+    const text = 'shape:\n  draw "rectangle" { params: { size: 2 } }\n';
     expect(compose(text).cells.filter(({ cell }) => cell.sample)).toHaveLength(4);
   });
 
@@ -637,8 +759,7 @@ build:
     expect(wrong('"ston"')).toEqual(['Line 3 "ston": "ston" is not a block.']);
     expect(wrong('"."')).toEqual(['Line 3 ".": write air for no block.']);
     const legend = "legend:\n  S = stone\n\n";
-    const symbol =
-      '"S" is a symbol of the legend, which is only for the cells of slices. Write "stone" instead.';
+    const symbol = '"S" is a symbol of the legend, which is written without quotes.';
     expect(messages(legend + shape('draw "circle" { block: "S" }'))).toEqual([`Line 6: ${symbol}`]);
     expect(messages(`${legend}build:\n  insert "S"\n`)).toEqual([`Line 5: ${symbol}`]);
   });
@@ -672,7 +793,7 @@ build:
     const twice = `shape "bad":
   params:
     w = 5
-  draw "circle" { params: { width: w } }
+  draw "circle" { params: { size: w } }
 
 shape "a":
   draw "bad" { params: { w: 9999 } }
@@ -701,7 +822,7 @@ build:
     const text = `shape "circle":
   params:
     r = 5
-  draw "rectangle" { params: { width: r } }
+  draw "rectangle" { params: { size: r } }
 
 subcomponent "box":
   slice "circle":

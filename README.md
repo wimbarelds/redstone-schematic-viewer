@@ -14,10 +14,28 @@ Renders plain-text 3D composable redstone schematics with the game's block model
     vp test         # runs expression, parser, composer, and library validation tests
     vp check        # format, lint and type-check (--fix to apply)
     vp run build    # check, then build
+    vp run validate # looks for mistakes in the schematics
+    vp run hash     # tells which schematics give other blocks than before
+    vp run simplify # writes out the blocks of a schematic
 
 The project uses [Vite+](https://viteplus.dev).
 
 Schematics live in `schematics/<tier>/` (`components/`, `builds/`). Single-variant schematics are `.txt` files directly inside a tier folder; multi-variant families live in a subfolder (e.g. `schematics/components/shulker-loader/standard.txt` and `chest-output.txt`).
+
+### Checking schematics after a change of the syntax
+
+These work on all schematics, or on those with a name, folder or part of it after the command, such as
+`vp run hash mob-farm`. The first two try the default params, and each param at its limits and options.
+
+- `vp run validate` shows the errors and warnings, with their lines. It fails if there are errors.
+- `vp run hash --save` remembers a hash of what each schematic comes down to, in `_local/schematic-hashes.json`.
+  After that, `vp run hash` compares with it, and says which schematics changed, for which values of their params.
+  Below each it lists what is different, with the same changes taken together: `102x  stone_bricks -> smooth_stone`,
+  or `9x  hopper: facing west -> east`. For one schematic (`vp run hash mob-farm`) it lists all of that.
+  Only blocks, their states and notes count. Names, symbols, the order of the text and empty space around it do not.
+  So: save, change the syntax, see what is affected, and rewrite that until nothing has changed.
+- `vp run simplify mob-farm platforms=6` writes out all blocks, with every state they have in the game, as a single
+  slice without logic. That is what the hash is made of, and it is a schematic by itself.
 
 Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the Minecraft version set in
 `scripts/assets.ts`. They are downloaded only by `vp run assets`; the built site serves its own copy.
@@ -32,10 +50,11 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
   or click beside the build. Drag the divider to resize the source
   panel, or hide it. The buttons on the scene fill the window with it,
   reset the view or show it in 2D.
-  **Fly** moves you through the build like a spectator in Minecraft: look with the mouse, move with WASD, Space and
+  **Fly**, or a double click on the scene, moves you through the build like a spectator in Minecraft: look with the mouse, move with WASD, Space and
   Shift, scroll to change speed and press Escape to stop. The layers menu shows
   a single layer, or the build from a layer up or down. Layers count from 0, as positions do. The parts button opens a tree of what the build is made of:
-  click an eye to hide or show a part, or Alt+click it to see only that part. Point at a part to outline its blocks.
+  click an eye to hide or show a part and all that is inside it, or Alt+click it to see only that part. Blocks that a hidden part had replaced come
+  into view. Point at a part to outline its blocks, or click the icon behind it to go to where it is written.
   Notes and materials
   are tabs below the scene. **Materials** counts the blocks on show, except air and bedrock: click one to outline it in the scene.
   Blocks with a note have a frame in the colour of that note, unless it is only an inventory, which shows when you hover the block: point at a note in the list to make its blocks stand out.
@@ -127,25 +146,28 @@ To download everything that is stored: `pnpm wrangler d1 export DB --remote --ou
 - **Parameters & derived values:**
   - `params:` declares live UI controls (`delay-ticks = 64 { min: 8, max: 2560, step: 8 }`).
   - `derived:` evaluates expressions and `>>` pipe chains (`items = delay-ticks / 8 >> round >> clamp(1, 320)`). All binary operators require surrounding spaces; `_` acts as a pipe placeholder (`>> stack("cobblestone", _)`).
-- **Slices:** `slice ["name"] { plane: xy | xz | zy }:` holds indented pipe-delimited table rows (`| S | Rp:e2 | . |`; blank cells or `.` are air). Blank lines between indented rows stack additional layers along the plane's orthogonal axis (`+z` for `xy`, `+y` for `xz`, `+x` for `zy`). Cells support `{expr}` interpolation (`Rp:e{rem}`) and raw Minecraft blockstate overrides (`Cb[lit=true]`, `Cp[level=7]`).
-- **Shapes:** `shape ["name"] { plane: xy | xz | zy }:` draws blocks instead of writing them out. Only an outline can do without a `plane:`. It can have `params:` and `derived:` of its own, followed by lines that are drawn in order:
-  - `draw "octagon" { params: { width: 41 }, fill: smooth_stone, border: stone_bricks }` adds a shape, and `punch "circle" { params: { width: 11 }, border: glass }` cuts one out of everything above it. `block: stone` is for all of it, instead of the two. The blocks are written in full, not as a symbol of the legend.
-  - Ready-made are `rectangle`, `diamond`, `octagon` and `circle`, with `width` (9), `height` (the same as the width) and, for an octagon, `corner`. `polygon [[0, 0], [6, 0], [3, 5]]` goes through points of your own, which are the blocks in its corners.
+- **Slices:** `slice ["name" | as "label"] { plane: xy | xz | zy }:` holds indented pipe-delimited table rows (`| S | Rp:e2 | . |`; blank cells or `.` are air). Blank lines between indented rows stack additional layers along the plane's orthogonal axis (`+z` for `xy`, `+x` for `zy`; those of `xz` go down, with the top layer first). `stack: -z` in the options turns that around, or `-x` or `-y` for the other planes. A line `as "roof"` above a layer labels it and the layers after it, up to the next label. Cells support `{expr}` interpolation (`Rp:e{rem}`, `H[facing={output-facing}]`) and raw Minecraft blockstate overrides (`Cb[lit=true]`, `Cp[level=7]`).
+- **Shapes:** `shape ["name" | as "label"] { plane: xy | xz | zy }:` draws blocks instead of writing them out. Only an outline can do without a `plane:`. It can have `params:` and `derived:` of its own, followed by lines that are drawn in order:
+  - `draw "octagon" { params: { size: 41 }, fill: smooth_stone, border: stone_bricks }` adds a shape, and `punch "circle" { params: { size: 11 }, border: glass }` cuts one out of everything above it. `block: stone` is for all of it, instead of the two. The blocks can be symbols of the legend, with the notation of a slice: `fill: Sa:u`.
+  - Ready-made are `rectangle`, `diamond`, `octagon` and `circle`, with `size` (9, or two numbers such as `[9, 5]` along the axes of the plane) and, for an octagon, `corner`. `polygon [[0, 0], [6, 0], [3, 5]]` goes through points of your own, which are the blocks in its corners.
   - Everything is centered on the first shape, except polygons, which stay where their points are. `at: [x, z]` puts the lowest corner somewhere else, or moves the points of a polygon.
   - `diagonals: joined` makes the blocks of a border touch side by side, as fences and walls need, instead of `open`, where they can touch at only a corner.
+  - `repeat: 7` runs a line seven times, with `repeat-index` (from 0) in its other options to make each copy different: `draw "diamond" { repeat: 7, params: { size: 15 - 2 * repeat-index }, border: "water:" + (repeat-index + 1) }` draws a ring for each level of the water.
   - Shapes can `draw` and `punch` other shapes, also from an import (`draw "castle.tower"`). A shape is drawn with the blocks it has, except where the line gives others: `border: glass` changes the edge and keeps the rest.
-  - A shape without blocks is an outline. The ready-made ones are, so they need a block when you draw them. Only a shape with blocks can be placed with `insert`.
+  - A shape without blocks is an outline. The ready-made ones are, so they need a block when you draw them.
+  - `insert "rectangle" { plane: xz, params: { size: [5, 3] }, fill: stone, border: glass }` places a shape without defining one first. `plane`, `block`, `fill`, `border` and `diagonals` work for every shape that you insert.
 - **`build:`** holds what a schematic places, also if that is a single slice. A file can go without it if it only has named parts for others to import. The Viewer then shows those next to each other.
 - **Composition (`imports:`, `subcomponent`, `build`):**
-  - `imports:` (top-level only) binds library schematics (`clock = "components/etho-hopper-clock"`). A dot picks one part of it, a subcomponent, named slice or shape, in quotes: `insert "fan.inner-loop"`. The part keeps the legend, notes and parameter defaults of its own file, and `params:` sets what the subcomponent itself declares.
-  - `subcomponent "name" { stack: z }:` defines a reusable assembly; `build:` is the root scene. A subcomponent may declare its own `params:`, `derived:`, `legend:` and local named `slice`s (in that order) before its body of `insert` lines and inline `slice:` and `shape:` blocks.
-  - `insert <target> { ... }` places a local slice, shape or subcomponent, an imported schematic, or any Minecraft block ID as an implicit 1×1×1 component (`insert "smooth_stone" { repeat: { x: 6, z: 4 } }`). `insert "air"` with `overlap: replace` clears blocks, in every `overlap-mode`.
+  - `imports:` (top-level only) binds library schematics (`clock = "components/etho-hopper-clock/horizontal"`). A dot picks one part of it, a subcomponent, named slice or shape, in quotes: `insert "fan.inner-loop"`. The part keeps the legend and parameter defaults of its own file, and `params:` sets what the subcomponent itself declares.
+  - `subcomponent "name" { stack: z }:` defines a reusable assembly; `build:` is the root scene. `stack:` puts what has no `at:` one after another in the order of the text: `x` to the east, `z` to the south, and `y` from the top down, like the layers of a slice. With a minus (`-x`) it goes the other way. A subcomponent may declare its own `params:`, `derived:`, `legend:` and local named `slice`s (in that order) before its body of `insert` lines and inline `slice:` and `shape:` blocks.
+  - `insert <target> { ... }` places a local slice, shape or subcomponent, an imported schematic, or one block: a Minecraft block ID or a symbol of the legend (`insert "smooth_stone" { repeat: { x: 6, z: 4 } }`, `insert Sa:u`). `insert "air"` with `overlap: replace` clears blocks, in every `overlap-mode`.
+  - **Names and labels:** `slice "wall"` defines a slice for an `insert` to place, and `slice as "wall"` places it right there. `as "..."` is a label on what is placed, for the list of parts and the Composer: `insert "circle" as "floor" { ... }`, `slice as "wall" { ... }:`, `shape as "roof" { ... }:`, and `as "..."` above a layer of a slice. In a subcomponent, a slice with a name that nothing inserts gets a warning.
   - `params:` on an `insert` must name parameters that the target declares. They are read for each repeated copy, with `repeat-index-x`, `repeat-index-y`, and `repeat-index-z` always available (`0` on non-repeating axes), plus `repeat-index` on single-axis repeats.
-  - Options: `at: [x, y, z]`, `rotate: 90cw | 90ccw | 180 | 270`, `flip: x | z`, `repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]`, `repeat-step`, `repeat-gap`, `overlap: error | replace | keep` (default `error`), `overlap-mode: bounding-box | non-air` (default `bounding-box`), `repeat-overlap`, `interactive: false` (the pointer goes through to what is behind; also on a `slice`), and `params: { ... }`.
-- **Lists:** `colors = ["white", "orange", "red"]`, and `colors[index]` picks one. The first is `colors[0]`, like `repeat-index`. Join text and numbers with `+`: `Sg = colors[index] + "_stained_glass"`, `"water:" + level`.
-- **Values and scopes:** block IDs are built-in values, so `legend:` entries and parameters can use them unquoted (`Sk = sticky-block`). A subcomponent sees its own names, then the document's; `inner.`, `outer.` and `global.` pick one explicitly. Choose between values with `a ? b : c`, for example `repeat-index >> even ? slime_block : honey_block`.
+  - Options: `at: [x, y, z]`, `rotate: 90cw | 90ccw | 180 | 270`, `flip: x | z`, `repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]`, `repeat-step`, `repeat-gap`, `overlap: error | replace | keep` (default `error`), `overlap-mode: bounding-box | non-air` (default `bounding-box`), `repeat-overlap`, `interactive: false` (the pointer goes through to what is behind; also on a `slice`), and `params: { ... }`. A slice or shape that is placed where it is written takes them too, except `params:`.
+- **Lists:** `[wide, deep] = size` in `params:` or `derived:` gives each item its own name. `colors = ["white", "orange", "red"]`, and `colors[index]` picks one. The first is `colors[0]`, like `repeat-index`. Join text and numbers with `+`: `Sg = colors[index] + "_stained_glass"`, `"water:" + level`.
+- **Values and scopes:** block IDs are built-in values, so `legend:` entries and parameters can use them unquoted (`Sk = sticky-block`). So are the symbols of the legend, and both can have the notation of a cell (`Sa:u`, `Cb[lit=true]`), but not in quotes. A subcomponent sees its own names, then the document's; `inner.`, `outer.` and `global.` pick one explicitly. Choose between values with `a ? b : c`, for example `repeat-index >> even ? slime_block : honey_block`.
 - **Block cell notation:** `symbol[:direction[setting]]` (e.g. `Rp:e2`, `Rp:e2=*` for a repeater that is locked and powered, `Cm:w-`, `Sp:e*`, `Dr:u*`, `Cb:*`, `N:*`, `Rt:e-`, `Ph:es`, `R:*7`, `Td:wu*`, `St:eu` for upside-down stairs (corners join by themselves), `Ch:se Ch:sw`, `Rl:e+M`, `Wa:3` for water that flowed 3 blocks, `Cr:ue` for a crafter facing up with its top to the east, `Cm:w+If:e=diamond`, `To+Sh:e`, `Pd:d` for dripstone that hangs down, `Bc:u` for bubbles that lift, `L:*` for a lit lamp). A `~` at the end puts a block in water (`Cs:~`, `Pr:n*~`). A trailing number attaches a note (`H:e 1`).
-- **Notes & inventories:** `1 = { inventory: [stack("cobblestone", items) >> pad(5)] } Some text` (or literal slots `['cobblestone:41', '', null]`). A note on a block in a subcomponent can use the parameters of that subcomponent, so `inventory: [item + ":41"]` shows the item of each copy.
+- **Notes & inventories:** `1 = { inventory: [stack("cobblestone", items) >> pad(5)] } Some text` (or literal slots `['cobblestone:41', '', null]`). `[] >> add("stick", 4)` puts an item in that many slots, and `>> pad(9)` fills up with empty ones. An item can also be written by its title in the game (`'Hay Bale:41'`). ``id`hay_block` `` and ``item`Hay Bale` `` do the same as quotes, but come with suggestions, and are checked where they are written. What is in a potion or on a tipped arrow is written as in the game: `'splash_potion[potion_contents=infested]'`. A note on a block in a subcomponent can use the parameters of that subcomponent, so `inventory: [item + ":41"]` shows the item of each copy. On a boat, `{ passengers: ["zombie"] }` puts one or two mobs in it, the first in front. From the notes of an import only the inventories and passengers come along, not the text.
 
 The renderer draws the layout only; it does not simulate redstone.
 

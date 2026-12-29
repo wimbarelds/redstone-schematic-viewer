@@ -41,21 +41,20 @@ legend:
   Ph = piston_head
 
 subcomponent "signal-lines" { overlap: replace, overlap-mode: non-air }:
-  slice "memory" { plane: xy }:
+  slice as "memory" { plane: xy, at: [0, 0, 1], repeat: { z: floors } }:
     | Ob:d | Ob:e | S | Dr:d | Qs:u | Qs:u | Qs:u | Qs:u | Qs:u | Mb | So |
     | S    | R    | T | Dr:u | Cm:e | S    | R    | T    | Sp:e | Sl | Sl |
     | .    | S    | . | .    | S    | .    | S    | .    | .    | .  | .  |
 
-  slice "floor" { plane: xy }:
+  insert "honey_block" { at: [9, 1, 2], repeat: { x: 2, z: floors / 2 >> floor }, repeat-gap: { z: 1 } }
+
+  slice as "floor" { plane: xy, at: [0, 3, 1], repeat: { y: floors, z: floors } }:
     | W | .     | .    | G    | Qs:u | Qs:u | Qs:u | Qs:u | Qs:u | G    | Bc | G |
     | W | Td:eu | Ob:w | N    | .    | .    | .    | .    | .    | G    | Bc | G |
     | W | .     | .    | Bu   | .    | .    | .    | .    | .    | G    | Bc | G |
     | W | .     | .    | Ob:u | Qs   | Qs   | Qs   | Qs   | Qs   | G    | Bc | G |
     | W | .     | .    | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Pr:e | Ob:w | Bc | G |
 
-  insert "memory" { at: [0, 0, 1], repeat: { z: floors } }
-  insert "honey_block" { at: [9, 1, 2], repeat: { x: 2, z: floors / 2 >> floor }, repeat-gap: { z: 1 } }
-  insert "floor" { at: [0, 3, 1], repeat: { y: floors, z: floors } }
   insert "white_stained_glass" { at: [0, 3, 0], repeat: { x: 2, y: 5 * floors, z: 2 }, repeat-gap: { x: 9, z: floors } }
 
   # No button for the floor you are on
@@ -65,7 +64,7 @@ subcomponent "signal-lines" { overlap: replace, overlap-mode: non-air }:
     repeat: [{ count: floors, step: [0, 5, -1] }, { count: 2, step: [1, 0, 0] }]
   }
 
-  slice { plane: xy, at: [3, 2, 1] }:
+  slice as "first-dropper" { plane: xy, at: [3, 2, 1] }:
     | Dr:d 1 |
 
 slice "down-shaft" { plane: xy }:
@@ -100,7 +99,7 @@ slice "down-shaft" { plane: xy }:
   | G    | .     | .    | .     | .    | .    | .    |
 
 subcomponent "ground-floor" { overlap: replace, overlap-mode: non-air }:
-  slice "up-shaft" { plane: xy }:
+  slice as "up-shaft" { plane: xy, at: [0, 1, 1] }:
     | Qs:u | Qs:u | Qs:u |
     | .    | .    | .    |
     | .    | .    | .    |
@@ -125,7 +124,12 @@ subcomponent "ground-floor" { overlap: replace, overlap-mode: non-air }:
     | .    | .    | Dp   |
     | .    | .    | Dp   |
 
-  slice "chosen" { plane: xy }:
+  insert "down-shaft" { at: [3, 1, 1] }
+  insert "quartz_block" { at: [5, 1, 3], repeat: { y: 2 } }
+  insert "quartz_block" { at: [4, 0, 3] }
+  insert "soul_sand" { at: [3, 1, 4] }
+
+  slice as "chosen" { plane: xy, at: [8, 0, 0] }:
     | Ob:e | Q    | Bu   |
     | .    | .    | .    |
 
@@ -135,19 +139,12 @@ subcomponent "ground-floor" { overlap: replace, overlap-mode: non-air }:
     | .    | R    | Q    |
     | .    | Qs:u | .    |
 
-  insert "up-shaft" { at: [0, 1, 1] }
-  insert "down-shaft" { at: [3, 1, 1] }
-  insert "quartz_block" { at: [5, 1, 3], repeat: { y: 2 } }
-  insert "quartz_block" { at: [4, 0, 3] }
-  insert "soul_sand" { at: [3, 1, 4] }
-  insert "chosen" { at: [8, 0, 0] }
-
 # The line of each next floor is one block further from the shafts
 subcomponent "floor" { overlap: replace, overlap-mode: non-air }:
   params:
     level = 2
 
-  slice "up-shaft" { plane: xy }:
+  slice as "up-shaft" { plane: xy, at: [0, 1, level] }:
     | . | . | Qs:u | Qs:u | Qs:u |
     | . | R | .    | .    | .    |
     | R | G | .    | .    | .    |
@@ -172,33 +169,29 @@ subcomponent "floor" { overlap: replace, overlap-mode: non-air }:
     | . | . | .    | .    | Dp   |
     | . | . | .    | .    | Dp   |
 
+  insert "down-shaft" { at: [5, 1, level] }
+  slice as "to-gate" { plane: xy, at: [5, 1, level] }:
+    | R | R | R | Rp:e |
+  slice as "gate" { plane: xy, at: [7, 1, level + 2] }:
+    | Ph | Sp:w* |
+    | Ph | Sp:w* |
+
   # Reads the lines of the floors below
-  slice "lower" { plane: xy }:
+  slice as "lower" { plane: xy, at: [0, 2, 1], repeat: { z: level - 1 } }:
     | R    | Cm:w |
     | Qs:u | Qs:u |
 
   # Reads the line of this floor
-  slice "chosen" { plane: xy }:
+  slice as "chosen" { plane: xy, at: [10, 0, 0] }:
     | Ob:e | Bu   |
     | .    | .    |
 
     | .    | Cm:s |
     | .    | Qs:u |
 
-  slice "to-shaft" { plane: xy }:
+  slice as "to-shaft" { plane: xy, at: [11, 1, 2], repeat: { z: level } }:
     | R |
     | Q |
-
-  insert "up-shaft" { at: [0, 1, level] }
-  insert "down-shaft" { at: [5, 1, level] }
-  slice { plane: xy, at: [5, 1, level] }:
-    | R | R | R | Rp:e |
-  slice { plane: xy, at: [7, 1, level + 2] }:
-    | Ph | Sp:w* |
-    | Ph | Sp:w* |
-  insert "lower" { at: [0, 2, 1], repeat: { z: level - 1 } }
-  insert "chosen" { at: [10, 0, 0] }
-  insert "to-shaft" { at: [11, 1, 2], repeat: { z: level } }
 
 build { overlap: replace, overlap-mode: non-air }:
   insert "signal-lines"

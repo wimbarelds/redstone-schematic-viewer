@@ -7,6 +7,7 @@ import type {
   SignedAxis,
   Span,
 } from "../ast";
+import type { Cell } from "../cell";
 import { EvalError, describeValue, evalExpr, type EvalEnv, type Value } from "../expr";
 import { unknownKeys } from "../options";
 import { getOpt, readSignedAxis, readVec3 } from "./options";
@@ -39,21 +40,41 @@ function boundsOf(boxes: Array<{ aabb: AABB }>): AABB {
   return aabb;
 }
 
+const AIR: Cell = { id: "air", dir: "", setting: "", notes: [], token: "air" };
+
+/** Of each part, only the last block in a place can come into view: it hides the ones below along with itself. */
+function cover(covered: Map<string, VolumeCell[]>, key: string, ...added: VolumeCell[]) {
+  let list = covered.get(key) ?? [];
+  for (const vc of added) list = [...list.filter(({ part }) => part !== vc.part), vc];
+  covered.set(key, list);
+}
+
 /** Takes the blocks out of a box, by looking at either its places or all blocks, whichever are fewer. */
-function carve(cells: Map<string, VolumeCell>, box: AABB) {
+function carve(cells: Map<string, VolumeCell>, box: AABB, onTaken: (vc: VolumeCell) => void) {
   const { min, max } = box;
   const places = (max[0] - min[0] + 1) * (max[1] - min[1] + 1) * (max[2] - min[2] + 1);
   if (places > cells.size) {
-    for (const [key, { pos }] of cells) if (pointInAabb(pos, box)) cells.delete(key);
+    for (const [key, vc] of cells)
+      if (pointInAabb(vc.pos, box)) {
+        cells.delete(key);
+        onTaken(vc);
+      }
     return;
   }
   for (let x = min[0]; x <= max[0]; x++)
     for (let y = min[1]; y <= max[1]; y++)
-      for (let z = min[2]; z <= max[2]; z++) cells.delete(keyOf(x, y, z));
+      for (let z = min[2]; z <= max[2]; z++) {
+        const key = keyOf(x, y, z);
+        const vc = cells.get(key);
+        if (!vc) continue;
+        cells.delete(key);
+        onTaken(vc);
+      }
 }
 
 export function mergeVolumeInto(
   targetCells: Map<string, VolumeCell>,
+  targetCovered: Map<string, VolumeCell[]>,
   targetBoxes: Array<{ label: string; aabb: AABB }>,
   incoming: Volume,
   offset: Vec,
@@ -94,9 +115,32 @@ export function mergeVolumeInto(
       }
     } else if (policy === "replace") {
       // Carve out all existing blocks inside any incoming bounding box (including incoming air).
-      for (const box of incomingAabbs) carve(targetCells, box);
+      for (const box of incomingAabbs)
+        carve(targetCells, box, (taken) => {
+          const emptied = { ...taken, cell: AIR, provenance: undefined, part };
+          cover(targetCovered, keyOf(...taken.pos), taken, emptied);
+        });
     }
   }
+
+  const inTarget = (vc: VolumeCell): VolumeCell => {
+    const notes = vc.cell.notes.map((n) => noteRemap.get(n) ?? n);
+    return {
+      pos: [vc.pos[0] + offset[0], vc.pos[1] + offset[1], vc.pos[2] + offset[2]],
+      cell: notes.every((n, i) => n === vc.cell.notes[i]) ? vc.cell : { ...vc.cell, notes },
+      primarySlice: vc.primarySlice && isPrimaryCopy,
+      instanceId: instanceId ?? vc.instanceId,
+      provenance: vc.provenance,
+      part: part && vc.part ? part + PART_SEPARATOR + vc.part : (part ?? vc.part),
+    };
+  };
+
+  /** What came first stays on top. */
+  const keepBelow = (key: string, vc: VolumeCell) => {
+    const below = inTarget(vc);
+    const list = targetCovered.get(key) ?? [];
+    if (!list.some(({ part }) => part === below.part)) targetCovered.set(key, [below, ...list]);
+  };
 
   // Write cells
   for (const vc of incoming.cells.values()) {
@@ -105,7 +149,10 @@ export function mergeVolumeInto(
     const existing = targetCells.get(k);
 
     if (mode === "bounding-box" && policy === "keep" && touching) {
-      if (targetBoxes.some((b) => pointInAabb(pos, b.aabb))) continue;
+      if (targetBoxes.some((b) => pointInAabb(pos, b.aabb))) {
+        keepBelow(k, vc);
+        continue;
+      }
     } else if (mode === "non-air") {
       if (existing) {
         if (policy === "error") {
@@ -115,23 +162,20 @@ export function mergeVolumeInto(
           });
           return incomingAabbs;
         }
-        if (policy === "keep") continue;
+        if (policy === "keep") {
+          keepBelow(k, vc);
+          continue;
+        }
       }
     }
 
-    const remappedNotes = vc.cell.notes.map((n) => noteRemap.get(n) ?? n);
-    targetCells.set(k, {
-      pos,
-      cell:
-        remappedNotes.length === vc.cell.notes.length &&
-        remappedNotes.every((n, i) => n === vc.cell.notes[i])
-          ? vc.cell
-          : { ...vc.cell, notes: remappedNotes },
-      primarySlice: vc.primarySlice && isPrimaryCopy,
-      instanceId: instanceId ?? vc.instanceId,
-      provenance: vc.provenance,
-      part: part && vc.part ? part + PART_SEPARATOR + vc.part : (part ?? vc.part),
-    });
+    const placed = inTarget(vc);
+    if (existing && existing.part !== placed.part) cover(targetCovered, k, existing);
+    targetCells.set(k, placed);
+  }
+  for (const list of incoming.covered?.values() ?? []) {
+    const added = list.map(inTarget);
+    cover(targetCovered, keyOf(...added[0]!.pos), ...added);
   }
 
   for (const box of shiftedBoxes) targetBoxes.push(box);

@@ -2,7 +2,7 @@ import type { Frame } from "../../minecraft/models/frames";
 import type { Cell, Dir } from "../cell";
 import { isChest } from "../cell";
 import type { SignedAxis } from "../ast";
-import { HORIZONTAL, keyOf, type Vec, type Volume, type VolumeCell } from "./types";
+import { HORIZONTAL, mapCells, type Vec, type Volume } from "./types";
 
 const CW: Record<Dir, Dir> = { n: "e", e: "s", s: "w", w: "n", u: "u", d: "d" };
 const FLIP_X_DIR: Record<Dir, Dir> = { n: "n", s: "s", e: "w", w: "e", u: "u", d: "d" };
@@ -102,17 +102,10 @@ function transformCellDirs(cell: Cell, fn: (d: Dir) => Dir): Cell {
 
 function rotateVolumeCWOnce(vol: Volume): Volume {
   const [W, H, D] = vol.size;
-  const cells = new Map<string, VolumeCell>();
-  for (const vc of vol.cells.values()) {
+  const cells = mapCells(vol, (vc) => {
     const [x, y, z] = vc.pos;
-    const nx = D - 1 - z;
-    const nz = x;
-    cells.set(keyOf(nx, y, nz), {
-      ...vc,
-      pos: [nx, y, nz],
-      cell: transformCellDirs(vc.cell, (d) => CW[d]),
-    });
-  }
+    return { ...vc, pos: [D - 1 - z, y, x], cell: transformCellDirs(vc.cell, (d) => CW[d]) };
+  });
   const boxes = vol.boxes.map(({ label, aabb }) => ({
     label,
     aabb: {
@@ -135,7 +128,7 @@ function rotateVolumeCWOnce(vol: Volume): Volume {
   return {
     ...vol,
     size: [D, H, W],
-    cells,
+    ...cells,
     boxes,
     implicitAxis: rotateAxis(vol.implicitAxis),
   };
@@ -144,17 +137,12 @@ function rotateVolumeCWOnce(vol: Volume): Volume {
 function flipVolume(vol: Volume, axis: "x" | "z"): Volume {
   const [W, H, D] = vol.size;
   const fn = axis === "x" ? (d: Dir) => FLIP_X_DIR[d] : (d: Dir) => FLIP_Z_DIR[d];
-  const cells = new Map<string, VolumeCell>();
-  for (const vc of vol.cells.values()) {
+  const cells = mapCells(vol, (vc) => {
     const [x, y, z] = vc.pos;
     const nx = axis === "x" ? W - 1 - x : x;
     const nz = axis === "z" ? D - 1 - z : z;
-    cells.set(keyOf(nx, y, nz), {
-      ...vc,
-      pos: [nx, y, nz],
-      cell: transformCellDirs(vc.cell, fn),
-    });
-  }
+    return { ...vc, pos: [nx, y, nz], cell: transformCellDirs(vc.cell, fn) };
+  });
   const boxes = vol.boxes.map(({ label, aabb }) => ({
     label,
     aabb:
@@ -176,7 +164,7 @@ function flipVolume(vol: Volume, axis: "x" | "z"): Volume {
   return {
     ...vol,
     size: [W, H, D],
-    cells,
+    ...cells,
     boxes,
     implicitAxis: flipAxis(vol.implicitAxis),
   };

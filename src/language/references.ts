@@ -13,6 +13,7 @@ import {
   type SubcomponentNode,
 } from "./ast";
 import { createSourceMap, findMatchingDelimiter, parseExpr } from "./expr";
+import { readItem, splitQuantity } from "../minecraft/titles";
 import { isReadyMade, READY_MADE } from "./outlines";
 import { parseDocument } from "./parser";
 
@@ -131,13 +132,16 @@ function readScopes(doc: DocumentNode, path?: string) {
     within?: string,
   ) => {
     const given = new Map<string, Definition>();
+    /** What is after the names of a line, which can be several in brackets. */
+    const valueOf = ({ span }: { span: Span }, { span: { start } }: ExprNode) =>
+      oneLine(source.slice(start, span.end));
     for (const p of params)
       given.set(
         p.name,
-        define(scope.vars, "param", p.name, p.nameSpan, after(p.nameSpan, p.span), within),
+        define(scope.vars, "param", p.name, p.nameSpan, valueOf(p, p.defaultValue), within),
       );
     for (const d of derived)
-      define(scope.vars, "derived", d.name, d.nameSpan, after(d.nameSpan, d.span), within);
+      define(scope.vars, "derived", d.name, d.nameSpan, valueOf(d, d.expr), within);
     for (const l of legend)
       define(scope.legend, "legend", l.symbol, l.symbolSpan, after(l.symbolSpan, l.span), within);
     return given;
@@ -273,7 +277,8 @@ export function readNames(
   /** Marks what an insert or a shape names, and returns the names that it can be given. */
   const target = (name: string, span: Span, scope: Scope): Map<string, Definition> | undefined => {
     const part = inShape ? shapeNamed(name) : find(scope, "parts", name);
-    if (inShape && isReadyMade(name) && !part) {
+    const isImport = root.vars.get(name)?.kind === "import";
+    if (isReadyMade(name) && !part && (inShape || !isImport)) {
       mention("shape", name, span);
       return undefined;
     }
@@ -305,7 +310,7 @@ export function readNames(
   };
 
   const variable = (name: string, span: Span, scope?: Scope) => {
-    const definition = find(scope, "vars", name);
+    const definition = find(scope, "vars", name) ?? find(scope, "legend", name);
     if (definition) addIn(name, span, definition);
     else mention("word", name, span);
   };
@@ -315,6 +320,8 @@ export function readNames(
     switch (node.kind) {
       case "ident":
         return variable(node.name, node.span, scope);
+      case "cell":
+        return node.blocks.forEach(({ name, nameSpan }) => variable(name, nameSpan, scope));
       case "scoped-ident":
         if (node.scope === "inner") {
           const own = scope.vars.get(node.name);
@@ -324,6 +331,13 @@ export function readNames(
         return;
       case "string": {
         // The name of a part, on its way to an insert.
+        const quote = source[node.span.start]!;
+        if (!`"'`.includes(quote) || words === "item") {
+          const [name] = splitQuantity(
+            source.slice(node.span.start, node.span.end).replace(/^\w*(["'`])(.*)\1$/, "$2"),
+          );
+          if (typeof readItem(name) !== "string") return mention("item", name, node.span);
+        }
         const part = find(scope, "parts", node.value);
         return part
           ? addIn(node.value, node.span, part)
@@ -401,10 +415,9 @@ export function readNames(
         const definition = places.find((names) => names?.has(key))?.get(key);
         addIn(key, keySpan, definition);
         const known: string[] =
-          of !== "insert" &&
           name.kind === "string" &&
           isReadyMade(name.value) &&
-          !shapeNamed(name.value)
+          !(of === "insert" ? find(scope, "parts", name.value) : shapeNamed(name.value))
             ? READY_MADE[name.value]!.params
             : [];
         if (!definition && known.includes(key)) mention("shape-param", key, keySpan);
@@ -475,11 +488,13 @@ export function readNames(
       else walkGiven(item, scope, "insert");
   };
   const walkDeclarations = ({ params = [], derived = [], legend = [] }: Declares, scope: Scope) => {
-    for (const p of params) {
+    // Names in brackets share their value and options.
+    const isFirst = ({ item }: { item?: { index: number } }) => !item?.index;
+    for (const p of params.filter(isFirst)) {
       walk(p.defaultValue, scope);
       walkOptions(p.options, scope, "param");
     }
-    for (const d of derived) walk(d.expr, scope);
+    for (const d of derived.filter(isFirst)) walk(d.expr, scope);
     for (const l of legend)
       if (l.expr) walk(l.expr, scope);
       else mentionWord(l.blockId, l.blockIdSpan);
@@ -501,10 +516,10 @@ export function readNames(
     walkItems(doc.build.items, root);
   }
   words = "item";
-  for (const { number, inventoryExpr } of doc.notes)
-    if (inventoryExpr)
+  for (const { number, contentsExpr } of doc.notes)
+    if (contentsExpr)
       for (const scope of [...(noteScopes.get(String(number)) ?? []), root])
-        walk(inventoryExpr, scope);
+        walk(contentsExpr, scope);
 
   const inOrder = (a: { start: number }, b: { start: number }) => a.start - b.start;
   return {

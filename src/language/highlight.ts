@@ -3,6 +3,7 @@
 import { ATTRIBUTES } from "./tags";
 import { BLOCK_ALIASES } from "./parser";
 import type { DocumentNode } from "./ast";
+import { isQuoteMark, cellEnd } from "./expr";
 
 export const TOKEN_CLASSES = [
   "comment",
@@ -76,6 +77,7 @@ const BUILTIN_FNS = new Set([
   "sqrt",
   "if",
   "stack",
+  "add",
   "pad",
   "polygon",
 ]);
@@ -166,7 +168,7 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
       if (quote) {
         if (ch === "\\" && i + 1 < line.length) i++;
         else if (ch === quote) quote = null;
-      } else if (ch === '"' || ch === "'") {
+      } else if (isQuoteMark(ch)) {
         quote = ch;
       } else if (ch === "#") {
         return i;
@@ -180,6 +182,9 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
     let i = start;
     // Track brace depth so keys inside `{ ... }` highlight as `property`.
     let braceDepth = expectObjectKeys ? 1 : 0;
+    const open: string[] = expectObjectKeys ? ["{"] : [];
+    let before = expectObjectKeys ? "{" : "";
+    const isKeyNext = () => (before === "{" || before === ",") && (open.at(-1) ?? "{") === "{";
 
     while (i < end) {
       const ch = source[i]!;
@@ -191,7 +196,17 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
         push(i, end, "comment");
         return;
       }
-      if (ch === '"' || ch === "'") {
+      const isKey = isKeyNext();
+      if (ch !== "-") before = ch;
+      if ("([{".includes(ch)) open.push(ch);
+      else if (")]}".includes(ch)) open.pop();
+      const tag = source.slice(i, end).match(/^(id|item)(?=`)/)?.[0];
+      if (tag) {
+        push(i, i + tag.length, "function");
+        i += tag.length;
+        continue;
+      }
+      if (isQuoteMark(ch)) {
         const quote = ch;
         let j = i + 1;
         while (j < end && source[j] !== quote) {
@@ -304,6 +319,17 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
         let j = i + 1;
         while (j < end && isIdentChar(source[j]!)) j++;
         const word = source.slice(i, j);
+        if (word === "as" && /^\s*["']/.test(source.slice(j, end))) {
+          push(i, j, "keyword");
+          i = j;
+          continue;
+        }
+        const blockEnd = isKey ? undefined : cellEnd(source, i, end);
+        if (blockEnd !== undefined) {
+          tokenizeCellSpec(i, blockEnd);
+          i = blockEnd;
+          continue;
+        }
         // Optional `inner.name`, `outer.name`, `global.block_id` scope qualifier
         if (
           (word === "inner" || word === "outer" || word === "global") &&
@@ -341,6 +367,8 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
           push(i, j, "function");
         } else if (varNames.has(word)) {
           push(i, j, "variable");
+        } else if (legendSymbols.has(word)) {
+          push(i, j, "symbol");
         } else if (isBlock?.(word)) {
           push(i, j, "block");
         } else {
@@ -641,11 +669,12 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
         push(codeStart, codeEnd, "variable");
       }
     } else if (activeSection === "params" || activeSection === "derived") {
-      const assignMatch = codeText.match(/^([a-z_][a-z0-9_-]*)(\s*)(=)/i);
+      const assignMatch = codeText.match(/^([a-z_][a-z0-9_-]*|\[[^\]=]*\])(\s*)(=)/i);
       if (assignMatch && !codeText.startsWith(">>")) {
         const nameLen = assignMatch[1]!.length;
         const eqOff = codeStart + nameLen + assignMatch[2]!.length;
-        push(codeStart, codeStart + nameLen, "variable");
+        if (codeText.startsWith("[")) tokenizeExpr(codeStart, codeStart + nameLen);
+        else push(codeStart, codeStart + nameLen, "variable");
         push(eqOff, eqOff + 1, "operator");
         tokenizeExpr(eqOff + 1, codeEnd);
       } else {
@@ -707,7 +736,7 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
             if (quote) {
               if (ch === "\\" && j + 1 < codeEnd) j++;
               else if (ch === quote) quote = null;
-            } else if (ch === '"' || ch === "'") {
+            } else if (isQuoteMark(ch)) {
               quote = ch;
             } else if (ch === "{") {
               depth++;

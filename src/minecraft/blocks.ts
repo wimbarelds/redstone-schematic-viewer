@@ -1,7 +1,8 @@
 // Turns 3D composed cells into Minecraft block states, ready to be drawn.
 import { doubleChestId } from "./models/chests";
 import { CARTS, RAILS } from "./models/carts";
-import { liftOf, MOBS } from "./models/mobs";
+import { BOATS } from "./models/boats";
+import { liftOf, MOBS, seatsIn } from "./models/mobs";
 import type { Frame } from "./models/frames";
 import type { Cell, Dir } from "../language/cell";
 import { crafterOrientation, isChest, LIQUIDS } from "../language/cell";
@@ -70,7 +71,6 @@ const NOT_SOLID = new Set([
 export function resolveBlocks(
   placed: PlacedCell[],
   size: Vec,
-  flatDust = false,
 ): { size: Vec; blocks: PlacedBlock[] } {
   const cells = new Map<string, Cell>();
   for (const item of placed) {
@@ -78,7 +78,7 @@ export function resolveBlocks(
   }
   const at = ([x, y, z]: Vec, [dx, dy, dz]: Vec) => cells.get([x + dx, y + dy, z + dz].join());
   const blocks = placed.flatMap(({ pos, cell, primarySlice, instanceId, provenance, part }) => {
-    const [rawId, baseProps] = withCart(cell, blockState(cell, pos, at, flatDust));
+    const [rawId, baseProps] = withCart(cell, blockState(cell, pos, at));
     const properties = cell.rawProps ? { ...baseProps, ...cell.rawProps } : baseProps;
     const entries: PlacedBlock[] = [
       { pos, id: rawId, properties, cell, primarySlice, instanceId, provenance, part },
@@ -87,8 +87,15 @@ export function resolveBlocks(
     const share = (id: string, properties: Record<string, string>) =>
       entries.push({ ...entries[0], id, properties, primarySlice: false });
     if (cell.frame) share(cell.frame.id, frameState(cell.frame));
-    if (cell.mob)
-      share(cell.mob.id, { facing: NAMES[cell.mob.dir || "s"], lift: liftOf(cell, properties) });
+    const lift = liftOf(cell, properties);
+    if (cell.mob) share(cell.mob.id, { facing: NAMES[cell.mob.dir || "s"], lift: String(lift) });
+    if (cell.passengers) {
+      // A boat can also be what shares the cell, for example with water.
+      const inBlock = !BOATS.has(cell.id);
+      const facing = NAMES[(inBlock ? cell.mob!.dir : cell.dir) || "s"];
+      for (const [id, seat] of seatsIn(cell.passengers, facing, inBlock ? lift : 0))
+        share(id, seat);
+    }
     return entries;
   });
   return { size, blocks };
@@ -97,6 +104,7 @@ export function resolveBlocks(
 const frameState = (frame: Frame) => ({
   facing: NAMES[frame.dir as Dir],
   item: frame.item || "none",
+  ...(frame.potion && { potion_contents: frame.potion }),
 });
 
 /** A cart and its rail are one made-up block: see carts.ts. */
@@ -121,12 +129,7 @@ function railShape({ dir, setting }: Cell) {
 
 type Lookup = (pos: Vec, offset: Vec) => Cell | undefined;
 
-function blockState(
-  cell: Cell,
-  pos: Vec,
-  at: Lookup,
-  flatDust: boolean,
-): [string, Record<string, string>] {
+function blockState(cell: Cell, pos: Vec, at: Lookup): [string, Record<string, string>] {
   const { id, setting } = cell;
   const dir = cell.dir || "s";
   const facing = NAMES[dir];
@@ -220,7 +223,7 @@ function blockState(
       return [
         id,
         {
-          ...dustSides(pos, at, flatDust),
+          ...dustSides(pos, at),
           power: setting ? setting.slice(1) || "15" : "0",
         },
       ];
@@ -435,7 +438,7 @@ function connects(cell: Cell | undefined, from: Dir) {
   return cell.id === "observer" && cell.dir === from;
 }
 
-function dustSides(pos: Vec, at: Lookup, flat: boolean) {
+function dustSides(pos: Vec, at: Lookup) {
   const sides: Record<string, string> = {
     north: "none",
     east: "none",
@@ -459,12 +462,8 @@ function dustSides(pos: Vec, at: Lookup, flat: boolean) {
     else continue;
     connected.push(d);
   }
-  // Dust with a single connection forms a straight line; with none we draw an east-west line.
-  if (connected.length === 0) {
-    // Lone dust on a floor is a cross, powering every side. In a side view only east and west show.
-    sides.east = sides.west = "side";
-    if (flat) sides.north = sides.south = "side";
-  }
+  // Dust with a single connection forms a straight line, and dust without any a cross, which powers every side.
+  if (connected.length === 0) for (const side in sides) sides[side] = "side";
   if (connected.length === 1 && sides[NAMES[OPPOSITE[connected[0]]]] === "none")
     sides[NAMES[OPPOSITE[connected[0]]]] = "side";
   return sides;

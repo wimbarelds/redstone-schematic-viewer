@@ -12,16 +12,22 @@ description:
   Mobs an hour: about 2,000 with 3 platforms, 3,700 with 6, 5,400 with 9, 6,800 with 12, 8,200 with 15 and
   10,100 with 20.
 
+imports:
+  item-filter = "components/item-filter"
+  hopper-clock = "components/etho-hopper-clock/vertical"
+  pulse-extender = "components/pulse-extender"
+  unloader = "components/instant-minecart-unloader"
+
 params:
   platforms = 12 { min: 3, max: 20 }
 
 legend:
   C  = cobblestone
   Cs = cobblestone_slab
-  S  = stone_bricks
+  S  = smooth_stone
+  Fl = verdant_froglight
   G  = glass
   Wa = water
-  Bc = bubble_column
   So = soul_sand
   Sg = oak_wall_sign
   Pi = packed_ice
@@ -37,16 +43,8 @@ legend:
   Rp = repeater
   Cm = comparator
   Rt = redstone_torch
-  Rb = redstone_block
   Lv = lever
   Sp = sticky_piston
-  Ph = piston_head
-  Pr = powered_rail
-  Dt = detector_rail
-  Mb = magma_block
-  Mu = mud
-  Lc = lava_cauldron
-  Ac = amethyst_cluster
   O  = obsidian
   Sl = slime_block
   Td = oak_trapdoor
@@ -56,153 +54,120 @@ legend:
   Sf = soul_fire
   If = item_frame
 
-subcomponent "diamond" { overlap: replace }:
+# An octagon with sides of 5 blocks, whatever its size, so that rings of it fit into each other
+shape "octagon-outline":
   params:
-    size = 9
-    block = cobblestone_slab
+    size = 23
 
-  insert block {
-    at: [0, 0, size - 1],
-    repeat: [{ count: size, step: [1, 0, 1] }, { count: size, step: [1, 0, -1] }]
-  }
-  insert block {
-    at: [1, 0, size - 1],
-    repeat: [{ count: size - 1, step: [1, 0, 1] }, { count: size - 1, step: [1, 0, -1] }]
-  }
-
-subcomponent "octagon" { overlap: replace }:
-  params:
-    size = 10
-    block = cobblestone
-
-  insert block {
-    at: [0, 0, size - 1],
-    repeat: [
-      { count: 5, step: [1, 0, 0] },
-      { count: 5, step: [0, 0, 1] },
-      { count: size, step: [1, 0, 1] },
-      { count: size, step: [1, 0, -1] }
-    ]
-  }
+  draw "octagon" { params: { size: size, corner: (size - 5) / 2 } }
 
 # The dispensers wash the platforms below them one after the other, and take the water back
 subcomponent "platforms" { overlap: replace }:
-  slice "center" { plane: zy }:
-    | Cs     |
-    | Ob:d   |
-    | Ds:d 4 |
-
-  insert "diamond" { repeat: { y: platforms }, repeat-gap: { y: 2 }, params: { block: "cobblestone_slab:u" } }
+  insert "diamond" {
+    plane: xz,
+    repeat: { y: platforms },
+    repeat-gap: { y: 2 },
+    params: { size: 17 },
+    block: Cs:u
+  }
   insert "cobblestone" { at: [8, 0, 8], repeat: { y: 2 } }
   insert "cobblestone_slab" { at: [8, 2, 8] }
-  insert "center" { at: [8, 3, 8], repeat: { y: platforms - 1 } }
 
-# Keeps the platforms dark, and holds the timer for the water
+  slice as "center" { plane: zy, at: [8, 3, 8], repeat: { y: platforms - 1 } }:
+    | Cs     |
+    | Ob:d   |
+    | Ds:d 3 |
+
+# Has the dispensers place their water, and take it back when the pulse extender runs out. The froglight keeps mobs
+# from spawning on it
+subcomponent "timer" { overlap-mode: non-air }:
+  insert "hopper-clock" as "clock" { at: [0, 2, 0], rotate: 90cw, params: { delay-ticks: 120 } }
+
+  slice as "trigger" { plane: zy, at: [0, 2, 5] }:
+    | .      | Rt:s |
+    | Lv:d 1 | .    |
+
+    | .      | Rp:e4 |
+    | .      | S     |
+
+  insert "pulse-extender" { at: [2, 2, 3], rotate: 90cw, flip: x, params: { x: 4 } }
+
+  slice as "output" { plane: zy, at: [3, 0, 1] }:
+    | Fl   | Rp:n |
+    | R    | S    |
+    | Ob:d | .    |
+    | Ds:d | .    |
+
+# Keeps the platforms dark
 subcomponent "roof" { overlap: replace, overlap-mode: non-air }:
-  slice "timer" { plane: zy }:
-    | Cs | Cs   | Cs    | Cs   | Cs    | Cs     | Cs    |
-    | R  | Sp:s | Rb    | Ph:n | Sp:n* | R      | .     |
-    | S  | Cm:n | H:s 3 | H:n  | Cm:s  | S      | Rt:s  |
-    | S  | S    | S     | S    | S     | Lv:d 1 | S     |
-    | .  | .    | .     | .    | .     | .      | .     |
-    | .  | .    | .     | .    | .     | .      | .     |
-
-    | .  | .    | .     | .    | .     | .      | Cs    |
-    | .  | .    | .     | .    | .     | .      | .     |
-    | .  | .    | .     | .    | .     | .      | Rp:e4 |
-    | .  | .    | .     | .    | .     | .      | S     |
-    | .  | .    | .     | .    | .     | .      | .     |
-    | .  | .    | .     | .    | .     | .      | .     |
-
-    | .  | .    | .     | Cs   | Cs    | Cs     | Cs    |
-    | .  | .    | .     | S    | S     | S      | S     |
-    | .  | .    | .     | R    | Cm:s  | Cm:s   | S     |
-    | .  | .    | .     | S    | S     | S      | S     |
-    | .  | .    | .     | .    | .     | .      | .     |
-    | .  | .    | .     | .    | .     | .      | .     |
-
-    | .  | Cs   | Cs    | Cs   | Cs    | Cs     | Cs    |
-    | .  | S    | S     | S    | S     | S      | S     |
-    | .  | S    | Rp:n  | R    | Cm:n  | Cm:n   | R     |
-    | .  | R    | S     | S    | S     | S      | S     |
-    | .  | Ob:d | .     | .    | .     | .      | .     |
-    | .  | Ds:d | .     | .    | .     | .      | .     |
-
-  insert "diamond" { params: { size: 23 } }
+  insert "diamond" { plane: xz, params: { size: 45 }, block: Cs }
   insert "timer" { at: [19, 0, 21] }
 
 # Water flows in from the rim, to a hole in the middle
-subcomponent "basin" { overlap: replace }:
+subcomponent "basin":
   params:
-    size = 10
+    size = 23
 
-  insert "octagon" { at: [0, 1, 0], params: { size: size } }
-  insert "octagon" { at: [1, 0, 1], params: { size: size - 1 } }
-  insert "octagon" { at: [1, 1, 1], params: { size: size - 1, block: "water:8" } }
-  insert "octagon" {
-    at: [2, 1, 2],
-    repeat: [{ count: 7, step: [1, 0, 1] }],
-    params: { size: size - 2 - repeat-index, block: "water:" + (repeat-index + 1) }
-  }
-  insert "octagon" { at: [0, 2, 0], params: { size: size, block: "cobblestone_slab:~" } }
-  insert "octagon" { at: [1, 2, 1], params: { size: size - 1, block: "water:1" } }
-  insert "octagon" { at: [2, 2, 2], params: { size: size - 2, block: air } }
-  insert "octagon" { at: [9, 0, 9], repeat: { y: 2 }, params: { size: size - 9, block: air } }
+  shape as "rim" { plane: xz, at: [0, 2, 0] }:
+    draw "octagon-outline" { params: { size: size }, border: Cs:~ }
+    draw "octagon-outline" { params: { size: size - 2 }, border: Wa:1 }
 
-subcomponent "funnel" { overlap: replace }:
-  insert "octagon" { at: [0, 4, 0], params: { size: 20, block: cobblestone_slab } }
-  insert "basin" { at: [1, 2, 1], params: { size: 19 } }
-  insert "basin" { at: [10, 0, 10] }
+  shape as "stream" { plane: xz, at: [0, 1, 0] }:
+    draw "octagon-outline" { params: { size: size }, border: C }
+    draw "octagon-outline" { params: { size: size - 2 }, border: Wa:8 }
+    draw "octagon-outline" {
+      repeat: 7,
+      params: { size: size - 4 - 2 * repeat-index },
+      border: "water:" + (repeat-index + 1)
+    }
+
+  shape as "floor" { plane: xz, at: [1, 0, 1] }:
+    draw "octagon-outline" { params: { size: size - 2 }, block: C }
+    punch "octagon-outline" { params: { size: size - 18 } }
+
+subcomponent "funnel" { overlap-mode: non-air }:
+  insert "octagon-outline" as "rim" { plane: xz, at: [0, 4, 0], params: { size: 43 }, border: Cs }
+  insert "basin" as "upper-basin" { at: [1, 2, 1], params: { size: 41 } }
+  insert "basin" as "lower-basin" { at: [10, 0, 10] }
 
 # Each lane sends its hopper minecart around below the magma, and into the lava
 subcomponent "kill-zone" { overlap: replace, overlap-mode: non-air }:
-  slice "lane" { plane: zy }:
-    | . | .    | .    | .     | .     | .      | .      | G     | .    | .     | .     | .     | .     | .     | .     | .     | .     | G     | . |
-    | . | .    | G    | Ac:s  | Pr:n* | .      | .      | G     | .    | .     | .     | .     | .     | .     | .     | .     | .     | G     | . |
-    | G | .    | G    | .     | Mu    | Pr:n^* | .      | Lv:n* | Mb   | Mb    | Mb    | Mb    | Mb    | Mb    | Mb    | Mb    | Mb    | .     | G |
-    | G | Sg:s | Wa:1 | Pr:n~ | Lc    | Ds:u   | Pr:n^* | Pr:n* | Dt:n | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | Pr:n* | C |
-    | G | .    | G    | G     | H:s   | Dr:u 5 | Ob:n   | N     | C    | C     | C     | C     | C     | C     | C     | C     | C     | C     | . |
-    | G | .    | G    | .     | .     | .      | R      | T     | .    | .     | Lv:d* | .     | .     | .     | .     | .     | .     | .     | . |
-    | . | .    | .    | .     | .     | .      | C      | .     | .    | .     | .     | .     | .     | .     | .     | .     | .     | .     | . |
+  insert "glass" as "station-walls" { at: [0, 1, 0], repeat: { x: 2, y: 5, z: 4 }, repeat-gap: { x: 9 } }
+  insert "glass" as "bend-walls" { at: [0, 3, 4], repeat: { x: 2, y: 3, z: 3 }, repeat-gap: { x: 9 } }
+  insert "glass" as "side-walls" { at: [0, 4, 7], repeat: { x: 2, y: 4, z: 11 }, repeat-gap: { x: 9 } }
+  insert "glass" as "end-walls" { at: [1, 6, 7], repeat: { x: 9, y: 2, z: 2 }, repeat-gap: { z: 9 } }
+  insert "glass" as "last-rail-wall" { at: [1, 5, 18], repeat: { x: 9 } }
+  insert "magma_block" as "floor" { at: [1, 5, 8], repeat: { x: 9, z: 9 } }
+  insert "unloader" as "lanes" {
+    at: [1, 2, 2],
+    rotate: 90cw,
+    repeat: { x: 9 },
+    params: { auto-loop: true, add-lever: false, length: 11 }
+  }
 
-  slice "stream" { plane: xy }:
+  slice as "outlet" { plane: zy, at: [1, 1, 0], repeat: { x: 9 } }:
+    | G | .    | G |
+    | G | Sg:s | . |
+    | G | .    | . |
+    | G | .    | G |
+
+  slice as "lock" { plane: zy, at: [1, 0, 6], repeat: { x: 9 } }:
+    | R | T |
+    | S | . |
+
+  slice as "stream" { plane: xy, at: [1, 0, 1] }:
     | .    | Wa:7 | Wa:6 | Wa:5 | Wa:4 | Wa:3 | Wa:2 | Wa:1 | Wa |
     | Wa:1 | Wa:8 | G    | G    | G    | G    | G    | G    | G  |
     | G    | G    | .    | .    | .    | .    | .    | .    | .  |
 
-  slice "switch" { plane: zy }:
+  slice as "switch" { plane: zy, at: [0, 0, 6] }:
     | Lv:u 2 |
-    | C      |
+    | S      |
     | R      |
-    | C      |
-
-  insert "glass" { at: [0, 1, 0], repeat: { x: 2, y: 5, z: 4 }, repeat-gap: { x: 9 } }
-  insert "glass" { at: [0, 3, 4], repeat: { x: 2, y: 3, z: 3 }, repeat-gap: { x: 9 } }
-  insert "glass" { at: [0, 3, 7], repeat: { x: 2, y: 4, z: 11 }, repeat-gap: { x: 9 } }
-  insert "lane" { at: [1, 0, 0], repeat: { x: 9 } }
-  insert "stream" { at: [1, 0, 1] }
-  insert "switch" { at: [0, 0, 6] }
+    | S      |
 
 # Lifts the items, holds them above the trapdoor for a moment, and launches them over the ice together
 subcomponent "launcher" { overlap: replace }:
-  slice "gate" { plane: xy }:
-    | . | R     | R     | R     | G    | G    | G    | G    | G    | G    | G    | G    |
-    | R | S     | S     | S     | Ob:w | Tw   | Wa:7 | Wa:6 | Wa:5 | Wa:4 | Wa:3 | Wa:2 |
-    | S | Rp:e4 | Rp:e4 | Rp:e4 | S    | Td:w | G    | G    | G    | G    | G    | G    |
-    | . | S     | S     | S     | G    | Wa   | Wa:1 | Wa:2 | Sg:w | Dp:w | .    | .    |
-    | . | .     | .     | .     | G    | G    | G    | Pi   | .    | Dp:e | G    | .    |
-    | . | .     | .     | .     | .    | .    | .    | Ob:w | Tw   | .    | O    | .    |
-    | . | .     | .     | .     | .    | .    | .    | .    | .    | O    | .    | .    |
-
-  slice "slime" { plane: xy }:
-    | R    | Rp:e2 | .    | . |
-    | S    | S     | Sp:s | . |
-    | .    | .     | .    | . |
-
-    | G    | G     | .    | G |
-    | Ob:n | O     | Sl   | O |
-    | .    | .     | O    | . |
-
   insert "glass" { at: [12, 0, 1], repeat: { x: 3, y: 16, z: 3 } }
   insert "glass" { at: [4, 13, 1], repeat: { x: 8, y: 3, z: 3 } }
   insert "glass" { at: [4, 11, 1], repeat: { x: 6, y: 2, z: 3 } }
@@ -213,24 +178,53 @@ subcomponent "launcher" { overlap: replace }:
   insert "water:8" { at: [13, 11, 2] }
   insert "water" { at: [13, 12, 2], repeat: { y: 3 } }
   insert "water:1" { at: [12, 14, 2] }
-  insert "gate" { at: [0, 9, 2] }
-  insert "slime" { at: [7, 9, 0] }
+
+  slice as "gate" { plane: xy, at: [0, 9, 2] }:
+    | . | R     | R     | R     | G    | G    | G    | G    | G    | G    | G    | G    |
+    | R | S     | S     | S     | Ob:w | Tw   | Wa:7 | Wa:6 | Wa:5 | Wa:4 | Wa:3 | Wa:2 |
+    | S | Rp:e4 | Rp:e4 | Rp:e4 | S    | Td:w | G    | G    | G    | G    | G    | G    |
+    | . | S     | S     | S     | G    | Wa   | Wa:1 | Wa:2 | Sg:w | Dp:w | .    | .    |
+    | . | .     | .     | .     | G    | G    | G    | Pi   | .    | Dp:e | G    | .    |
+    | . | .     | .     | .     | .    | .    | .    | Ob:w | Tw   | .    | O    | .    |
+    | . | .     | .     | .     | .    | .    | .    | .    | .    | O    | .    | .    |
+
+  slice as "slime" { plane: xy, at: [7, 9, 0] }:
+    | R    | Rp:e2 | G    | . |
+    | S    | S     | Sp:s | . |
+    | .    | .     | .    | . |
+
+    | G    | G     | .    | G |
+    | Ob:n | O     | Sl   | O |
+    | .    | .     | O    | . |
 
 # A frame shows what each filter lets through, and another one what ends up in its chests
 subcomponent "filter" { overlap: replace, overlap-mode: non-air }:
   params:
     item = "bone"
     result = item
+    above-reference = false
 
-  slice { plane: xy }:
-    | .             | .     | .     | .   | .   | Bt:u | If:u={item} | .     | .    | .    | . |
-    | .             | .     | .     | .   | .   | Pi   | H:e 9       | Cm:e* | R:*2 | R:*1 | . |
-    | .             | .     | .     | G   | G   | G    | H:d         | S     | S    | S    | R |
-    | .             | Ch:ne | Ch:nw | H:w | H:w | H:w  | H:w         | Rt:w  | S    | Rp:w | S |
-    | .             | Ch:ne | Ch:nw | H:w | .   | .    | .           | .     | .    | S    | . |
-    | .             | Ch:ne | Ch:nw | H:w | .   | .    | .           | .     | .    | .    | . |
-    | .             | Ch:ne | Ch:nw | H:w | .   | .    | .           | .     | .    | .    | . |
-    | If:u={result} | Ch:ne | Ch:nw | H:w | .   | .    | .           | .     | .    | .    | . |
+  insert "item-filter" {
+    at: [6, 3, 0],
+    params: {
+      target: item,
+      output-facing: "west",
+      repeat-with-comparator: above-reference,
+      add-itemframe: true
+    }
+  }
+  # One hopper takes the items out, instead of two
+  insert "air" as "hopper-gap" { at: [6, 3, 0] }
+
+  slice as "chests" { plane: xy }:
+    | .             | .     | .     | .   | .   | Bt:u |
+    | .             | .     | .     | .   | .   | Pi   |
+    | .             | .     | .     | G   | G   | G    |
+    | .             | Ch:ne | Ch:nw | H:w | H:w | H:w  |
+    | .             | Ch:ne | Ch:nw | H:w | .   | .    |
+    | .             | Ch:ne | Ch:nw | H:w | .   | .    |
+    | .             | Ch:ne | Ch:nw | H:w | .   | .    |
+    | If:u={result} | Ch:ne | Ch:nw | H:w | .   | .    |
 
 # Crafts what comes out of the filter above it into blocks
 subcomponent "crafting" { overlap: replace }:
@@ -239,7 +233,7 @@ subcomponent "crafting" { overlap: replace }:
 
   slice { plane: xy }:
     | .    | Cm:e | H:d    | .    | .     | . |
-    | Dr:u | Dr:w | Cr:w 8 | S    | Cm:e- | . |
+    | Dr:u | Dr:w | Cr:w 6 | S    | Cm:e- | . |
     | .    | .    | G      | G    | G     | R |
     | .    | Ob:u | S      | Rp:w | R     | S |
     | .    | Sp:u | N      | S    | S     | . |
@@ -249,51 +243,53 @@ subcomponent "sorter" { overlap: replace, overlap-mode: non-air }:
   derived:
     items = ["bone", "bone", "bone", "redstone", "redstone", "glowstone_dust", "glowstone_dust", "gunpowder", "gunpowder", "gunpowder", "string", "spider_eye", "sugar", "rotten_flesh", "rotten_flesh", "arrow", "arrow"]
     results = ["bone", "bone_block", "bone_block", "redstone", "redstone_block", "glowstone_dust", "glowstone"]
-
-  slice "track" { plane: zy }:
-    | Bt:u |
-    | Pi   |
+    # The signal of the filters there may not get into the redstone of the reference
+    is-reference = [true, false, false, true, false, true]
 
   # The crafter gives a fixed signal, for the crafters beside it to compare with
   slice "reference" { plane: xy }:
-    | .      | .     | .    | Cm:w |
-    | Cr:w 6 | Cm:e* | R:*7 | .    |
-    | G      | G     | G    | .    |
+    | Cr:w 4 | Cm:e* | R:*7 |
+    | G      | G     | G    |
 
-  slice "bone-blocks" { plane: xy }:
-    | .    | Cm:e | H:d    | .    | .      | .    |
-    | Dr:u | Cr:w | Cr:w 7 | S    | Cm:e-* | .    |
-    | .    | Ob:u | .      | G    | G      | R:*1 |
-    | .    | .    | .      | .    | R      | S    |
-    | .    | Ob:d | S      | Rp:w | S      | .    |
-    | .    | Sp:u | N      | C    | .      | .    |
+  slice as "track" { plane: zy, at: [5, 7, 0], repeat: { z: 3 } }:
+    | Bt:u |
+    | Pi   |
 
-  slice "rest" { plane: xy }:
-    | Bt:u | .   | .     | .     |
-    | Pi   | H:e | Ch:se | Ch:sw |
-
-  slice "burn" { plane: xy }:
-    | Sf |
-    | So |
-
-  insert "track" { at: [5, 7, 0], repeat: { z: 3 } }
   insert "filter" {
     at: [0, 1, 3],
     repeat: { z: 17 },
-    params: { item: items[repeat-index], result: repeat-index < 7 ? results[repeat-index] : items[repeat-index] }
+    params: {
+      item: items[repeat-index],
+      result: repeat-index < 7 ? results[repeat-index] : items[repeat-index],
+      above-reference: repeat-index < 6 && is-reference[repeat-index]
+    }
   }
   insert "reference" { at: [6, 3, 3] }
   insert "reference" { at: [6, 3, 6], repeat: { z: 2 }, repeat-gap: { z: 1 } }
-  insert "bone-blocks" { at: [4, 0, 4], repeat: { z: 2 } }
-  insert "crafting" { at: [4, 1, 7], params: { slots: pad([], 9, "") } }
+
+  slice as "bone-blocks" { plane: xy, at: [4, 0, 4], repeat: { z: 2 } }:
+    | .    | Cm:e | H:d    | .    | .      | .    |
+    | Dr:u | Cr:w | Cr:w 5 | S    | Cm:e-* | .    |
+    | .    | Ob:u | .      | G    | G      | R:*1 |
+    | .    | .    | .      | .    | R      | S    |
+    | .    | Ob:d | S      | Rp:w | S      | .    |
+    | .    | Sp:u | N      | S    | .      | .    |
+
+  insert "crafting" { at: [4, 1, 7], params: { slots: [] >> pad(9) } }
   insert "crafting" { at: [4, 1, 9], params: { slots: ["", "", null, "", "", null, null, null, null] } }
-  insert "rest" { at: [5, 7, 20], repeat: { z: 3 } }
-  insert "burn" { at: [5, 7, 23] }
+
+  slice as "rest" { plane: xy, at: [5, 7, 20], repeat: { z: 3 } }:
+    | Bt:u | .   | .     | .     |
+    | Pi   | H:e | Ch:se | Ch:sw |
+
+  slice as "burn" { plane: xy, at: [5, 7, 23] }:
+    | Sf |
+    | So |
 
 build { overlap: replace, overlap-mode: non-air }:
-  insert "roof" { at: [0, 38 + 3 * platforms, 0] }
-  insert "platforms" { at: [14, 38, 14] }
-  insert "funnel" { at: [1, 33, 1] }
+  insert "roof" { at: [0, 39 + 3 * platforms, 0] }
+  insert "platforms" { at: [14, 39, 14] }
+  insert "funnel" { at: [1, 34, 1] }
   insert "kill-zone" { at: [17, 0, 10] }
   insert "launcher" { at: [3, 0, 9] }
   insert "sorter" { at: [6, 2, 12] }
@@ -301,10 +297,7 @@ build { overlap: replace, overlap-mode: non-air }:
 notes:
   1 = On: the platforms stay dry
   2 = Click twice to start the carts. On: they stop
-  3 = 15 items in this hopper set the time between two washes
-  4 = { inventory: pad(["water_bucket"], 9) }
-  5 = { inventory: pad(["hopper_minecart"], 9) }
-  6 = { inventory: pad(["", ""], 9, null) } Stays empty
-  7 = { inventory: pad([""], 9, null) } Only one slot is open
-  8 = { inventory: slots }
-  9 = { inventory: pad([item + ":41"], 5, "stick") } Rename the sticks
+  3 = { inventory: ["water_bucket"] >> pad(9) }
+  4 = { inventory: ["", ""] >> add(null, 7) } Stays empty
+  5 = { inventory: [""] >> add(null, 8) } Only one slot is open
+  6 = { inventory: slots }

@@ -49,7 +49,7 @@ subcomponent "pixel-drivers" { overlap: replace }:
   insert "air" { at: [5, 0, 5] }
 
 subcomponent "animation-slices":
-  slice { plane: xz, at: [0, 1, 0] }:
+  slice as "loop" { plane: xz, at: [0, 1, 0] }:
     | .    | .    | Pr:e | Pr:e | Pr:e | Ob:e | N    | N    | N    | .    | .    |
     | .    | N    | N    | Ob:e | N    | Ob:e | N    | Ob:e | N    | N    | .    |
     | N    | N    | N    | Ob:e | N    | Ob:e | N    | Ob:e | N    | N    | Pr:n |
@@ -68,13 +68,13 @@ subcomponent "animation-slices":
 
 # Sends pulses into the loop above it, and stops them again
 slice "starter" { plane: xz }:
-  | L:w 1 | N      | .    | N    | Ob:w | N    |
-  | .     | Ob:s   | .    | N    | .    | Ob:n |
-  | .     | Ob:s   | Ob:e | N    | Ob:e | Ob:e |
-
   | .     | Rt:u 2 | .    | .    | .    | .    |
   | .     | .      | .    | Ob:u | .    | .    |
   | .     | .      | .    | .    | .    | .    |
+
+  | L:w 1 | N      | .    | N    | Ob:w | N    |
+  | .     | Ob:s   | .    | N    | .    | Ob:n |
+  | .     | Ob:s   | Ob:e | N    | Ob:e | Ob:e |
 
 build:
   insert "starter" { at: [1, 0, 8] }

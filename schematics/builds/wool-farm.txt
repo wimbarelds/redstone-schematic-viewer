@@ -45,7 +45,7 @@ subcomponent "slice":
     Sg = color + "_stained_glass"
     C  = color + "_carpet"
 
-  slice { plane: xy }:
+  slice as "shearer" { plane: xy }:
     | . | C  | C     | C       | C      | C       | .  | .  | .  |
     | G | Gp | Ws:e  | Wa:2    | Wa:1   | Wa      | Sg | .  | .  |
     | G | .  | Cm:w* | Dr:e 1  | Ds:e 2 | G       | Sg | Sg | .  |
@@ -56,7 +56,7 @@ subcomponent "slice":
     | S | .  | S     | .       | .      | .       | .  | .  | .  |
     | . | .  | .     | .       | .      | .       | .  | .  | .  |
 
-  slice { plane: xy, at: [1, channel-y, 0], overlap-mode: non-air }:
+  slice as "water" { plane: xy, at: [1, channel-y, 0], overlap-mode: non-air }:
     | Wa:{level} |
     | S          |
 

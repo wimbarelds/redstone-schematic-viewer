@@ -30,7 +30,8 @@ import { createRename } from "./editor/rename";
 import { frameOf } from "./minecraft/models/frames";
 import { setUpHelp } from "./panels/help";
 import { allItemIds, isItem, itemIcons, itemOfBlock } from "./minecraft/items";
-import { inventoryHtml } from "./panels/inventory";
+import { readId } from "./minecraft/titles";
+import { inventoryHtml, passengersHtml } from "./panels/inventory";
 import { describeBlock, showHud } from "./panels/block-hud";
 import { createFlight } from "./scene/flight";
 import { createLayout } from "./ui/layout";
@@ -53,9 +54,10 @@ import { createAccountDialog } from "./online/dialog";
 import { isPath } from "./online/shared";
 import { holds, listMaterials } from "./minecraft/materials";
 import { resolveBlocks, type PlacedBlock, type Vec } from "./minecraft/blocks";
-import { kindOf, type View } from "./language/cell";
+import { kindOf, type Cell, type Note, type View } from "./language/cell";
+import { boatOf, headOf } from "./minecraft/models/mobs";
 import { noteColour, notesToMark } from "./scene/note-marks";
-import { createParts, isWithin } from "./panels/parts";
+import { createParts, isWithin, uncover } from "./panels/parts";
 import { createPicker, describeDocument, findPath } from "./panels/picker";
 import { createStatus } from "./panels/status";
 import { createPreviews } from "./scene/previews";
@@ -70,7 +72,6 @@ import {
   type Page,
 } from "./ui/route";
 import {
-  canWaterlog,
   allBlockIds,
   blockstateProperties,
   blockstateSchema,
@@ -100,7 +101,7 @@ import {
   type Mention,
   type Reference,
 } from "./language/references";
-import { Viewer } from "./scene/viewer";
+import { Viewer, type OutlineBlock } from "./scene/viewer";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const source = $<HTMLTextAreaElement>("source");
@@ -183,7 +184,12 @@ async function start() {
   let currentView: View = "side";
   /** The page that the scene was last put on show for. The Composer shows more of it than the Viewer. */
   let shownFor: Page | undefined;
+  /** The blocks when all parts are on show. */
+  let builtBlocks: PlacedBlock[] = [];
+  /** The same, but with what hidden parts were covering instead of the blocks of these parts. */
   let allBlocks: PlacedBlock[] = [];
+  /** What those blocks are made from. */
+  let sceneCells: ComposedScene["cells"] = [];
   /** The blocks on show: all of them, or those of the chosen layers and parts. */
   let blocks: PlacedBlock[] = [];
   let layerMode: LayerMode = "all";
@@ -207,9 +213,13 @@ async function start() {
   );
   const viewer = new Viewer($<HTMLCanvasElement>("canvas"), resources, placeOverlay);
   const editor = createCanvasEditor(source);
+  const iconOf = (written: string) => {
+    const item = readId(written);
+    return typeof item === "string" ? "" : itemIcon(item.id, item.potion);
+  };
   /** The picture that an image asks for. */
   const picture = ({ dataset }: HTMLImageElement) =>
-    dataset.item ? itemIcon(dataset.item) : icon(BLOCK_ALIASES[dataset.icon!] ?? dataset.icon!);
+    dataset.item ? iconOf(dataset.item) : icon(BLOCK_ALIASES[dataset.icon!] ?? dataset.icon!);
   const suggestions = (): Omit<CompletionContext, "explicit"> => ({
     doc,
     blockIds: allBlockIds,
@@ -284,7 +294,7 @@ async function start() {
   /** The notes that the pointer is on in the list: several, if they share a number. */
   let pointedNotes: number[] = [];
 
-  /** Notes that are the same but for the inventory share the number of the first. */
+  /** Notes that are the same but for what is in the block share the number of the first. */
   function shownNumber(number: number) {
     const first = scene.notes.get(number)?.first;
     if (first) for (const [n, note] of scene.notes) if (note === first) return n;
@@ -333,9 +343,12 @@ async function start() {
       );
   }
 
+  const headIcon = (mob: string) => icon(mob, headOf(mob));
+
   /** A block as it looks in an inventory, or as it looks when placed if it has no item. */
-  function icon(id: string) {
-    let url = iconCache.get(id);
+  function icon(id: string, more: Record<string, string> = {}) {
+    const key = [id, ...Object.keys(more)].join();
+    let url = iconCache.get(key);
     if (url) return url;
     const item = itemOfBlock(id);
     if (item) url = itemIcon(item);
@@ -354,9 +367,9 @@ async function start() {
         ],
         [1, 1, 1],
       ).blocks[0];
-      url = iconViewer.snapshot(sample.id, sample.properties);
+      url = iconViewer.snapshot(sample.id, { ...sample.properties, ...more });
     }
-    iconCache.set(id, url);
+    iconCache.set(key, url);
     return url;
   }
 
@@ -504,16 +517,22 @@ async function start() {
     tooltip,
   });
 
+  /** What a note says there is in a block. */
+  function contentsHtml({ inventory, passengers }: Note, holder?: Cell) {
+    if (inventory) return inventoryHtml(inventory, itemIcon, holder?.id === "crafter");
+    const boat = holder && boatOf(holder);
+    return passengers && boat ? passengersHtml(passengers, boat, { head: headIcon, icon }) : "";
+  }
+
   function showNotes(block: PlacedBlock, at: { clientX: number; clientY: number }) {
     const html = block.cell.notes
       .map((n) => {
-        const { text, inventory } = scene.notes.get(n) ?? { text: "(not described)" };
+        const note = scene.notes.get(n) ?? { text: "(not described)" };
+        const { text } = note;
         const words = text
           ? `<div class="text"><b style="color:${noteColour(shownNumber(n))}">${shownNumber(n)}</b> ${escape(text)}</div>`
           : "";
-        return (
-          words + (inventory ? inventoryHtml(inventory, itemIcon, block.cell.id === "crafter") : "")
-        );
+        return words + contentsHtml(note, block.cell);
       })
       .join("");
     if (!html) return tooltip.hide();
@@ -738,11 +757,21 @@ async function start() {
   const parts = createParts({
     tree: $("parts-tree"),
     showAll: $<HTMLButtonElement>("parts-show-all"),
+    hideAll: $<HTMLButtonElement>("parts-hide-all"),
     onChange: () => showChosen(),
     onPoint: (path) => {
-      const list = path ? allBlocks.filter((b) => isWithin(b.part, path) && inLayers(b.pos)) : [];
+      const inPart = ({ part, pos }: { part?: string; pos: Vec }) =>
+        path !== undefined && isWithin(part, path) && inLayers(pos);
+      let list: OutlineBlock[] = allBlocks.filter(inPart);
+      if (!list.length) {
+        // Of air, the places that it clears.
+        const covered = [...scene.covered.values()].flat().filter(inPart);
+        if (covered.every(({ cell }) => cell.id === "air"))
+          list = covered.map(({ pos }) => ({ pos, id: "glass", properties: {} }));
+      }
       viewer.highlightComponent(list.length ? `part:${path}` : "", list);
     },
+    onOpen: ({ start, end }) => void navigation.go({ entry: picker.shown(), start, end }),
   });
   // On a phone it would cover most of the build.
   let partsOpen =
@@ -784,6 +813,9 @@ async function start() {
           : `Shows ${from}–${to} of 0–${top}`;
 
     tooltip.hide();
+    const uncovered = route === "viewer" && scene.covered.size > 0 && parts.anyHidden;
+    sceneCells = uncovered ? uncover(scene, parts.shows) : scene.cells;
+    allBlocks = uncovered ? resolveBlocks(sceneCells, scene.size).blocks : builtBlocks;
     blocks = allBlocks.filter(onShow);
     viewer.setBlocks(scene.size, currentView, blocks);
     showMarks();
@@ -793,7 +825,7 @@ async function start() {
   }
 
   function renderMaterials() {
-    const cells = scene.cells.filter(onShow).map(({ cell }) => cell);
+    const cells = sceneCells.filter(onShow).map(({ cell }) => cell);
     const materials = listMaterials(cells, scene.legend);
     if (!materials.some(({ id }) => id === selectedMaterial)) selectedMaterial = undefined;
     const total = materials.reduce((sum, { count }) => sum + count, 0);
@@ -864,10 +896,11 @@ async function start() {
       resolveSchematic,
       isBlock,
       isItem,
-      canWaterlog,
+      statesOf: blockstateProperties,
     });
 
-    for (const placed of scene.cells) {
+    const covered = [...scene.covered.values()].flat();
+    for (const placed of [...scene.cells, ...covered]) {
       const frame = frameOf(placed.cell);
       if (frame && !resources.addFrame(frame.id, frame.item)) {
         scene.warnings.push({
@@ -877,8 +910,8 @@ async function start() {
     }
 
     currentView = inferView(doc, scene.size);
-    const resolved = resolveBlocks(scene.cells, scene.size, currentView === "top");
-    allBlocks = resolved.blocks;
+    const resolved = resolveBlocks(scene.cells, scene.size);
+    builtBlocks = allBlocks = resolved.blocks;
 
     // Group placed blocks by owning `build:` instance for exact 3D model silhouette outlines.
     blocksByInstance = new Map();
@@ -906,7 +939,7 @@ async function start() {
       }
     }
     $("parts-note").hidden = Boolean(doc.build) || !scene.cells.length;
-    parts.sync(scene.parts, new Set(allBlocks.map((b) => b.part ?? "")));
+    parts.sync(scene);
     openParts(partsOpen);
     showChosen();
     composer.sync(doc, scene, selectedInstanceIds);
@@ -954,9 +987,11 @@ async function start() {
     fixBtn?.addEventListener("click", () => {
       replaceSource(reorderDocumentSections(source.value));
     });
-    const onCrafters = new Set(
-      scene.cells.flatMap(({ cell }) => (cell.id === "crafter" ? cell.notes : [])),
-    );
+    // What a note is on. An inventory looks different on a crafter, whatever else has the same note.
+    const holders = new Map<number, Cell>();
+    for (const { cell } of scene.cells)
+      for (const note of cell.notes)
+        if (!holders.has(note) || cell.id === "crafter" || boatOf(cell)) holders.set(note, cell);
     const rows = new Map<number, number[]>();
     for (const number of scene.notes.keys()) {
       const shown = shownNumber(number);
@@ -966,9 +1001,8 @@ async function start() {
       .sort((a, b) => a[0] - b[0])
       .map(([n, same]) => {
         const slots = same.map((number) => {
-          const { inventory } = scene.notes.get(number)!;
-          if (!inventory) return "";
-          return `<div data-note="${number}">${inventoryHtml(inventory, itemIcon, onCrafters.has(number))}</div>`;
+          const contents = contentsHtml(scene.notes.get(number)!, holders.get(number));
+          return contents && `<div data-note="${number}">${contents}</div>`;
         });
         const all = same.join(" ");
         return `<b data-note="${all}" style="background:${noteColour(n)}">${n}</b><div data-note="${all}"><div class="inventories">${slots.join("")}</div>${escape(scene.notes.get(n)!.text)}</div>`;
@@ -1052,6 +1086,8 @@ async function start() {
     placeMessages();
     editor.refresh();
     viewer.highlight(null);
+    // What the mouse does here is not the same on both pages.
+    describeCamera();
     // The Composer always shows every layer and part.
     if (doc && scene && route !== shownFor) {
       showChosen();
@@ -1287,6 +1323,8 @@ async function start() {
   // and clicking in Composer selects the owning component!
   const canvas = $("canvas");
   let downPos: [number, number] | null = null;
+  /** Whether the last press was a click with a mouse or pen, and not a drag. */
+  let clicked = false;
 
   canvas.addEventListener("pointerdown", (event) => {
     tooltip.hide();
@@ -1295,6 +1333,7 @@ async function start() {
     // Else the outline that shows where Tab went stays until the focus has been elsewhere.
     canvas.classList.add("clicked");
     if (event.button === 0) downPos = [event.clientX, event.clientY];
+    clicked = false;
   });
 
   canvas.addEventListener("blur", () => canvas.classList.remove("clicked"));
@@ -1308,6 +1347,7 @@ async function start() {
     const dist = Math.hypot(event.clientX - downPos[0], event.clientY - downPos[1]);
     downPos = null;
     if (dist >= 5) return;
+    clicked = event.pointerType !== "touch";
 
     const block = pick(event.offsetX, event.offsetY);
 
@@ -1338,6 +1378,16 @@ async function start() {
     source.setSelectionRange(caretPos, caretPos);
     editor.scrollToOffset(caretPos);
     syncCaretHighlight();
+  });
+
+  // Not in the Composer, where clicks select what to move, and not by touch, as flying takes a keyboard.
+  canvas.addEventListener("dblclick", () => {
+    if (route !== "viewer" || !clicked) return;
+    // Its clicks were not meant to select a block.
+    clearCaretHighlight();
+    flight.start();
+    // The focus comes from the text here, which would show it as if Tab was used.
+    canvas.classList.add("clicked");
   });
 
   canvas.addEventListener("pointermove", (event) => {
@@ -1372,7 +1422,10 @@ async function start() {
     if (block) showNotes(block, at);
     else tooltip.hide();
     const inst = route === "compose" && scene.instances.find(({ id }) => id === block?.instanceId);
-    showHud($("block-hud"), block ? describeBlock(block, inst ? inst.target : undefined) : []);
+    showHud(
+      $("block-hud"),
+      block ? describeBlock(block, inst ? (inst.label ?? inst.target) : undefined) : [],
+    );
   }
 
   canvas.addEventListener("wheel", tooltip.hide, { passive: true });
@@ -1514,6 +1567,7 @@ async function start() {
     // Until a block takes its place.
     const moves = viewer.flat ? ["Drag to pan"] : ["Drag to orbit", "Shift + drag to pan"];
     const lines = ["Point at a block for details", ...moves, "Scroll to zoom"];
+    if (route === "viewer") lines.push("Double-click to fly");
     showHud(
       $("block-hud"),
       lines.map((value) => ({ value })),

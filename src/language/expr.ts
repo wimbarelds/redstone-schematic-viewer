@@ -1,3 +1,4 @@
+import { readTagged } from "../minecraft/titles";
 import type { BinaryOp, ExprNode, ObjectEntryNode, Span } from "./ast";
 
 export interface InventorySlotValue {
@@ -71,6 +72,7 @@ type TokenKind =
   | "angle"
   | "string"
   | "ident"
+  | "cell"
   | "placeholder"
   | "op"
   | "pipe"
@@ -97,11 +99,32 @@ interface Token {
   spaceAfter: boolean;
 }
 
+/** Does this start a text in which brackets, commas and so on mean nothing? Backticks do, in id`...` and item`...`. */
+export const isQuoteMark = (ch: string | undefined) => ch === '"' || ch === "'" || ch === "`";
+
 const isWs = (ch: string) => ch === " " || ch === "\t" || ch === "\r" || ch === "\n";
 const isDigit = (ch: string) => ch >= "0" && ch <= "9";
 const isIdentStart = (ch: string) =>
   (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_";
 const isIdentPart = (ch: string) => isIdentStart(ch) || isDigit(ch);
+
+const BLOCK_PART =
+  /([A-Za-z_]\w*(?:-\w+)*)((?::[\w*~=-]+)?(?:\[\s*\w+\s*=\s*\w+\s*(?:,\s*\w+\s*=\s*\w+\s*)*\])?)/;
+const CELL = new RegExp(`${BLOCK_PART.source}(?:\\+${BLOCK_PART.source})?`, "y");
+
+/**
+ * Where a block ends that starts at `start` and is written as in a slice, such as `Sa:u`. Undefined for only a name,
+ * which can be of anything.
+ */
+export function cellEnd(source: string, start: number, limit = source.length): number | undefined {
+  CELL.lastIndex = start;
+  const written = CELL.exec(source)?.[0] ?? "";
+  return /[:[+]/.test(written) && start + written.length <= limit
+    ? start + written.length
+    : undefined;
+}
+
+const TAGGED = /([A-Za-z_]\w*)?`([^`\n]*)`/y;
 
 const TWO_CHAR_OPS = new Set(["||", "&&", "==", "!=", "<=", ">=", ">>"]);
 const ONE_CHAR_OPS = new Set(["+", "-", "*", "/", "%", "<", ">"]);
@@ -114,6 +137,8 @@ function tokenize(
 ): { tokens: Token[]; error?: ExprError } {
   const tokens: Token[] = [];
   let i = startOffset;
+  /** The brackets that are open, as a name right after `{` or a comma in there is a key. */
+  const open: string[] = [];
 
   while (i < endOffset) {
     // Skip whitespace and inline # comments inside multiline expressions.
@@ -132,6 +157,27 @@ function tokenize(
     const spaceBefore = start > startOffset && isWs(source[start - 1]);
     const ch = source[i];
     const two = i + 1 < endOffset ? source.slice(i, i + 2) : "";
+    if ("([{".includes(ch)) open.push(ch);
+    else if (")]}".includes(ch)) open.pop();
+
+    // An item by its id or title: id`...` or item`...`
+    TAGGED.lastIndex = i;
+    const tagged = TAGGED.exec(source);
+    if (tagged && tagged.index + tagged[0].length <= endOffset) {
+      i += tagged[0].length;
+      const read = readTagged(tagged[1] ?? "", tagged[2]!);
+      if ("error" in read)
+        return { tokens, error: { message: read.error, span: sourceMap.spanAt(start, i) } };
+      tokens.push({
+        kind: "string",
+        text: read.value,
+        start,
+        end: i,
+        spaceBefore,
+        spaceAfter: i < endOffset && isWs(source[i]),
+      });
+      continue;
+    }
 
     // String literal ("..." or '...')
     if (ch === '"' || ch === "'") {
@@ -402,6 +448,22 @@ function tokenize(
 
     // Identifier (may contain internal hyphens, e.g. size-x, delay-ticks, repeat-index) or '_' placeholder
     if (isIdentStart(ch)) {
+      // A key of `repeat:` can have a minus, as in `{ -z: 5 }`.
+      const before = tokens.at(tokens.at(-1)?.text === "-" ? -2 : -1)?.kind;
+      const isKey = open.at(-1) === "{" && (before === "lbrace" || before === "comma");
+      const end = isKey || before === "dot" ? undefined : cellEnd(source, start, endOffset);
+      if (end !== undefined) {
+        i = end;
+        tokens.push({
+          kind: "cell",
+          text: source.slice(start, i),
+          start,
+          end: i,
+          spaceBefore,
+          spaceAfter: i < endOffset && isWs(source[i]),
+        });
+        continue;
+      }
       i++;
       while (i < endOffset) {
         if (isIdentPart(source[i])) {
@@ -764,6 +826,15 @@ class ExprParser {
       this.next();
       return { kind: "string", value: tok.text, span: this.span(tok.start, tok.end) };
     }
+    if (tok.kind === "cell") {
+      this.next();
+      const blocks = [...tok.text.matchAll(new RegExp(BLOCK_PART, "g"))].map((part) => {
+        const [written, name, state] = part as unknown as [string, string, string];
+        const start = tok.start + part.index + written.length - state.length - name.length;
+        return { name, nameSpan: this.span(start, start + name.length), state };
+      });
+      return { kind: "cell", blocks, span: this.span(tok.start, tok.end) };
+    }
     if (tok.kind === "placeholder") {
       this.next();
       return { kind: "placeholder", span: this.span(tok.start, tok.end) };
@@ -929,7 +1000,7 @@ export function findMatchingDelimiter(
   let i = openPos;
   while (i < limit) {
     const ch = source[i];
-    if (ch === '"' || ch === "'") {
+    if (isQuoteMark(ch)) {
       const q = ch;
       i++;
       while (i < limit) {
@@ -969,6 +1040,8 @@ export interface EvalEnv {
   isBlock?: (id: string) => boolean;
   /** Other names for blocks, such as redstone_dust. */
   aliases?: Record<string, string>;
+  /** The blocks that the symbols of the legend stand for. */
+  legend?: ReadonlyMap<string, string>;
   placeholder?: Value;
 }
 
@@ -1104,6 +1177,21 @@ const BUILTINS: Record<string, BuiltinFn> = {
     }
     return slots;
   },
+  /** Puts an item in that many more slots, or all slots of a list. */
+  add(args, span) {
+    if (args.length < 2 || args.length > 3) {
+      throw new EvalError("add() expects 2 or 3 arguments: add(list, item, slots?).", span);
+    }
+    const [list, item, slots = 1] = args;
+    if (!Array.isArray(list)) {
+      throw new EvalError('add() adds to a list, such as [] >> add("stick", 4).', span);
+    }
+    const times = Math.max(0, Math.floor(asNumber(slots, "add()", span)));
+    const items = Array.isArray(item) ? item : [item];
+    if (list.length + times * items.length > MAX_SLOTS)
+      throw new EvalError(`add() goes up to ${MAX_SLOTS} slots.`, span);
+    return [...list, ...Array.from({ length: times }, () => items).flat()];
+  },
   /** Pads an array of inventory slots to a target slot count with empty slots (""). */
   pad(args, span) {
     if (args.length < 2 || args.length > 3) {
@@ -1184,6 +1272,8 @@ export function evalExpr(node: ExprNode, env: EvalEnv): Value {
     case "ident":
       if (Object.hasOwn(env.vars, node.name)) return env.vars[node.name];
       {
+        const symbol = env.legend?.get(node.name);
+        if (symbol !== undefined) return symbol;
         const block = globalBlock(node.name, env);
         if (block !== undefined) return block;
       }
@@ -1191,6 +1281,22 @@ export function evalExpr(node: ExprNode, env: EvalEnv): Value {
         `Unknown variable "${node.name}"${unknownVarHint(node.name, env.vars)}.`,
         node.span,
       );
+    case "cell": {
+      const { blocks } = node;
+      if (blocks.length > 1 && blocks.every(({ state }) => !state))
+        for (const { name } of blocks)
+          if (Object.hasOwn(env.vars, name) || !(env.legend?.has(name) || globalBlock(name, env)))
+            throw new EvalError(
+              'Binary operator "+" must have whitespace on both sides (e.g. "a + b").',
+              node.span,
+            );
+      return blocks
+        .map(({ name, nameSpan, state }) => {
+          const id = evalExpr({ kind: "ident", name, span: nameSpan }, env);
+          return asString(id, `"${name}${state}"`, nameSpan) + state;
+        })
+        .join("+");
+    }
     case "scoped-ident": {
       if (node.scope === "inner") {
         const inner = env.innerVars ?? env.vars;

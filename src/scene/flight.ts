@@ -144,5 +144,5 @@ export function createFlight(viewer: Viewer, canvas: HTMLCanvasElement, on: Flig
     { passive: true },
   );
 
-  return { stop, toggle: () => (flying ? stop() : start()) };
+  return { start, stop, toggle: () => (flying ? stop() : start()) };
 }

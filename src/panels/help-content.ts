@@ -59,7 +59,7 @@ build:
       {
         kind: "ul",
         items: [
-          "`legend:` maps short symbols like `Rp` to Minecraft block IDs. Symbols only work inside slice cells.",
+          "`legend:` maps short symbols like `Rp` to Minecraft block IDs. Use them in slice cells, or as a block anywhere else (`insert S`, `border: G`).",
           "`slice` draws rows of blocks between `|` pipes (`Rp:e2` faces east with 2 ticks). Blank cells and `.` are air.",
           "`build:` is what gets placed in the scene. A file without a `build:` only defines parts for other schematics to import, and the Viewer shows them side by side.",
           "Indentation uses spaces, never tabs.",
@@ -160,9 +160,10 @@ notes:
       {
         kind: "ul",
         items: [
-          "`legend:` maps short symbols to Minecraft block IDs (`Ob = observer`). A symbol cannot reuse the name of a block (except standing for itself) or of anything else, and legend symbols only work in slice cells — not in `insert` or in `block:`, `fill:`, or `border:`.",
+          "`legend:` maps short symbols to Minecraft block IDs (`Ob = observer`). A symbol cannot reuse the name of a block (except standing for itself) or of anything else. Symbols are written without quotes, also in `insert` and `params:` (`insert Sa:u`).",
           '`slice ["name"] { plane: xy | xz | zy }:` holds pipe-delimited rows (`| S | Rp:e2 | . |`). Blank cells and `.` are air.',
-          "Blank lines between rows stack more layers along the plane's third axis (`+z` for `xy`, `+y` for `xz`, `+x` for `zy`).",
+          "Blank lines between rows stack more layers along the plane's third axis (`+z` for `xy`, `+x` for `zy`). Those of `xz` go down: the first is the top one, as with the rows of a side view. A minus in `stack:` turns that around: `{ plane: xy, stack: -z }` has the layer furthest to the south first.",
+          '`as "roof"` above a layer labels it and the layers after it, up to the next label. You can then show and hide them in the list of parts.',
         ],
       },
       {
@@ -176,9 +177,9 @@ legend:
 
 build:
   slice { plane: xz }:
-    | S | S | S |
+    | R |   | Rt:u |
 
-    | R |   | Rt:u |`,
+    | S | S | S |`,
       },
       {
         kind: "p",
@@ -259,8 +260,9 @@ build:
             items: [
               "**Rails:** with `Rl = rail`, `Rl:e` runs east-west and `Rl:ne` is a curve. `Pr:w^*` is a powered, sloped rail rising toward the west.",
               "**Riders (`+`):** a cell can hold a second entity after `+`: a minecart on a rail (`Rl:e+M`, `Pr:e+Mc:e`), or an `item_frame`, `glow_item_frame`, or mob sharing a cell with any block.",
-              "**Item frames:** `If:e` is an empty frame facing east; `If:e=diamond` holds a diamond; `Cm:w+If:e` shares a cell with a west-facing comparator.",
-              "**Mobs:** sheep in every wool colour (`white_sheep` to `black_sheep`), `cold_frog`, `temperate_frog`, `warm_frog`, `piglin`, `copper_golem`, and `iron_golem`. `Sh:e` faces east, and `To+Sh:e` stands around a torch.",
+              "**Item frames:** `If:e` is an empty frame facing east; `If:e=diamond` holds a diamond and `If:e=potion[potion_contents=healing]` a certain potion; `Cm:w+If:e` shares a cell with a west-facing comparator.",
+              "**Mobs:** sheep in every wool colour (`white_sheep` to `black_sheep`), `cold_frog`, `temperate_frog`, `warm_frog`, `piglin`, `zombie`, `armadillo` (and `scared_armadillo`, rolled up), `copper_golem`, and `iron_golem`. `Sh:e` faces east, and `To+Sh:e` stands around a torch.",
+              '**Boats:** `oak_boat` and those of other wood are written like mobs. What is in one goes in a note: `Bo:n 1`, with `1 = { passengers: ["zombie"] }`.',
             ],
           },
           {
@@ -288,7 +290,7 @@ build:
             kind: "ul",
             items: [
               "**Raw blockstates:** override any Minecraft blockstate property in square brackets (`Cb[lit=true]`, `Cp[level=7]`).",
-              "**Cell interpolation:** embed expressions in `{...}` inside a cell (`Rp:e{delay}`).",
+              "**Cell interpolation:** embed expressions in `{...}` inside a cell (`Rp:e{delay}`), also among its states (`H[facing={output-facing}]`).",
               "**Computed legend entries:** because every Minecraft block ID is a built-in global value, a `legend:` entry can use variables or expressions directly (`Sk = sticky-block`). See [Parameters & math](#params).",
             ],
           },
@@ -327,11 +329,11 @@ build:
   params:
     size = 21
     hole = 9
-  draw "circle" { params: { width: size } }
-  punch "circle" { params: { width: hole } }
+  draw "circle" { params: { size: size } }
+  punch "circle" { params: { size: hole } }
 
 shape "arena" { plane: xz }:
-  draw "octagon" { params: { width: 41 }, fill: smooth_stone, border: stone_bricks }
+  draw "octagon" { params: { size: 41 }, fill: smooth_stone, border: stone_bricks }
   draw "ring" { params: { size: 25, hole: 19 }, block: quartz_block }
   punch polygon [[3, 18], [7, 20], [3, 22]] { border: oak_planks }
 
@@ -342,9 +344,10 @@ build:
         kind: "ul",
         items: [
           "`draw` adds a shape; `punch` cuts one out of everything above it.",
-          'Give `draw` blocks with `block:` (for all of it), or with `fill:` and `border:`, of which either can be left out (`draw "circle" { params: { width: 9 }, fill: smooth_stone, border: stone_bricks }`). Using `block:` together with `fill:` or `border:` is an error.',
+          'Give `draw` blocks with `block:` (for all of it), or with `fill:` and `border:`, of which either can be left out (`draw "circle" { params: { size: 9 }, fill: smooth_stone, border: stone_bricks }`). Using `block:` together with `fill:` or `border:` is an error.',
           "`punch` takes a `border:` too, which goes around the hole.",
-          "Use Minecraft block IDs or expressions for `block:`, `fill:` and `border:` — legend symbols only work in slice cells.",
+          "`block:`, `fill:` and `border:` take a symbol of the legend or a block ID, with the same notation as in a slice: `border: G`, `fill: Sa:u`, `block: copper_bulb[lit=true]`.",
+          'An `insert` can draw a shape straight away, without a `shape` definition: `insert "rectangle" { plane: xz, params: { size: [5, 3] }, border: glass }`.',
         ],
       },
     ],
@@ -357,7 +360,7 @@ build:
           {
             kind: "ul",
             items: [
-              '**Ready-made:** `"rectangle"`, `"diamond"`, `"octagon"` and `"circle"` accept `width` (default `9`) and `height` (defaults to `width`) in `params:`.',
+              '**Ready-made:** `"rectangle"`, `"diamond"`, `"octagon"` and `"circle"` accept `size` in `params:`, which is one number for the same both ways (default `9`), or two such as `[9, 5]`. Those follow the letters of the plane: `xz` is first along x, then along z.',
               '**Octagon corners:** `"octagon"` also takes `corner`, for how much is cut off each corner. Giving a `corner:` that does not fit in the octagon is an error when the line has only plain numbers.',
               "**Polygons:** `polygon [[0, 0], [6, 0], [3, 5]]` connects your own points, which are the blocks in its corners.",
             ],
@@ -373,7 +376,7 @@ build:
             kind: "ul",
             items: [
               "**Drawn shapes keep their blocks:** when one shape draws another that already has blocks, those blocks stay intact. Pass `block:`, `fill:`, or `border:` to override all or part of them — for example, `border: gold_block` changes only the border and keeps the fill.",
-              '**Outlines:** a shape without blocks — such as the ready-made `"circle"` or a reusable `"ring"` — is only an outline until a `draw` gives it blocks. An outline needs no `plane:` and cannot be placed with `insert` on its own.',
+              '**Outlines:** a shape without blocks — such as the ready-made `"circle"` or a reusable `"ring"` — is only an outline until a `draw` or an `insert` gives it blocks. An outline needs no `plane:` of its own: an `insert` gives it one.',
               '**Imported shapes:** draw a shape from an imported schematic with a dot, such as `draw "castle.tower"`.',
               "**Parts-only files:** in a file without a `build:`, all defined shapes and parts are shown next to each other in the Viewer, with blockless outlines drawn in white.",
             ],
@@ -382,7 +385,7 @@ build:
             kind: "code",
             caption: "Overriding only the border of a shape that already has blocks",
             source: `shape "pad" { plane: xz }:
-  draw "circle" { params: { width: 9 }, fill: smooth_stone, border: stone_bricks }
+  draw "circle" { params: { size: 9 }, fill: smooth_stone, border: stone_bricks }
 
 shape "gold-pad" { plane: xz }:
   draw "pad" { border: gold_block }
@@ -394,8 +397,8 @@ build:
       },
       {
         id: "shape-layout",
-        title: "Positioning & diagonal borders",
-        hint: "centering, at: [x, z] and diagonals: joined",
+        title: "Positioning, diagonal borders & repeating",
+        hint: "centering, at: [x, z], diagonals: joined and repeat",
         blocks: [
           {
             kind: "ul",
@@ -403,7 +406,22 @@ build:
               "**Position:** each `draw` or `punch` is centered on the first shape, except `polygon`, which stays where its points are. Set `at: [x, z]` to move a shape's lowest corner (or shift a polygon's points).",
               "**Diagonal borders:** `diagonals: joined` makes border blocks touch side by side, as fences and walls need. Otherwise (`open`, the default) diagonal border blocks can touch at only a corner.",
               "**Local parameters:** a named `shape` can declare its own `params:` and `derived:` above its `draw` and `punch` lines.",
+              "**Repeating a line:** `repeat: 7` runs a `draw` or `punch` seven times. Use `repeat-index` (from `0`) in its other options, or every copy is the same. Without an `at:` they share one center, which gives rings.",
             ],
+          },
+          {
+            kind: "code",
+            caption: "Water that flows in from all sides, one level per ring",
+            source: `shape "pool" { plane: xz }:
+  draw "diamond" { params: { size: 17 }, border: stone_bricks }
+  draw "diamond" {
+    repeat: 7,
+    params: { size: 15 - 2 * repeat-index },
+    border: "water:" + (repeat-index + 1)
+  }
+
+build:
+  insert "pool"`,
           },
         ],
       },
@@ -420,13 +438,14 @@ build:
         kind: "ul",
         items: [
           "`build:` is the root scene — a schematic needs a `build:` to place anything. That is also where a single slice goes. A file without a `build:` only defines parts for other files to import, shown next to each other in the Viewer.",
-          '`insert` places a local named slice, shape (with blocks), or subcomponent, an imported schematic or part, or any Minecraft block ID as a 1×1×1 block (`insert "smooth_stone" { repeat: { x: 6, z: 4 } }`, `insert "repeater:e2"`).',
-          '`insert "air"` with `overlap: replace` clears blocks, whatever the `overlap-mode`. Legend symbols do not work in `insert` — use block IDs.',
+          '`insert` places a local named slice, shape or subcomponent, an imported schematic or part, or one block: a symbol of the legend or a Minecraft block ID (`insert S { repeat: { x: 6, z: 4 } }`, `insert Rp:e2`, `insert "smooth_stone"`).',
+          '`as "..."` is a label for the list of parts and the Composer. `slice "strip"` only defines a slice, for an `insert` to place, while `slice as "strip"` places it right there, with the same options as an `insert`.',
+          '`insert "air"` with `overlap: replace` clears blocks, whatever the `overlap-mode`.',
         ],
       },
       {
         kind: "code",
-        caption: "Repeating a floor and a named slice in build:",
+        caption: "A floor, a slice that is inserted, and one that is placed directly",
         source: `legend:
   S = smooth_stone
   R = redstone_wire
@@ -435,8 +454,11 @@ slice "strip" { plane: xz }:
   | S | R |
 
 build:
-  insert "smooth_stone" { at: [0, 0, 0], repeat: { x: 2, z: 4 } }
-  insert "strip"        { at: [0, 1, 0], repeat: { z: 4 } }`,
+  insert S as "floor" { repeat: { x: 2, z: 4 } }
+  insert "strip" { at: [0, 1, 0], repeat: { z: 4 } }
+  slice as "wall" { plane: xy, at: [0, 0, 4] }:
+    | S | S |
+    | S | S |`,
       },
     ],
     details: [
@@ -481,7 +503,8 @@ build:
           {
             kind: "ul",
             items: [
-              '`subcomponent "name" { stack: z }:` defines a reusable assembly with its own optional `params:`, `derived:`, `legend:`, and local named `slice`s, followed by `insert` lines and inline `slice:` or `shape:` blocks.',
+              '`subcomponent "name" { stack: z }:` defines a reusable assembly with its own optional `params:`, `derived:`, `legend:`, and local named `slice`s, followed by `insert` lines, and slices and shapes that it places directly (`slice as "wall" { ... }:`).',
+              "`stack:` puts the parts that have no `at:` one after another, in the order of the text: `x` to the east, `z` to the south, and `y` from the top down, like the layers of a slice. A minus (`-x`) goes the other way.",
               "**Lexical scoping:** a subcomponent sees its own names and the document's, never the local names of whatever inserts it. Its own names shadow the document's; use `inner.`, `outer.`, or `global.` when you need to pick a scope explicitly.",
             ],
           },
@@ -514,9 +537,9 @@ build:
           {
             kind: "ul",
             items: [
-              '`imports:` (top-level only) binds library schematics by path: `clock = "components/etho-hopper-clock"`.',
+              '`imports:` (top-level only) binds library schematics by path: `clock = "components/etho-hopper-clock/horizontal"`.',
               'Insert the whole imported schematic (`insert clock` or `insert "clock"`), or use a dot in quotes to pick one subcomponent, named slice, or shape from it: `insert "fan.inner-loop"` (or `draw "castle.tower"` in a shape).',
-              "An imported part keeps the legend, notes and parameter defaults of its own file.",
+              "An imported part keeps the legend and parameter defaults of its own file. Of its notes, only the inventories and passengers come along, not the text.",
             ],
           },
         ],
@@ -550,6 +573,7 @@ build:
         items: [
           '`params:` declares live UI controls — numbers with bounds (`width = 10 { min: 1, max: 32, step: 1 }`), choice dropdowns (`mode = "fast" { options: ["normal", "fast"] }`), checkboxes (`true`/`false`), or text and block IDs.',
           "`derived:` computes values with math and `>>` pipe chains (`items = delay-ticks / 8 >> round >> clamp(1, 320)`).",
+          "**Several names at once:** `[wide, deep] = size` gives each item of a list its own name, in `derived:` and in `params:`.",
           "All Minecraft block IDs (`slime_block`, `honey_block`, …) are built-in global values, so `params:`, `derived:`, and `legend:` can use them unquoted (`Sk = sticky-block`).",
         ],
       },
@@ -589,7 +613,7 @@ build:
               "**Spaces around operators:** every binary operator (`+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `>>`) and ternary `?` / `:` must have spaces on both sides, because hyphens are allowed inside names like `delay-ticks`.",
               "**Pipes (`>>`):** pass the left value as the first argument of the function on the right (`delay-ticks / 8 >> round >> clamp(1, 320)`).",
               '**Placeholder (`_`):** put `_` where the piped value belongs when it isn\'t the first argument (`>> stack("cobblestone", _)`).',
-              "**Built-in functions:** `round`, `floor`, `ceil`, `abs`, `sqrt`, `min`, `max`, `clamp`, `odd`, `even`, `mod`, `pow`, `if`, `stack`, `pad`.",
+              "**Built-in functions:** `round`, `floor`, `ceil`, `abs`, `sqrt`, `min`, `max`, `clamp`, `odd`, `even`, `mod`, `pow`, `if`, `stack`, `add`, `pad`.",
             ],
           },
         ],
@@ -659,8 +683,8 @@ build:
       },
       {
         id: "inventories",
-        title: "Block inventories & parameterized notes",
-        hint: "{ inventory: [...] }, empty/disabled slots and stack/pad",
+        title: "Block inventories, boats & parameterized notes",
+        hint: "{ inventory: [...] }, empty/disabled slots and stack/add/pad",
         blocks: [
           {
             kind: "p",
@@ -682,9 +706,14 @@ notes:
             kind: "ul",
             items: [
               "Each entry is one slot: an item ID, optionally with `:quantity`.",
+              "An entry can also have the title of the item in the game: `'Splash Potion of Infestation'` or `'Hay Bale:41'`.",
+              "For suggestions while you type, write ``id`hay_block` `` or ``item`Hay Bale` `` instead of quotes. A mistake in those is shown right away, also in `params:` and `derived:`.",
+              "What is in a potion or on a tipped arrow goes in brackets, as in the game: `'splash_potion[potion_contents=infested]'`.",
               "`''` is an empty slot and an unquoted `null` is a disabled crafter slot.",
               "Nine slots draw as a 3×3 grid; any other count draws as rows of up to nine.",
               'Use `stack("cobblestone", items) >> pad(5)` to split a computed item count across slots and pad the rest with empty slots.',
+              'Use `[] >> add("stick", 4)` to put an item in that many slots. It adds to what the list has already, so `[""] >> add(null, 8)` is one open slot and eight disabled ones.',
+              'On a boat, `{ passengers: ["zombie", "white_sheep"] }` puts one or two mobs in it, the first in front.',
               'A note on a block inside a `subcomponent` can use that subcomponent\'s parameters, so `inventory: [item + ":41"]` shows the item of each copy.',
             ],
           },

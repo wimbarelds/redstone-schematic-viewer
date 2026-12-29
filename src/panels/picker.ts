@@ -16,7 +16,7 @@ import type { DocumentNode } from "../language/ast";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** Opened by a visit without a link, as a small example of what the app does. */
-const FIRST = "components/comparator-pulse-extender";
+const FIRST = "components/pulse-extender";
 
 export interface PickerCallbacks {
   /** Shows an entry, in place of what is in the editor. */

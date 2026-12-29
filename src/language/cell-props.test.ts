@@ -117,6 +117,10 @@ describe("cell-props", () => {
       "facing",
     ]);
     expect(applyCellProperty("item_frame", "If", frameSchema, "facing", "east")).toBe("If:e");
+    const potion = "=potion[potion_contents=healing]";
+    expect(applyCellProperty("item_frame", `If:n${potion}`, frameSchema, "facing", "west")).toBe(
+      `If:w${potion}`,
+    );
     expect(applyCellProperty("item_frame", "If:n=diamond", frameSchema, "facing", "west")).toBe(
       "If:w=diamond",
     );

@@ -17,6 +17,13 @@ describe("hitboxes", () => {
     expect(heights("warm_frog", { lift: "3" })).toEqual([5.1875, 5.6875]);
   });
 
+  it("moves a passenger to its seat", () => {
+    const seat = { lift: "-8.2", east: "3.2", south: "0" };
+    const [low, high] = hitboxOf({ id: "zombie", pos: [2, 5, 3], properties: seat })!;
+    expect((low[0] + high[0]) / 2).toBeCloseTo(2.7);
+    expect(low[1]).toBeCloseTo(4.4875);
+  });
+
   it("lifts a minecart to its rail", () => {
     expect(heights("chest_minecart", { rail: "none" })![0]).toBe(5);
     expect(heights("minecart", { rail: "rail", shape: "east_west" })![0]).toBe(5.0625);

@@ -191,6 +191,8 @@ export function labelsInUse(name: "tags" | Attribute): string[] {
 
 const RENAMED: Record<string, string> = {
   "builds/multi-level-selection-panel": "builds/multi-floor-elevator/up-to-13-floors",
+  "components/comparator-pulse-extender": "components/pulse-extender",
+  "components/etho-hopper-clock": "components/etho-hopper-clock/horizontal",
 };
 
 /**

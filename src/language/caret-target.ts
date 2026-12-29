@@ -61,12 +61,33 @@ function matchSlice(
     }
   }
 
+  // On the label of layers -> highlight all layers that have it
+  const label = slice.layerLabels?.find(({ span }) => contains(span, offset));
+  if (label) {
+    const rows = new Set(
+      slice.layers.flatMap((layer, k) =>
+        slice.layerLabels?.findLast(({ from }) => from <= k)?.text === label.text
+          ? layer.map(({ span }) => span.start)
+          : [],
+      ),
+    );
+    const matched = blocks.filter(({ provenance }) => rows.has(provenance?.rowSpan?.start ?? -1));
+    if (matched.length > 0) {
+      return {
+        key: `caret:layers:${label.span.start}:${label.span.end}:${matched.length}`,
+        label: label.text,
+        span: label.span,
+        blocks: matched,
+      };
+    }
+  }
+
   // On slice header/options -> highlight entire slice
   const sliceMatched = blocks.filter((b) => sameSpan(b.provenance?.sliceSpan, slice.span));
   if (sliceMatched.length > 0) {
     return {
       key: `caret:slice:${slice.span.start}:${slice.span.end}:${sliceMatched.length}`,
-      label: slice.name ? `slice "${slice.name}"` : "slice",
+      label: slice.name ? `slice "${slice.name}"` : (slice.label?.text ?? "slice"),
       span: slice.span,
       blocks: sliceMatched,
     };
@@ -96,7 +117,7 @@ function matchShape(
   if (all.length === 0) return null;
   return {
     key: `caret:shape:${shape.span.start}:${shape.span.end}:${all.length}`,
-    label: shape.name ? `shape "${shape.name}"` : "shape",
+    label: shape.name ? `shape "${shape.name}"` : (shape.label?.text ?? "shape"),
     span: step?.span ?? shape.nameSpan ?? shape.span,
     blocks: all,
   };
@@ -122,7 +143,7 @@ function matchComposeItems(
     if (matched.length > 0) {
       return {
         key: `caret:ins:${item.span.start}:${item.span.end}:${matched.length}`,
-        label: inst ? `insert ${inst.target}` : "insert",
+        label: item.label?.text ?? (inst ? `insert ${inst.target}` : "insert"),
         span: item.span,
         blocks: matched,
       };

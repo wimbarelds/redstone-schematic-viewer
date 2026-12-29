@@ -19,7 +19,7 @@ legend:
   Rp = repeater
   Pr = powered_rail
   H  = hopper
-  Sh = purple_shulker_box
+  Sh = shulker_box
   Ds = dispenser
   Dr = dropper
   Cp = composter

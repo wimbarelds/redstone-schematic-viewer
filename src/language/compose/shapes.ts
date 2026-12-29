@@ -8,7 +8,6 @@ import {
   MAX_SIDE,
   polygon,
   READY_MADE,
-  SHAPE_PARAMS,
   sizeOf,
   type Outline,
   type Point,
@@ -27,6 +26,8 @@ export interface Drawing {
   /** All that was drawn and not punched out, with blocks or without. */
   outline: Outline;
   blocks: DrawnBlock[];
+  /** Can it be pointed at, if it says so itself? */
+  interactive?: boolean;
   /** Did any line of it have blocks? Without them it is an outline, for other shapes to draw. */
   hasBlocks: boolean;
 }
@@ -37,9 +38,10 @@ export interface OwnDrawing extends Drawing {
 }
 
 export interface DrawTools {
-  envAt: (step: ShapeStepNode) => EvalEnv;
+  /** What its formulas can use, for one of its copies. */
+  envAt: (step: ShapeStepNode, copy: number) => EvalEnv;
   /** A shape by its name, which has reported it if there is none. */
-  drawingOf: (step: ShapeStepNode, name: string) => Drawing | null;
+  drawingOf: (step: ShapeStepNode, name: string, copy: number) => Drawing | null;
   /** Reads a block as `insert` does, or reports what is wrong with it. */
   cellOf: (written: string, node: ExprNode) => Cell | null;
   report: (message: string, node: Pick<ExprNode, "span">) => void;
@@ -58,6 +60,8 @@ export function drawSteps(steps: ShapeStepNode[], tools: DrawTools): OwnDrawing 
   let hasBlocks = false;
   /** What everything without an `at` is centred on. */
   let first: Outline | undefined;
+  /** Which copy of the line is being drawn, from 0. */
+  let copy = 0;
 
   /** Makes room for another outline, or tells that there would be too much of it. */
   const grow = (to: Outline): boolean => {
@@ -87,7 +91,7 @@ export function drawSteps(steps: ShapeStepNode[], tools: DrawTools): OwnDrawing 
 
   const evaluate = (node: ExprNode, step: ShapeStepNode): Value | undefined => {
     try {
-      return evalExpr(node, tools.envAt(step));
+      return evalExpr(node, tools.envAt(step, copy));
     } catch (e) {
       if (!(e instanceof EvalError)) throw e;
       tools.reportEval(e, step);
@@ -148,7 +152,7 @@ export function drawSteps(steps: ShapeStepNode[], tools: DrawTools): OwnDrawing 
       );
       return null;
     }
-    const drawing = tools.drawingOf(step, name);
+    const drawing = tools.drawingOf(step, name, copy);
     if (!drawing) return null;
     const { outline } = drawing;
     const middle = (from: number, room: number, size: number) =>
@@ -188,7 +192,33 @@ export function drawSteps(steps: ShapeStepNode[], tools: DrawTools): OwnDrawing 
     return word === "joined";
   };
 
-  for (const step of steps) {
+  /** How many times to draw it, one over another. The formulas of each can use `repeat-index`. */
+  const readCopies = (step: ShapeStepNode): number => {
+    const node = getOpt(step.options, "repeat");
+    if (!node) return 1;
+    // An `insert` also takes these, to say which way its copies go.
+    const isWritten = node.kind !== "object" && node.kind !== "array";
+    const value = isWritten ? evaluate(node, step) : NaN;
+    if (value === undefined) return 1;
+    if (typeof value === "number" && value >= 0 && value <= MAX_SIDE) return Math.floor(value);
+    const given = isWritten
+      ? `, not ${typeof value === "number" ? value : describeValue(value)}`
+      : "";
+    report(
+      `Line ${node.span.line}: repeat in a shape takes one number, from 0 to ${MAX_SIDE}${given}. The other options can use repeat-index to make each copy different.`,
+      node,
+    );
+    return 1;
+  };
+
+  const copies = steps.flatMap((step) => {
+    const count = readCopies(step);
+    // Without copies it still tells that this is a shape with blocks.
+    if (count === 0) readBlocks(step);
+    return Array.from({ length: count }, (_, index) => ({ step, index }));
+  });
+  for (const { step, index } of copies) {
+    copy = index;
     if (step.kind === "punch" && !area) {
       report(`Line ${step.span.line}: there is nothing above this punch to cut a hole in.`, step);
       continue;
@@ -321,25 +351,27 @@ function trimmed(
 /** A ready-made shape, with its params checked. */
 export function readyMadeDrawing(
   name: string,
-  given: Record<string, Value>,
+  { size = 9, corner }: Record<string, Value>,
   span: Diagnostic["span"],
   report: (message: string) => void,
 ): Drawing | null {
-  const { params, outline } = READY_MADE[name]!;
-  const size: Parameters<typeof sizeOf>[0] = {};
-  for (const param of params) {
-    if (!Object.hasOwn(given, param)) continue;
-    const value = given[param];
-    const least = param === "corner" ? 0 : 1;
-    if (typeof value !== "number" || !(value >= least && value <= MAX_SIDE)) {
-      report(
-        `Line ${span!.line}: "${param}" of "${name}" must be a number from ${least} to ${MAX_SIDE}, not ${typeof value === "number" ? value : describeValue(value!)}.`,
-      );
-      return null;
-    }
-    size[param] = Math.round(value);
-  }
-  return onlyOutline(outline(sizeOf(size)));
+  const fits = (value: Value | undefined, least: number): value is number =>
+    typeof value === "number" && value >= least && value <= MAX_SIDE;
+  const wrong = (param: string, takes: string, value: Value) => {
+    const isPlain = typeof value === "number" || Array.isArray(value);
+    const given = isPlain ? JSON.stringify(value).replaceAll(",", ", ") : describeValue(value);
+    report(`Line ${span!.line}: "${param}" of "${name}" must be ${takes}, not ${given}.`);
+    return null;
+  };
+  const sides = Array.isArray(size) ? size : [size, size];
+  const [width, height] = sides;
+  if (sides.length !== 2 || !fits(width, 1) || !fits(height, 1))
+    return wrong("size", `a number from 1 to ${MAX_SIDE}, or two such as [9, 5]`, size);
+  if (corner !== undefined && !fits(corner, 0))
+    return wrong("corner", `a number from 0 to ${MAX_SIDE}`, corner);
+  const whole = { width: Math.round(width), height: Math.round(height) };
+  const { outline } = READY_MADE[name]!;
+  return onlyOutline(outline(sizeOf({ ...whole, corner: corner && Math.round(corner) })));
 }
 
 /**
@@ -350,15 +382,16 @@ export function cornerProblem(
   name: string,
   given: Array<{ key: string; value: ExprNode }>,
 ): string | undefined {
-  const size: Parameters<typeof sizeOf>[0] = {};
-  for (const { key, value } of given) {
-    if (!Object.hasOwn(SHAPE_PARAMS, key)) continue;
-    if (value.kind !== "number") return undefined;
-    size[key as keyof typeof size] = Math.round(value.value);
-  }
-  const { width, height, corner } = sizeOf(size);
-  return READY_MADE[name]!.params.includes("corner") && (size.corner ?? 0) > corner
-    ? `a corner of ${size.corner} is too large for ${width} by ${height} blocks (it can be ${corner} at most).`
+  const numbers = (key: "size" | "corner") => {
+    const node = given.find((entry) => entry.key === key)?.value;
+    const parts = node?.kind === "array" ? node.elements : node ? [node] : [];
+    return parts.map((part) => (part.kind === "number" ? Math.round(part.value) : NaN));
+  };
+  const [cut] = numbers("corner");
+  const [width, height] = numbers("size");
+  const most = sizeOf({ width, height, corner: cut });
+  return READY_MADE[name]!.params.includes("corner") && cut !== undefined && cut > most.corner
+    ? `a corner of ${cut} is too large for ${most.width} by ${most.height} blocks (it can be ${most.corner} at most).`
     : undefined;
 }
 

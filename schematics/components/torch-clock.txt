@@ -4,21 +4,29 @@ category: clocks
 layout: horizontal
 tags: timing
 
+params:
+  disabled = false # locks the repeater, which stops the clock
+  torch-powered = true
+
 legend:
   S = smooth_stone
   T = redstone_torch
   r = repeater
   R = redstone_wire
 
-slice "clock" { plane: xz }:
-  | S      | T:e | R   |
-  | r:n4 1 | .   | R   |
-  | R      | R   | R 2 |
+slice "torch-on" { plane: xz }:
+  | S                         | T:e   |
+  | r:n4[locked={disabled}] 1 | R:*   |
+  | R:*13                     | R:*14 |
+
+slice "torch-off" { plane: xz }:
+  | S                          | T:e- |
+  | r:n4*[locked={disabled}] 1 | R    |
+  | R                          | R    |
 
 build:
-  insert "smooth_stone" { at: [0, 0, 0], repeat: { x: 3, z: 3 } }
-  insert "clock"        { at: [0, 1, 0] }
+  insert "smooth_stone" as "floor" { repeat: { x: 2, z: 3 } }
+  insert torch-powered ? "torch-on" : "torch-off" as "clock" { at: [0, 1, 0] }
 
 notes:
-  1 = Keep at 4 ticks: much shorter delays burn the torch out
-  2 = Output, 5 ticks on and 5 ticks off
+  1 = Delay must be at least 6 gameticks to avoid torch burnout

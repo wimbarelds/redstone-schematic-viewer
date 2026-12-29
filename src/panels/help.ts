@@ -24,21 +24,24 @@ export function highlightHelpExamples(dialog: HTMLElement) {
 }
 
 /** Renders inline `` `code` ``, `**strong**`, and `[Label](#topic[/detail])` cross-links safely. */
-function inlineHtml(text: string): string {
-  const token = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(#([a-z0-9-]+)(?:\/([a-z0-9-]+))?\)/g;
+export function inlineHtml(text: string): string {
+  const token =
+    /``(.+?)``|`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(#([a-z0-9-]+)(?:\/([a-z0-9-]+))?\)/g;
   let out = "";
   let cursor = 0;
   for (const match of text.matchAll(token)) {
     const at = match.index!;
     if (at > cursor) out += escape(text.slice(cursor, at));
-    if (match[1] !== undefined) {
-      out += `<code>${escape(match[1])}</code>`;
-    } else if (match[2] !== undefined) {
-      out += `<strong>${escape(match[2])}</strong>`;
+    // Two backticks on both sides are for code that has backticks itself.
+    const code = match[1]?.trim() ?? match[2];
+    if (code !== undefined) {
+      out += `<code>${escape(code)}</code>`;
+    } else if (match[3] !== undefined) {
+      out += `<strong>${escape(match[3])}</strong>`;
     } else {
-      const label = escape(match[3]!);
-      const topic = escape(match[4]!);
-      const detail = match[5] ? ` data-jump-detail="${escape(match[5])}"` : "";
+      const label = escape(match[4]!);
+      const topic = escape(match[5]!);
+      const detail = match[6] ? ` data-jump-detail="${escape(match[6])}"` : "";
       out += `<button type="button" class="help-jump" data-jump-topic="${topic}"${detail}>${label}</button>`;
     }
     cursor = at + match[0].length;
