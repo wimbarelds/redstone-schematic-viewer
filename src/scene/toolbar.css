@@ -1,0 +1,152 @@
+/* The bar at the bottom of the scene, and the one of a slice. */
+.toolbar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  translate: -50%;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 10px;
+    background: none;
+    border: 0;
+    border-radius: var(--radius);
+    font-size: 13px;
+
+    &:hover {
+      background: var(--tint-strong);
+    }
+    &:is([aria-pressed="true"], .in-use) {
+      background: var(--accent-tint-strong);
+      color: var(--accent);
+    }
+    &[aria-disabled="true"] {
+      background: none;
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+  svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linejoin: round;
+  }
+}
+/* The name of the side changes, and nothing around it should move then. */
+#side span {
+  min-width: 34px;
+  text-align: left;
+}
+.tool-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-right: 8px;
+  font-size: 13px;
+
+  label {
+    padding-left: 8px;
+  }
+  input[type="range"] {
+    width: 90px;
+    margin: 0;
+    accent-color: var(--grip);
+  }
+  output {
+    min-width: 4ch;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+#layer-modes {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popup);
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 30px;
+    background: none;
+    border: 0;
+    text-align: left;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--tint-strong);
+    }
+    &::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+    &[aria-checked="true"]::before {
+      background: var(--accent);
+    }
+  }
+}
+
+/* With less room, the icons say it. */
+@container stage (max-width: 860px) {
+  #stage-tools > button:not(#side) span {
+    display: none;
+  }
+}
+@container stage (max-width: 560px) {
+  #stage-tools {
+    bottom: 8px;
+
+    button {
+      padding: 0 7px;
+    }
+  }
+  .tool-range input[type="range"] {
+    width: 60px;
+  }
+}
+/* On a phone the scene is low too, so there is one row, which scrolls. */
+@container stage (max-width: 440px) {
+  #stage-tools {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    > * {
+      flex: none;
+    }
+  }
+}
+/* What is of no use for a slice that is being edited. */
+.editing-slice .tool-range:has(#explode) {
+  display: none;
+}

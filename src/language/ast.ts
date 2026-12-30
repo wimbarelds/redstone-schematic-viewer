@@ -146,7 +146,7 @@ export interface LabelNode {
   span: Span;
 }
 
-export interface SliceNode {
+export interface SliceNode extends Placed {
   kind: "slice";
   /** What an insert places it by. One that is placed where it is written has none. */
   name?: string;
@@ -160,7 +160,27 @@ export interface SliceNode {
   span: Span;
 }
 
-export interface InsertNode {
+/** A branch of an `if`: what is in it is placed if its condition holds, and that of no branch before it does. */
+export interface BranchNode {
+  kind: "if" | "else-if" | "else";
+  /** An `else` has none. */
+  condition?: ExprNode;
+  /** The branches before it in the same `if`. */
+  before: BranchNode[];
+  /** The branch that the `if` itself is in. */
+  within?: BranchNode;
+  headerSpan: Span;
+  /** From its header to the last line in it. */
+  span: Span;
+}
+
+/** What an `insert`, `slice` or `shape` has as part of a build or a subcomponent. */
+interface Placed {
+  /** The innermost branch that it is in. */
+  when?: BranchNode;
+}
+
+export interface InsertNode extends Placed {
   kind: "insert";
   /** String literal ("ab", "smooth_stone") or variable expression (clock, floor-block). */
   target: ExprNode;
@@ -180,7 +200,7 @@ export interface ShapeStepNode {
   span: Span;
 }
 
-export interface ShapeNode {
+export interface ShapeNode extends Placed {
   kind: "shape";
   name?: string;
   nameSpan?: Span;
@@ -194,7 +214,25 @@ export interface ShapeNode {
 
 export type ComposeItemNode = InsertNode | SliceNode | ShapeNode;
 
-export interface SubcomponentNode {
+/** What is placed in a build or a subcomponent, in the order it was written, also what is in a branch. */
+export interface ComposeBody {
+  items: ComposeItemNode[];
+  branches?: BranchNode[];
+}
+
+/** The `if` that a branch belongs to, or in which its own `if` is, as a whole that is right in `within`. */
+export function chainIn(
+  { branches = [] }: ComposeBody,
+  branch: BranchNode,
+  within?: BranchNode,
+): BranchNode[] {
+  let one = branch;
+  while (one.within && one.within !== within) one = one.within;
+  const first = one.before[0] ?? one;
+  return branches.filter((other) => (other.before[0] ?? other) === first);
+}
+
+export interface SubcomponentNode extends ComposeBody {
   kind: "subcomponent";
   name: string;
   nameSpan: Span;
@@ -203,14 +241,12 @@ export interface SubcomponentNode {
   derived?: DerivedDeclNode[];
   legend?: LegendEntryNode[];
   slices?: SliceNode[];
-  items: ComposeItemNode[];
   span: Span;
 }
 
-export interface BuildNode {
+export interface BuildNode extends ComposeBody {
   kind: "build";
   options?: OptionsBagNode;
-  items: ComposeItemNode[];
   span: Span;
 }
 

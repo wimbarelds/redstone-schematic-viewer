@@ -16,6 +16,8 @@ import {
 import type { View } from "../language/cell";
 import { turnAround, viewOf, zoomTo, type Orbit } from "./orbit";
 import { SceneModel, type ModelBlock } from "./scene-model";
+import { takeApart } from "./take-apart";
+import { createThinParts, type Facing } from "./thin-parts";
 import { buildVoxelShellTriangles } from "./voxel-outline";
 
 const FOV = (70 * Math.PI) / 180;
@@ -27,10 +29,64 @@ export type HoverStyle = "block" | "model" | "silhouette";
 
 export type OutlineBlock = ModelBlock;
 
-interface SilhouetteBatch {
+/** The sides that the 2D camera can look at. */
+export type Side = "front" | "right" | "back" | "left" | "top";
+
+/** How the 2D camera stands for each of them. */
+const SIDES: Record<Side, { yaw: number; pitch: number }> = {
+  front: { yaw: 0, pitch: 0 },
+  right: { yaw: -Math.PI / 2, pitch: 0 },
+  back: { yaw: Math.PI, pitch: 0 },
+  left: { yaw: Math.PI / 2, pitch: 0 },
+  top: { yaw: 0, pitch: Math.PI / 2 },
+};
+
+/** Where the camera is, to come back to. */
+export interface Camera {
+  side: Side | null;
+  orbit: Orbit;
+  /** It was moved by hand, or else it still shows all there is. */
+  moved: boolean;
+  zoomedIn: boolean;
+}
+
+export interface Showing<T extends ModelBlock> {
+  /** What the camera frames and turns around, if that is not the whole. */
+  bounds?: Box;
+  /** Blocks with the same key stay together when the scene is taken apart. For copies, their number is after a tab. */
+  groupOf?: (block: T) => string;
+  /** These with those that are not on show now, so that what is taken apart stays in the same place without them. */
+  all?: T[];
+  /** Goes to what is on show from the same angle, rather than to stay where it is. */
+  goThere?: boolean;
+}
+
+/** Blocks that stay together when the scene is taken apart. */
+interface Group {
+  /** The same for copies of one thing. */
+  kind: string;
+  blocks: ModelBlock[];
+  /** Where its blocks are, also those that are not on show. */
+  places: Vec[];
+  /** How far it goes when the scene is fully apart, once that is known. */
+  way?: Vec;
+  middle: Vec;
+  low: Vec;
+  high: Vec;
+  model?: SceneModel;
+}
+
+/** A part of an outline that moves along with its group. */
+interface OutlinePiece {
+  group: Group | undefined;
   model: SceneModel;
   glassBuffer: WebGLBuffer | null;
   glassVertexCount: number;
+}
+
+interface SilhouetteBatch {
+  blocks: OutlineBlock[];
+  pieces: OutlinePiece[];
   color: [number, number, number, number];
   /** Outline thickness in CSS pixels. */
   thickness: number;
@@ -60,6 +116,17 @@ interface MaskTarget {
   height: number;
 }
 
+/** With more groups than this it is no longer clear what goes where, and it takes long to draw. */
+const MOST_GROUPS = 400;
+/** How long the camera takes to go somewhere else, in ms. */
+const GLIDE = 250;
+
+const ORIGIN: Vec = [0, 0, 0];
+const plus = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const minus = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const moveBox = (box: Box, by: Vec) => box.map((corner) => plus(corner, by)) as Box;
+const middleOf = ([low, high]: Box) => low.map((n, i) => (n + high[i]!) / 2) as Vec;
+
 const MIN_DISTANCE = 1.2;
 /** Zooming and moving are slower for what is close, but no slower than for something this far away. */
 const CLOSE = 2;
@@ -81,7 +148,7 @@ export class Viewer {
   private resources: Resources;
   private model: SceneModel;
   private blocks: ModelBlock[] = [];
-  private hitboxes: Box[] = [];
+  private hitboxes: Array<{ block: ModelBlock; box: Box }> = [];
   private showHitboxes = false;
   private gl: WebGLRenderingContext;
   private maskProg: MaskProgram;
@@ -99,10 +166,23 @@ export class Viewer {
   /** Whether a block that is not see-through is in the way between two points. */
   private isCovered = createCover([]);
   private size: Vec = [1, 1, 1];
+  private bounds: Box = [ORIGIN, [1, 1, 1]];
+  private groups: Group[] = [];
+  private groupOf = new Map<ModelBlock, Group>();
+  /** How far the groups are apart, from 0 to 1. */
+  private apart = 0;
+  private thinParts: ReturnType<typeof createThinParts> | undefined;
+  /** What the thin parts were last made for. */
+  private thinFor = "";
+  private changes = 0;
+  /** Counts the ways that the camera went, so that one can stop when the next begins. */
+  private glides = 0;
   private view: View = "side";
   private yaw = 0;
   private pitch = 0;
   private distance = 8;
+  /** How much at the bottom has something over it, in pixels, so that what is framed stays clear of that. */
+  covered = 0;
   private pan: Orbit["pan"] = [0, 0];
   /** How far away what the pointer took hold of is, which moves along with the pointer. */
   private grabbed = 8;
@@ -119,7 +199,8 @@ export class Viewer {
   private matrix = mat4.create();
   private projection = mat4.create();
   private queued = false;
-  private orthographic = false;
+  /** The side that the 2D camera looks at, or null for the 3D one. */
+  private flatSide: Side | null = null;
   private hovered: OutlineBlock | null = null;
   private hoverStyle: HoverStyle = "block";
   private hoverWidth = 2;
@@ -141,6 +222,10 @@ export class Viewer {
     this.silhouetteProg = this.createSilhouetteProgram();
     this.measure = createMeasure(resources);
     this.painter = createMarkPainter(this.gl, createProgram(this.gl, ...MARK_SHADERS));
+  }
+
+  private get orthographic() {
+    return this.flatSide !== null;
   }
 
   private createMaskProgram(): MaskProgram {
@@ -248,44 +333,167 @@ export class Viewer {
     this.clearOutlineBatch("hover");
     this.clearOutlineBatch("select");
     this.clearOutlineBatch("caret");
+    this.thinParts?.dispose();
+    this.thinParts = undefined;
+    this.changes++;
     this.model.update(resources, this.size, this.blocks);
+    this.disposeGroupModels();
     this.draw();
   }
 
-  setBlocks(size: Vec, view: View, blocks: ModelBlock[]) {
-    this.hitboxes = blocks.map(hitboxOf).filter((box) => box !== undefined);
-    const resized = size.join() !== this.size.join();
+  setBlocks<T extends ModelBlock>(size: Vec, view: View, blocks: T[], showing: Showing<T> = {}) {
+    const { bounds = [ORIGIN, size], groupOf, all = blocks, goThere = false } = showing;
+    this.hitboxes = blocks.flatMap((block) => {
+      const box = hitboxOf(block);
+      return box ? [{ block, box }] : [];
+    });
+    const before = this.orbit;
+    const resized = bounds.join() !== this.bounds.join();
     // Another kind of view has another head-on side, so the 2D camera has to start over.
     const reframe = this.moved
       ? this.orthographic && view !== this.view
       : resized || view !== this.view;
-    if (resized && !reframe) this.keepView(size);
+    const turns = view !== this.view && !goThere;
     this.size = size;
+    if (resized && !reframe && !goThere) this.keepView(bounds);
+    this.bounds = bounds;
     this.view = view;
     this.blocks = blocks;
+    this.changes++;
+    const shown = new Set<ModelBlock>(blocks);
+    this.setGroups(groupOf ? all.map((block) => [block, groupOf(block)]) : [], shown);
     this.model.update(this.resources, size, blocks);
-    this.marks = [];
-    this.isCovered = createCover([]);
+    this.setMarks([], []);
     this.hovered = null;
     this.clearOutlineBatch("hover");
     this.clearOutlineBatch("select");
     this.clearOutlineBatch("caret");
-    if (reframe) this.reset();
+    if (goThere) this.goTo(bounds, before);
+    else if (reframe && turns) this.reset();
+    else if (reframe) this.frame();
     else this.draw();
+  }
+
+  private setGroups(keys: Array<[ModelBlock, string]>, shown: ReadonlySet<ModelBlock>) {
+    this.disposeGroupModels();
+    const groups = new Map<string, Group>();
+    this.groupOf.clear();
+    for (const [block, key] of keys) {
+      let group = groups.get(key);
+      if (!group) {
+        group = {
+          kind: key.split("\t")[0]!,
+          blocks: [],
+          places: [],
+          middle: ORIGIN,
+          low: [...block.pos],
+          high: [...block.pos],
+        };
+        groups.set(key, group);
+      }
+      if (shown.has(block)) group.blocks.push(block);
+      group.places.push(block.pos);
+      this.groupOf.set(block, group);
+      block.pos.forEach((v, i) => {
+        group.low[i] = Math.min(group.low[i]!, v);
+        group.high[i] = Math.max(group.high[i]!, v + 1);
+      });
+    }
+    this.groups = [...groups.values()];
+    if (groups.size < 2 || groups.size > MOST_GROUPS) {
+      this.groups = [];
+      this.groupOf.clear();
+    }
+    for (const group of this.groups) group.middle = middleOf([group.low, group.high]);
+  }
+
+  private disposeGroupModels() {
+    for (const group of this.groups) {
+      group.model?.dispose();
+      group.model = undefined;
+    }
+  }
+
+  /** Whether there is anything to take apart. */
+  get comesApart() {
+    return this.groups.length > 0;
+  }
+
+  /** Moves the groups away from each other: from 0, where they belong, to 1. */
+  setApart(amount: number) {
+    if (amount === this.apart) return;
+    this.apart = amount;
+    this.placeMarks();
+    // Someone who has a place to look from keeps it.
+    if (!this.moved && !this.eye) this.distance = this.framedDistance();
+    this.draw();
+  }
+
+  /** How far a block is from where it belongs, while the scene is taken apart. */
+  private offsetOf = (block: ModelBlock): Vec => this.offsetOfGroup(this.groupOf.get(block));
+
+  private offsetOfGroup(group: Group | undefined): Vec {
+    if (!group || !this.apart) return ORIGIN;
+    if (!group.way) {
+      const ways = takeApart(
+        this.groups.map(({ places }) => places),
+        this.groups.map(({ kind }) => kind),
+      );
+      this.groups.forEach((one, i) => (one.way = ways[i]));
+    }
+    return group.way!.map((n) => n * this.apart) as Vec;
   }
 
   get flat() {
     return this.orthographic;
   }
 
+  /** The side that is on show in 2D, if it is. */
+  get side() {
+    return this.flatSide;
+  }
+
+  get camera(): Camera {
+    const { orbit, flatSide: side, zoomedIn } = this;
+    return { side, orbit, zoomedIn, moved: this.moved || this.pivot !== null };
+  }
+
+  /** Puts it back where it was, for the same scene. */
+  set camera({ side, orbit, moved, zoomedIn }: Camera) {
+    this.flatSide = side;
+    if (!moved) {
+      this.reset();
+      return;
+    }
+    this.glides++;
+    const { yaw, pitch, distance, pan, pivot } = orbit;
+    Object.assign(this, { yaw, pitch, distance, pan, pivot, moved, zoomedIn, eye: null });
+    this.draw();
+  }
+
   get cameraYaw() {
     return this.yaw;
   }
 
-  /** Switches between the 3D camera and the head-on 2D one. */
-  setFlat(flat: boolean) {
-    this.orthographic = flat;
+  /** Switches to the 2D camera that looks at a side, or back to the 3D one. */
+  setSide(side: Side | null) {
+    this.flatSide = side;
     this.reset();
+  }
+
+  /** Has the 2D camera look at the middle of a box from any angle, with this many blocks from top to bottom. */
+  frameFlat({ yaw, pitch }: { yaw: number; pitch: number }, box: Box, high: number) {
+    this.frame = () => this.frameFlat({ yaw, pitch }, box, high);
+    this.glides++;
+    this.flatSide ??= "front";
+    this.yaw = yaw;
+    this.pitch = pitch;
+    this.pan = [0, 0];
+    this.eye = null;
+    this.pivot = middleOf(box);
+    this.moved = this.zoomedIn = false;
+    this.distance = high / 2 / Math.tan(FOV / 2);
+    this.draw();
   }
 
   /** Half of the height of the structure's units that the 2D camera shows. */
@@ -296,9 +504,13 @@ export class Viewer {
   /** Frames the schematic. The 3D angle is slightly raised, so flat things like dust show. */
   reset() {
     this.frame = () => this.reset();
-    const flat = this.orthographic;
-    this.yaw = flat ? 0 : this.view === "side" ? 0.45 : 0;
-    this.pitch = this.view === "side" ? (flat ? 0 : 0.4) : flat ? Math.PI / 2 : 1.05;
+    this.glides++;
+    const isSide = this.view === "side";
+    const { yaw, pitch } = this.flatSide
+      ? SIDES[this.flatSide]
+      : { yaw: isSide ? 0.45 : 0, pitch: isSide ? 0.4 : 1.05 };
+    this.yaw = yaw;
+    this.pitch = pitch;
     this.pan = [0, 0];
     this.pivot = this.eye = null;
     this.moved = this.zoomedIn = false;
@@ -306,12 +518,77 @@ export class Viewer {
     this.draw();
   }
 
+  /** Goes to look at a box, or at all there is, from the angle that the camera has now. */
+  goTo(box = this.bounds, from = this.orbit, glides = true) {
+    this.frame = () => this.goTo(box, undefined, false);
+    const target = middleOf(box);
+    const isWhole = box === this.bounds;
+    const start = turnAround(from, target);
+    // In 2D the distance is how far it is zoomed out.
+    if (this.orthographic) start.distance = from.distance;
+    this.eye = null;
+    this.pivot = isWhole ? null : target;
+    this.zoomedIn = !isWhole;
+    const end = isWhole ? this.framedDistance() : this.framedDistance(minus(box[1], box[0]), 1.4);
+    const nr = ++this.glides;
+    const begun = performance.now();
+    const isStill = !glides || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const step = (now: number) => {
+      if (nr !== this.glides) return;
+      const part = isStill ? 1 : Math.min(1, Math.max(0, now - begun) / GLIDE);
+      const left = (1 - part) ** 3;
+      this.distance = end + (start.distance - end) * left;
+      this.pan = [start.pan[0] * left, start.pan[1] * left];
+      this.draw();
+      if (part < 1) requestAnimationFrame(step);
+      else this.moved = !isWhole;
+    };
+    step(begun);
+  }
+
+  /** The box around blocks, by default where they are while the scene is taken apart. */
+  boxAround(blocks: ModelBlock[], isApart = true): Box | undefined {
+    if (!blocks.length) return undefined;
+    const low: Vec = [Infinity, Infinity, Infinity];
+    const high: Vec = [-Infinity, -Infinity, -Infinity];
+    for (const block of blocks) {
+      const at = isApart ? plus(block.pos, this.offsetOf(block)) : block.pos;
+      at.forEach((v, i) => {
+        low[i] = Math.min(low[i]!, v);
+        high[i] = Math.max(high[i]!, v + 1);
+      });
+    }
+    return [low, high];
+  }
+
+  /** How long, high and deep the structure is around its centre, also when it is taken apart. */
+  private get extent(): Vec {
+    const { bounds, centre } = this;
+    const size = minus(bounds[1], bounds[0]);
+    if (!this.apart) return size;
+    for (const group of this.groups) {
+      const offset = this.offsetOfGroup(group);
+      for (const corner of [group.low, group.high])
+        corner.forEach((v, i) => {
+          size[i] = Math.max(size[i]!, 2 * Math.abs(v + offset[i]! - centre[i]!));
+        });
+    }
+    return size;
+  }
+
   /**
    * The closest camera distance at which all 8 corners of the structure are in view. `margin` is
-   * the empty space around it, as a factor.
+   * the empty space around it, as a factor, and `above` that above and below it.
    */
-  private fitDistance(yaw: number, pitch: number, aspect: number, margin: number) {
-    const [w, h, d] = this.size;
+  private fitDistance(
+    yaw: number,
+    pitch: number,
+    aspect: number,
+    margin: number,
+    size = this.extent,
+    above = margin,
+  ) {
+    const [w, h, d] = size;
     const rot = this.rotation(yaw, pitch);
     const tan = Math.tan(FOV / 2);
     let distance = 0;
@@ -322,7 +599,7 @@ export class Viewer {
         mask & 4 ? d / 2 : -d / 2,
       );
       const [x, y, z] = vec3.transformMat4(corner, corner, rot);
-      const half = Math.max(Math.abs(y), Math.abs(x) / aspect) * margin;
+      const half = Math.max(Math.abs(y) * above, (Math.abs(x) / aspect) * margin);
       // Nearer corners look bigger in 3D. In 2D, depth makes no difference.
       distance = Math.max(distance, half / tan + (this.orthographic ? 0 : z));
     }
@@ -335,16 +612,19 @@ export class Viewer {
     return mat4.rotateY(rot, rot, yaw);
   }
 
-  /** The distance that frames the schematic from the current angle. */
-  private framedDistance() {
-    const aspect = this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight);
-    return this.fitDistance(this.yaw, this.pitch, aspect || 1, 1.1);
+  /** The distance that frames the schematic, or something as big as `size`, from the current angle. */
+  private framedDistance(size = this.extent, margin = 1.1) {
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    const aspect = width / Math.max(1, height) || 1;
+    const clear = Math.max(height / 2, height - 2 * this.covered);
+    const above = Math.max(margin, height / clear || 1);
+    return this.fitDistance(this.yaw, this.pitch, aspect, margin, size, above);
   }
 
   /** Takes on a new size without turning the camera, once the user has chosen their own view. */
-  private keepView(size: Vec) {
-    const grown = size.map((n, i) => (n - this.size[i]) / 2) as Vec;
-    this.size = size;
+  private keepView(bounds: Box) {
+    const grown = minus(middleOf(bounds), this.centre);
+    this.bounds = bounds;
     // This place does not depend on the size.
     if (this.eye || this.pivot) return;
     if (!this.zoomedIn) {
@@ -357,7 +637,7 @@ export class Viewer {
     if (!this.orthographic) this.distance = Math.max(MIN_DISTANCE, this.distance - z);
   }
 
-  /** Computes camera yaw, pitch, and distance to frame all 8 corners of this.size. */
+  /** Computes camera yaw, pitch, and distance to frame all 8 corners of the structure. */
   private computeFramedCamera(
     width: number,
     height: number,
@@ -366,7 +646,7 @@ export class Viewer {
     pitch: number;
     distance: number;
   } {
-    const [w, h, d] = this.size;
+    const [w, h, d] = this.extent;
     const isSingle = w === 1 && h === 1 && d === 1;
     const yaw = isSingle ? 0.7 : 0.55;
     const pitch = isSingle ? 0.55 : this.view === "top" ? 0.92 : 0.42;
@@ -378,6 +658,7 @@ export class Viewer {
   /** Frames the schematic tightly in 3D (matching thumbnail framing), resetting pan and angle. */
   resetFramed() {
     this.frame = () => this.resetFramed();
+    this.glides++;
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
     const cam = this.computeFramedCamera(width, height);
@@ -398,7 +679,7 @@ export class Viewer {
   }
 
   private get centre() {
-    return this.size.map((n) => n / 2) as Vec;
+    return middleOf(this.bounds);
   }
 
   private get orbit(): Orbit {
@@ -490,12 +771,13 @@ export class Viewer {
   private isInBlock() {
     if (this.orthographic) return false;
     const eye = this.pointAt(0, 0, 0);
-    return this.blocks.some(({ pos }) => isWithin(eye, pos));
+    return this.blocks.some((block) => isWithin(minus(eye, this.offsetOf(block)), block.pos));
   }
 
   /** Lets go of the structure, so that the camera can fly from where it is now. */
   startFlying() {
-    if (this.orthographic) this.setFlat(false);
+    if (this.orthographic) this.setSide(null);
+    this.glides++;
     this.placeCamera();
     const inverse = mat4.invert(mat4.create(), this.matrix)!;
     this.eye = [...vec3.transformMat4(vec3.create(), [0, 0, 0], inverse)] as Vec;
@@ -529,7 +811,7 @@ export class Viewer {
     const { eye } = this;
     let distance = 6;
     if (this.hovered) {
-      const { pos } = this.hovered;
+      const pos = plus(this.hovered.pos, this.offsetOf(this.hovered));
       distance = ahead.reduce((sum, v, axis) => sum + v * (pos[axis] + 0.5 - eye[axis]), 0);
     }
     this.distance = Math.max(MIN_DISTANCE, distance);
@@ -564,10 +846,13 @@ export class Viewer {
 
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      this.drawStructure(this.model, this.matrix);
+      this.drawScene();
       const flat = this.orthographic;
       const on = { projection, view: this.matrix, width, height, ratio, flat };
-      if (this.showHitboxes) this.painter.hitboxes(this.hitboxes, on);
+      if (this.showHitboxes) {
+        const boxes = this.hitboxes.map(({ block, box }) => moveBox(box, this.offsetOf(block)));
+        this.painter.hitboxes(boxes, on);
+      }
       if (this.marks.length) {
         this.painter.marks(this.marks, on);
       }
@@ -576,10 +861,45 @@ export class Viewer {
       if (this.selectOutline) this.drawSilhouetteBatch(this.selectOutline, width, height, ratio);
       if (!this.hoverOutline && this.hovered) {
         const lines = this.hoverStyle === "model" ? this.measure.lines(this.hovered) : undefined;
-        this.painter.wireframe(this.hovered.pos, lines, this.hoverWidth, on);
+        const at = plus(this.hovered.pos, this.offsetOf(this.hovered));
+        this.painter.wireframe(at, lines, this.hoverWidth, on);
       }
       this.onDraw();
     });
+  }
+
+  private drawScene() {
+    if (!this.apart || !this.groups.length) this.drawStructure(this.model, this.matrix);
+    else {
+      // From back to front, for what is see-through.
+      const away = (group: Group) =>
+        vec3.transformMat4(
+          vec3.create(),
+          plus(group.middle, this.offsetOfGroup(group)),
+          this.matrix,
+        )[2]!;
+      for (const group of this.groups.toSorted((a, b) => away(a) - away(b))) {
+        if (!group.model) {
+          group.model = new SceneModel(this.gl);
+          group.model.update(this.resources, this.size, group.blocks);
+        }
+        const offset = this.offsetOfGroup(group);
+        this.drawStructure(group.model, mat4.translate(mat4.create(), this.matrix, offset));
+      }
+    }
+    if (!this.orthographic) return;
+    this.thinParts ??= createThinParts(this.gl, this.resources);
+    const madeFor = [this.yaw, this.pitch, this.apart, this.changes].join();
+    if (madeFor !== this.thinFor) this.thinParts.update(this.blocks, this.facing, this.offsetOf);
+    this.thinFor = madeFor;
+    this.thinParts.draw(this.projection, this.matrix);
+  }
+
+  /** The axes that the 2D camera has to the right, up and towards it. */
+  private get facing(): Facing {
+    const rot = this.rotation(this.yaw, this.pitch);
+    const row = (i: number) => [rot[i], rot[i + 4], rot[i + 8]].map((v) => Math.round(v!)) as Vec;
+    return { right: row(0), up: row(1), back: row(2) };
   }
 
   private clearOutlineBatch(kind: "hover" | "select" | "caret") {
@@ -589,8 +909,7 @@ export class Viewer {
         : kind === "select"
           ? this.selectOutline
           : this.caretOutline;
-    batch?.model.dispose();
-    if (batch?.glassBuffer) this.gl.deleteBuffer(batch.glassBuffer);
+    if (batch) this.freePieces(batch);
     if (kind === "hover") {
       this.hoverOutline = null;
       this.hoverKey = "";
@@ -601,6 +920,46 @@ export class Viewer {
       this.caretOutline = null;
       this.caretKey = "";
     }
+  }
+
+  private freePieces(batch: SilhouetteBatch) {
+    for (const { model, glassBuffer } of batch.pieces) {
+      model.dispose();
+      if (glassBuffer) this.gl.deleteBuffer(glassBuffer);
+    }
+    batch.pieces = [];
+  }
+
+  /** Makes the models of an outline: one, or one for each group, as those can be moved apart. */
+  private makePieces(batch: SilhouetteBatch) {
+    this.freePieces(batch);
+    const { gl } = this;
+    const groups = new Map<Group | undefined, OutlineBlock[]>();
+    for (const block of batch.blocks) {
+      const group = this.groupOf.get(block);
+      const known = groups.get(group);
+      if (known) known.push(block);
+      else groups.set(group, [block]);
+    }
+    batch.pieces = [...groups].map(([group, blocks]) => {
+      const model = new SceneModel(gl);
+      model.update(this.resources, this.size, blocks);
+      const clear = blocks.filter(({ id }) => id === "glass").map(({ pos }) => pos);
+      const piece: OutlinePiece = {
+        group,
+        model,
+        glassBuffer: null,
+        glassVertexCount: 0,
+      };
+      if (clear.length > 0) {
+        const verts = buildVoxelShellTriangles(clear);
+        piece.glassBuffer = gl.createBuffer()!;
+        gl.bindBuffer(gl.ARRAY_BUFFER, piece.glassBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+        piece.glassVertexCount = verts.length / 3;
+      }
+      return piece;
+    });
   }
 
   private setOutlineBatch(
@@ -619,27 +978,8 @@ export class Viewer {
       return;
     }
 
-    const model = new SceneModel(this.gl);
-    model.update(this.resources, this.size, blocks);
-    const clearGlassPositions = blocks.filter(({ id }) => id === "glass").map(({ pos }) => pos);
-
-    let glassBuffer: WebGLBuffer | null = null;
-    let glassVertexCount = 0;
-    if (clearGlassPositions.length > 0) {
-      const verts = buildVoxelShellTriangles(clearGlassPositions);
-      glassBuffer = this.gl.createBuffer()!;
-      this.gl.bindBuffer(this.gl.ARRAY_BUFFER, glassBuffer);
-      this.gl.bufferData(this.gl.ARRAY_BUFFER, verts, this.gl.STATIC_DRAW);
-      glassVertexCount = verts.length / 3;
-    }
-
-    const batch: SilhouetteBatch = {
-      model,
-      glassBuffer,
-      glassVertexCount,
-      color,
-      thickness,
-    };
+    const batch: SilhouetteBatch = { blocks, pieces: [], color, thickness };
+    this.makePieces(batch);
     if (kind === "hover") {
       this.hoverOutline = batch;
       this.hoverKey = key;
@@ -670,18 +1010,20 @@ export class Viewer {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    renderer.use(this.matrix, projection);
-    batch.model.draw(renderer, this.matrix, this.orthographic);
+    for (const { model, group, glassBuffer, glassVertexCount } of batch.pieces) {
+      const view = mat4.translate(mat4.create(), this.matrix, this.offsetOfGroup(group));
+      renderer.use(view, projection);
+      model.draw(renderer, view, this.orthographic);
 
-    // Fill clear glass interiors so clear glass cubes get an outer contour rather than hollow frames.
-    if (batch.glassBuffer && batch.glassVertexCount > 0) {
+      // Fill clear glass interiors so clear glass cubes get an outer contour rather than hollow frames.
+      if (!glassBuffer) continue;
       gl.useProgram(maskProg.program);
       gl.uniformMatrix4fv(maskProg.uProj, false, projection);
-      gl.uniformMatrix4fv(maskProg.uView, false, this.matrix);
-      gl.bindBuffer(gl.ARRAY_BUFFER, batch.glassBuffer);
+      gl.uniformMatrix4fv(maskProg.uView, false, view);
+      gl.bindBuffer(gl.ARRAY_BUFFER, glassBuffer);
       gl.enableVertexAttribArray(maskProg.aPos);
       gl.vertexAttribPointer(maskProg.aPos, 3, gl.FLOAT, false, 0, 0);
-      gl.drawArrays(gl.TRIANGLES, 0, batch.glassVertexCount);
+      gl.drawArrays(gl.TRIANGLES, 0, glassVertexCount);
       gl.disableVertexAttribArray(maskProg.aPos);
     }
 
@@ -731,10 +1073,36 @@ export class Viewer {
 
   /** Puts coloured frames around these blocks, of all the blocks on show. */
   setMarks(marks: NoteMark[], blocks: NoteMark["block"][]) {
-    this.marks = marks.map((mark) => ({ ...mark, box: this.measure.box(mark.block) }));
-    const solid = marks.length ? blocks.filter(({ id }) => !id.endsWith("glass")) : [];
-    this.isCovered = createCover(solid.map(this.measure.box));
+    this.marked = { marks, blocks };
+    this.placeMarks();
     this.draw();
+  }
+  private marked: { marks: NoteMark[]; blocks: NoteMark["block"][] } = { marks: [], blocks: [] };
+
+  private placeMarks() {
+    const { marks, blocks } = this.marked;
+    this.marks = marks.map((mark) => ({ ...mark, box: this.boxOf(mark.block) }));
+    const solid = marks.length ? blocks.filter(({ id }) => !id.endsWith("glass")) : [];
+    this.isCovered = createCover(solid.map(this.boxOf));
+  }
+
+  /** The box around the model of a block, where it is now. */
+  private boxOf = (block: ModelBlock) => moveBox(this.measure.box(block), this.offsetOf(block));
+
+  /** Where the whole cell of a block is on the canvas, in CSS pixels. */
+  outlineOf(block: ModelBlock) {
+    const [x, y, z] = plus(block.pos, this.offsetOf(block));
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) =>
+      this.project([x + (i & 1), y + ((i >> 1) & 1), z + (i >> 2)]),
+    );
+    const xs = corners.map(([px]) => px);
+    const ys = corners.map(([, py]) => py);
+    return {
+      left: Math.min(...xs),
+      right: Math.max(...xs),
+      top: Math.min(...ys),
+      bottom: Math.max(...ys),
+    };
   }
 
   /**
@@ -742,7 +1110,7 @@ export class Viewer {
    * nowhere if the camera is past it. `hidden` is for blocks that others are in front of.
    */
   labelSpot(block: NoteMark["block"]) {
-    const box = this.measure.box(block);
+    const box = this.boxOf(block);
     const inverse = mat4.invert(mat4.create(), this.matrix) ?? mat4.create();
     const camera = [...vec3.transformMat4(vec3.create(), [0, 0, 0], inverse)] as Vec;
     /** Where the point is seen from. In 2D, all lines of sight run in parallel. */
@@ -898,8 +1266,9 @@ export class Viewer {
     let nearest = Infinity;
     for (const block of blocks) {
       // With the camera inside a block, what matters is what is ahead of it.
-      if (!flat && isWithin(from, block.pos)) continue;
-      const at = this.measure.hit(from, ray, block);
+      const start = this.apart ? minus(from, this.offsetOf(block)) : from;
+      if (!flat && isWithin(start, block.pos)) continue;
+      const at = this.measure.hit(start, ray, block);
       if (at !== undefined && at < nearest) [best, nearest] = [block, at];
     }
     return best && { block: best, distance: nearest };
@@ -935,6 +1304,7 @@ export class Viewer {
     canvas.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault());
     canvas.addEventListener("pointerdown", (e) => {
       if (this.flying) return;
+      this.glides++;
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, [e.clientX, e.clientY]);
       takeHold();
@@ -966,8 +1336,10 @@ export class Viewer {
       "wheel",
       (e) => {
         e.preventDefault();
-        if (this.flying) return;
+        // With Alt it goes in and out of parts instead.
+        if (this.flying || e.altKey) return;
         this.moved = true;
+        this.glides++;
         const by = e.deltaY * (e.ctrlKey ? ZOOM.touchpad : ZOOM.wheel);
         const at = onCanvas(e);
         // Further and further out goes faster and faster, also through the walls on the way.
@@ -1018,6 +1390,7 @@ export class Viewer {
         // With another texture pack in the meantime, it has to be made again.
       } while (resources !== this.resources);
       this.size = size;
+      this.bounds = [ORIGIN, size];
       this.view = view;
 
       const { canvas, gl } = this;

@@ -73,7 +73,7 @@ slice "output" { plane: zy }:
   | .       | .     | S   |
   | .       | .     | .   |
 
-slice "end" { plane: xy, interactive: false }:
+slice "end" { plane: xy, locked: true }:
   | G | G | G | G | G | G | G |
   | G | G | G | G | G | G | G |
   | G | G | G | G | G | G | G |

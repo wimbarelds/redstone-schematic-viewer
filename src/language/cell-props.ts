@@ -104,11 +104,32 @@ function isSecondaryProp(name: string): boolean {
   return SECONDARY_NAMES.has(name) || /^slot_\d+_occupied$/.test(name);
 }
 
+/** A cell without what shares it, and what that is: a "+" in a formula is not where that starts. */
+export function splitRider(token: string): [base: string, rider?: string] {
+  let depth = 0;
+  for (let i = 0; i < token.length; i++) {
+    const letter = token[i];
+    if (letter === "{") depth++;
+    else if (letter === "}") depth--;
+    else if (letter === "+" && depth <= 0) return [token.slice(0, i), token.slice(i + 1)];
+  }
+  return [token];
+}
+
+/** What is in an item frame, as it is written: If:e=diamond. */
+export const heldItem = (token: string) => token.match(/^[^:[]+:[neswud]?=(.*)$/)?.[1] ?? "";
+
+/** The same frame with something else in it, or with nothing. */
+export function withHeldItem(token: string, item: string): string {
+  const [, symbol = token, dir = ""] = token.match(/^([^:[]+)(?::([neswud]?))?/) ?? [];
+  const state = dir + (item && `=${item}`);
+  return state ? `${symbol}:${state}` : symbol;
+}
+
 /** Splits `Sym:dirSetting[k=v,k2=v2]+Rider` safely even when half-typed. */
 export function parseRawCellToken(blockId: string, rawToken: string): ParsedCellToken {
-  const plusIdx = rawToken.indexOf("+");
-  const head = plusIdx === -1 ? rawToken : rawToken.slice(0, plusIdx);
-  const rider = plusIdx === -1 ? "" : rawToken.slice(plusIdx);
+  const [head, shares] = splitRider(rawToken);
+  const rider = shares === undefined ? "" : `+${shares}`;
 
   const brOpen = head.indexOf("[");
   const basePart = brOpen === -1 ? head : head.slice(0, brOpen);
@@ -188,6 +209,7 @@ function shorthandPropNames(blockId: string): Set<string> {
   if (blockId === "repeater") set.add("delay").add("locked").add("powered");
   else if (blockId === "comparator") set.add("mode").add("powered");
   else if (blockId === "redstone_torch") set.add("lit");
+  else if (blockId === "hopper") set.add("enabled");
   else if (blockId === "piston" || blockId === "sticky_piston") set.add("extended");
   else if (blockId === "dropper" || blockId === "dispenser") {
     set.add("triggered");
@@ -431,6 +453,8 @@ export function readCellProperties(
     } else if (blockId === "comparator") {
       out.mode = parsed.setting.includes("-") ? "subtract" : "compare";
       out.powered = parsed.setting.includes("*") ? "true" : "false";
+    } else if (blockId === "hopper") {
+      out.enabled = String(parsed.setting !== "-");
     } else if (blockId === "piston" || blockId === "sticky_piston") {
       out.extended = parsed.setting === "*" ? "true" : "false";
     } else if (blockId === "dropper" || blockId === "dispenser") {
@@ -549,7 +573,12 @@ export function applyCellProperty(
       const kind = kindOf(blockId);
       if (propName === "facing") {
         dir = DIR_SHORT[nextValue] ?? nextValue;
-      } else if (!dir && kind?.dirs && !kind.optional) {
+      } else if (
+        !dir &&
+        kind?.dirs &&
+        !kind.optional &&
+        !(blockId === "hopper" && rawProps.facing)
+      ) {
         dir = DIR_SHORT[current.facing ?? ""] ?? kind.dirs[0] ?? "e";
       }
 
@@ -560,6 +589,8 @@ export function applyCellProperty(
       } else if (blockId === "comparator") {
         const subtract = current.mode === "subtract" ? "-" : "";
         setting = subtract + (current.powered === "true" ? "*" : "");
+      } else if (blockId === "hopper") {
+        setting = current.enabled === "false" ? "-" : "";
       } else if (blockId === "piston" || blockId === "sticky_piston") {
         setting = current.extended === "true" ? "*" : "";
       } else if (blockId === "dropper" || blockId === "dispenser") {

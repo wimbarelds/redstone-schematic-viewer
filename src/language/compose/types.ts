@@ -1,5 +1,13 @@
 import type { Cell, Note } from "../cell";
-import type { ComposeItemNode, Diagnostic, SignedAxis, Span } from "../ast";
+import type {
+  ComposeItemNode,
+  Diagnostic,
+  ShapeNode,
+  SignedAxis,
+  SliceNode,
+  Span,
+  SubcomponentNode,
+} from "../ast";
 import type { Value } from "../expr";
 
 export type Vec = [number, number, number];
@@ -41,6 +49,8 @@ export interface PlacedCell {
   provenance?: CellProvenance;
   /** The keys of the parts it belongs to, from the outside in: see `ScenePart`. */
   part?: string;
+  /** For each of those parts, which of its copies it is in, from 0. */
+  copies?: readonly number[];
 }
 
 /** One `insert`, inline slice or shape, or labelled layers of a slice, with the parts that it is made of. */
@@ -52,6 +62,14 @@ export interface ScenePart {
   children: ScenePart[];
   /** Its label, the name in its definition, or else where it is placed. Not for what is written in another schematic. */
   source?: Span;
+  /** The rest is only there for what is written in this schematic. This is what places it. */
+  item?: ComposeItemNode;
+  /** What it is made of, if that is written in this schematic too. */
+  defines?: SliceNode | ShapeNode | SubcomponentNode;
+  /** For labelled layers: which layers of the slice those are. */
+  layers?: number[];
+  /** The path of the schematic that it comes from, if that is another one. */
+  from?: string;
 }
 
 /** Joins the keys of nested parts into the path of a block. */
@@ -120,6 +138,7 @@ export interface VolumeCell {
   instanceId: string;
   provenance?: CellProvenance;
   part?: string;
+  copies?: readonly number[];
 }
 
 export interface Volume {
@@ -210,11 +229,11 @@ export function withProvenance(
   return { ...vol, ...cells };
 }
 
-/** Lets the pointer go through these blocks, or not. */
-export function withInteractive(vol: Volume, interactive: boolean): Volume {
+/** Locks these blocks, so that the pointer goes through them, or unlocks them. */
+export function withLocked(vol: Volume, locked: boolean): Volume {
   return {
     ...vol,
-    ...mapCells(vol, (vc) => ({ ...vc, cell: { ...vc.cell, interactive } })),
+    ...mapCells(vol, (vc) => ({ ...vc, cell: { ...vc.cell, locked } })),
   };
 }
 

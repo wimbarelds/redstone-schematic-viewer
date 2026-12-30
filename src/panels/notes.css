@@ -1,5 +1,6 @@
 .details-head {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
   margin: 0 -12px 10px;

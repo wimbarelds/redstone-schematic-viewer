@@ -764,11 +764,11 @@ build:
     expect(messages(`${legend}build:\n  insert "S"\n`)).toEqual([`Line 5: ${symbol}`]);
   });
 
-  it("reads interactive where the shape is, not where it is placed", () => {
+  it("reads locked where the shape is, not where it is placed", () => {
     const { cells, errors } = compose(`params:
   solid = true
 
-shape "pane" { plane: xz, interactive: solid }:
+shape "pane" { plane: xz, locked: solid }:
   draw "rectangle" { block: glass }
 
 subcomponent "window":
@@ -780,7 +780,7 @@ build:
   insert "window"
 `);
     expect(errors).toEqual([]);
-    expect(cells[0]!.cell.interactive).toBe(true);
+    expect(cells[0]!.cell.locked).toBe(true);
   });
 
   it("needs something to draw, whatever its params are called", () => {
@@ -802,11 +802,11 @@ shape "a":
     expect(messages(twice)).toHaveLength(1);
   });
 
-  it("reads interactive with the names from outside the shape", () => {
+  it("reads locked with the names from outside the shape", () => {
     const { cells, errors } = compose(`params:
   solid = true
 
-shape "pane" { plane: xz, interactive: solid }:
+shape "pane" { plane: xz, locked: solid }:
   params:
     solid = false
   draw "rectangle" { block: glass }
@@ -815,7 +815,7 @@ build:
   insert "pane"
 `);
     expect(errors).toEqual([]);
-    expect(cells[0]!.cell.interactive).toBe(true);
+    expect(cells[0]!.cell.locked).toBe(true);
   });
 
   it("finds a shape behind a slice with the same name", () => {

@@ -1,0 +1,295 @@
+/* A layer of a slice as a grid. What goes in it is in the side panel. */
+#slice-editor {
+  position: relative;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+}
+.slice-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 7px 10px 7px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+
+  h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+  label {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-left: auto;
+  }
+}
+.slice-bar > .primary-btn {
+  margin-left: auto;
+}
+@media (max-width: 600px) {
+  .slice-bar .segments {
+    display: none;
+  }
+}
+.slice-layers {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+
+  &:not([hidden]) {
+    margin-left: 4px;
+    padding-left: 6px;
+    border-left: 1px solid var(--line);
+  }
+  &[hidden] {
+    display: none;
+  }
+  > span {
+    display: grid;
+    justify-items: center;
+    min-width: 92px;
+    padding: 0 4px;
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+  }
+  small {
+    grid-area: 2 / 1;
+    max-width: 220px;
+    overflow: hidden;
+    font-size: 12px;
+    font-weight: 400;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &.other {
+      visibility: hidden;
+    }
+  }
+}
+.slice-stage {
+  position: relative;
+  grid-area: 2 / 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--scene);
+  cursor: cell;
+  outline-offset: -3px;
+  touch-action: none;
+
+  &.on-chosen {
+    cursor: move;
+  }
+  &.clicked {
+    outline: none;
+  }
+  :is(canvas, svg) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  path,
+  circle {
+    fill: none;
+  }
+  .lines {
+    stroke: #fff4;
+  }
+  .gone.inside {
+    fill: color-mix(in srgb, var(--scene) 75%, transparent);
+  }
+  .pointed {
+    stroke: #fff;
+    stroke-width: 1.5;
+
+    &.inside {
+      fill: #fff1;
+      stroke: none;
+    }
+  }
+  .chosen {
+    stroke: var(--accent);
+    stroke-width: 2.5;
+
+    &.inside {
+      fill: var(--accent-tint);
+      stroke: none;
+    }
+  }
+  .way {
+    stroke: #fff;
+    stroke-width: 2;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+  }
+  text {
+    fill: #fff;
+    font-family: var(--font-code);
+    font-weight: 600;
+    paint-order: stroke;
+    stroke: #000c;
+    stroke-width: 3px;
+  }
+  .token {
+    text-anchor: middle;
+  }
+  .note {
+    fill: var(--accent);
+    font-size: 12px;
+    text-anchor: end;
+  }
+}
+/* What can be set about the selected cells, below the blocks. As high for any block, so that these stay where they are. */
+#cell-details {
+  flex: none;
+  height: var(--cells-height, clamp(150px, 42%, 250px));
+  min-height: 80px;
+  /* The search, the tabs and a row of blocks stay in view. */
+  max-height: calc(100% - 140px - var(--divider));
+  margin: 0 -12px;
+  padding: 10px 12px 0;
+  overflow: auto;
+  font-size: 13px;
+
+  header {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+
+    img {
+      width: 24px;
+      height: 24px;
+    }
+  }
+  h3 {
+    margin: 0;
+    font-size: 14px;
+
+    small {
+      font-size: 13px;
+      font-weight: 400;
+    }
+  }
+  p {
+    margin: 0;
+  }
+  section {
+    margin: 12px 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .held {
+    align-self: center;
+    width: 20px;
+    height: 20px;
+  }
+  .take-off {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-left: auto;
+    padding: 0;
+    background: none;
+    border: 0;
+
+    &:hover {
+      background: var(--tint-strong);
+    }
+    svg {
+      width: 14px;
+      height: 14px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+    }
+  }
+  summary {
+    margin-top: 10px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .fields {
+    gap: 8px;
+  }
+}
+.directions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  button {
+    padding: 0;
+
+    &:disabled {
+      opacity: 0.25;
+    }
+  }
+}
+.direction-pad {
+  display: grid;
+  grid-template: repeat(3, 24px) / repeat(3, 24px);
+  gap: 2px;
+
+  button {
+    display: grid;
+    place-items: center;
+  }
+  svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+}
+.direction-depth {
+  display: grid;
+  gap: 4px;
+  align-content: center;
+
+  button {
+    padding: 3px 6px;
+    font-size: 12px;
+  }
+}
+#slice-menu {
+  position: fixed;
+  inset: auto;
+  min-width: 200px;
+  margin: 0;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popup);
+  color: var(--text);
+
+  button {
+    display: block;
+    width: 100%;
+    height: 28px;
+    background: none;
+    border: 0;
+    font-size: 13px;
+    text-align: left;
+
+    &:hover:enabled,
+    &:focus-visible {
+      background: var(--tint-strong);
+    }
+  }
+  hr {
+    margin: 4px 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+}

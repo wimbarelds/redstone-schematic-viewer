@@ -392,10 +392,10 @@ const INSERT_OPTION_KEYS: CompletionItem[] = [
     kind: "property",
   },
   {
-    label: "interactive",
-    insertText: "interactive: false",
+    label: "locked",
+    insertText: "locked: true",
     syntax: "true | false",
-    detail: "whether you can point at it",
+    detail: "whether the pointer goes through it",
     kind: "property",
   },
 ];
@@ -551,14 +551,14 @@ const PARAM_OPTION_KEYS: CompletionItem[] = [
 ];
 
 const OPTION_VALUES: Record<string, CompletionItem[]> = {
-  interactive: [
+  locked: [
+    { label: "true", insertText: "true", detail: "point at what is behind it", kind: "value" },
     {
       label: "false",
       insertText: "false",
-      detail: "point at what is behind it",
+      detail: "point at its blocks (default)",
       kind: "value",
     },
-    { label: "true", insertText: "true", detail: "point at its blocks (default)", kind: "value" },
   ],
   plane: [
     { label: "xy", insertText: "xy", detail: "side view (stacks +z)", kind: "value" },
@@ -671,6 +671,20 @@ type SectionKind =
   | "build"
   | "notes";
 
+/** Where a branch of an `if` starts. */
+const BRANCH_LINE = /^(?:if|else-if|else)(?![\w-])/;
+
+/** Is a line right after a branch of an `if`, as far to the right as that, so that it can go on with an `else`? */
+function followsBranch(source: string, lineStart: number, indent: number): boolean {
+  for (const line of source.slice(0, lineStart).split("\n").reverse()) {
+    const content = line.trimStart();
+    if (!content.trim() || content.startsWith("#")) continue;
+    if (line.length - content.length > indent) continue;
+    return line.length - content.length === indent && /^(?:if|else-if)(?![\w-])/.test(content);
+  }
+  return false;
+}
+
 function detectSectionAt(
   source: string,
   offset: number,
@@ -682,11 +696,13 @@ function detectSectionAt(
   subcomponentName?: string;
   /** Is it in something without a name, inside a build or a subcomponent? */
   inline: boolean;
+  /** Is it in a branch of an `if`, or on the line of one? */
+  branch: boolean;
 } {
   const lineStart = source.lastIndexOf("\n", Math.max(0, offset - 1)) + 1;
   let section: SectionKind = "top";
   let subcomponentName: string | undefined;
-  const nested: Array<{ section: SectionKind; indent: number }> = [];
+  const nested: Array<{ section: SectionKind; indent: number; branch?: boolean }> = [];
 
   let pos = 0;
   while (pos < lineStart) {
@@ -724,6 +740,8 @@ function detectSectionAt(
         if (own && within !== "build") nested.push({ section: own as SectionKind, indent });
         else if (drawn && within !== "shape")
           nested.push({ section: drawn as SectionKind, indent });
+        else if (within !== "shape" && BRANCH_LINE.test(trimmed))
+          nested.push({ section: within, indent, branch: true });
       }
     }
     pos = nl === -1 ? source.length : nl + 1;
@@ -738,7 +756,8 @@ function detectSectionAt(
     lineStart,
     inSubcomponent: section === "subcomponent" || section === "shape",
     subcomponentName,
-    inline: nested.length > 0,
+    inline: nested.some((one) => !one.branch),
+    branch: Boolean(nested.at(-1)?.branch),
   };
 }
 
@@ -1118,6 +1137,11 @@ function stateSuggestionsForBlock(blockId: string): CompletionItem[] {
         kind: "state",
       });
     }
+  } else if (blockId === "hopper") {
+    for (const d of ["d", "e", "w", "n", "s"]) {
+      const detail = `${dirNames[d]}, disabled`;
+      out.push({ label: `${d}-`, insertText: `${d}-`, detail, kind: "state" });
+    }
   } else if (blockId.endsWith("copper_bulb")) {
     out.push({ label: "*", insertText: "*", detail: "lit", kind: "state" });
   } else if (blockId === "note_block") {
@@ -1257,7 +1281,7 @@ export function getCompletions(
       return ids.includes("redstone_dust") ? ids : [...ids, "redstone_dust"];
     },
   };
-  const { section, lineStart, inSubcomponent, subcomponentName, inline } = detectSectionAt(
+  const { section, lineStart, inSubcomponent, subcomponentName, inline, branch } = detectSectionAt(
     source,
     offset,
   );
@@ -1578,6 +1602,31 @@ export function getCompletions(
 
   // 7. Inside `build:` / `subcomponent:`
   if (section === "build" || section === "subcomponent") {
+    // The condition of an `if`
+    if (/^(?:if|else-if)\b.*\(/.test(trimmedBefore)) {
+      const scoped = completeScopedQualifier(lineBefore, offset, ctx, activeSub);
+      if (scoped) return scoped;
+      const isPiped = />>\s+[a-z0-9_-]*$/i.test(lineBefore);
+      const q = lineBefore.match(/(?:[\s([,!])([a-z_][a-z0-9_-]*)?$/i);
+      if (!q || (!explicit && !q[1])) return null;
+      const pool = isPiped
+        ? BUILTIN_PIPE_FNS
+        : [
+            ...collectScopeVarItems(ctx.doc, activeSub, false),
+            ...SCOPE_QUALIFIER_ITEMS,
+            ...["true", "false"].map((label) => ({
+              label,
+              insertText: label,
+              kind: "value" as const,
+            })),
+          ];
+      const word = q[1] ?? "";
+      const items = rankAndFilter(pool, word);
+      return items.length
+        ? { replaceStart: offset - word.length, replaceEnd: offset, items }
+        : null;
+    }
+
     // Before the options: a label for what is placed
     const labelMatch = lineBefore.match(
       /^\s*(?:insert\s+(?:"[^"]*"|[^\s"{]+)|slice|shape)\s+([a-z]*)$/i,
@@ -1677,9 +1726,11 @@ export function getCompletions(
     }
 
     // 7c. Start of statement inside `build:` / `subcomponent:`
-    const stmtMatch = lineBefore.match(/^\s*([a-z]*)$/i);
+    const stmtMatch = lineBefore.match(/^\s*([a-z-]*)$/i);
     if (stmtMatch && (explicit || stmtMatch[1]!.length >= 1)) {
       const q = stmtMatch[1]!;
+      const inner = " ".repeat(indent + 2);
+      const isAfterBranch = followsBranch(source, lineStart, indent);
       const baseStmts: CompletionItem[] = [
         {
           label: "insert",
@@ -1690,36 +1741,59 @@ export function getCompletions(
         },
         {
           label: "slice",
-          insertText: 'slice as "" { plane: xy }:\n    | ',
+          insertText: `slice as "" { plane: xy }:\n${inner}| `,
           cursorOffset: 10,
           detail: "place layers of blocks here",
           kind: "keyword",
         },
         {
           label: "shape",
-          insertText: 'shape as "" { plane: xz }:\n    draw ',
+          insertText: `shape as "" { plane: xz }:\n${inner}draw `,
           cursorOffset: 10,
           detail: "draw a shape here",
           kind: "keyword",
         },
+        {
+          label: "if",
+          insertText: `if ():\n${inner}`,
+          cursorOffset: 4,
+          detail: "only place what is in it if something is true",
+          kind: "keyword",
+        },
       ];
-      if (section === "subcomponent") {
+      if (isAfterBranch)
+        baseStmts.unshift(
+          {
+            label: "else",
+            insertText: `else:\n${inner}`,
+            detail: "place this otherwise",
+            kind: "keyword",
+          },
+          {
+            label: "else-if",
+            insertText: `else-if ():\n${inner}`,
+            cursorOffset: 9,
+            detail: "place this otherwise, if something else is true",
+            kind: "keyword",
+          },
+        );
+      if (section === "subcomponent" && !branch) {
         baseStmts.push(
           {
             label: "params:",
-            insertText: "params:\n    ",
+            insertText: `params:\n${inner}`,
             detail: "subcomponent parameters",
             kind: "keyword",
           },
           {
             label: "derived:",
-            insertText: "derived:\n    ",
+            insertText: `derived:\n${inner}`,
             detail: "subcomponent derived values",
             kind: "keyword",
           },
           {
             label: "legend:",
-            insertText: "legend:\n    ",
+            insertText: `legend:\n${inner}`,
             detail: "subcomponent local legend",
             kind: "keyword",
           },

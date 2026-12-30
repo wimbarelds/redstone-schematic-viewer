@@ -1,24 +1,28 @@
 import {
+  type BranchNode,
+  type ComposeItemNode,
   type DocumentNode,
   type ExprNode,
   type InsertNode,
   type ObjectEntryNode,
   type OptionsBagNode,
+  type Span,
+  type SubcomponentNode,
 } from "./ast";
 import { composeDocument, type ComposedScene, type ComposeOptions } from "./compose";
 import { parseDocument } from "./parser";
 
-function lineStartAt(source: string, offset: number): number {
+export function lineStartAt(source: string, offset: number): number {
   const nl = source.lastIndexOf("\n", Math.max(0, offset - 1));
   return nl === -1 ? 0 : nl + 1;
 }
 
-function lineEndAt(source: string, offset: number): number {
+export function lineEndAt(source: string, offset: number): number {
   const nl = source.indexOf("\n", offset);
   return nl === -1 ? source.length : nl + 1;
 }
 
-function splice(source: string, start: number, end: number, replacement: string): string {
+export function splice(source: string, start: number, end: number, replacement: string): string {
   return source.slice(0, start) + replacement + source.slice(end);
 }
 
@@ -72,20 +76,28 @@ function editObjectEntries(
   return splice(source, bag.span.start, bag.span.end, rebuildOptionsBag(kept));
 }
 
+/** Where the options of an item go: after an `insert`, but before the ":" of a slice or shape. */
+function placeOfOptions({ kind, span, label }: ComposeItemNode): number {
+  if (kind === "insert") return span.end;
+  return label?.span.end ?? span.start + kind.length;
+}
+
 /**
- * Surgically sets, updates, or deletes (`valueText === null`) an option on an `insert` statement.
+ * Surgically sets, updates, or deletes (`valueText === null`) an option on an item: an `insert`, or a slice or shape
+ * that is written in place.
  */
 export function setInsertOption(
   source: string,
-  insertNode: InsertNode,
+  item: ComposeItemNode,
   key: string,
   valueText: string | null,
 ): string {
-  if (!insertNode.options) {
+  if (!item.options) {
     if (valueText === null) return source;
-    return splice(source, insertNode.span.end, insertNode.span.end, ` { ${key}: ${valueText} }`);
+    const at = placeOfOptions(item);
+    return splice(source, at, at, ` { ${key}: ${valueText} }`);
   }
-  return editObjectEntries(source, insertNode.options, key, valueText);
+  return editObjectEntries(source, item.options, key, valueText);
 }
 
 /**
@@ -130,6 +142,35 @@ export function deleteBuildItem(source: string, itemSpan: { start: number; end: 
   const start = lineStartAt(source, itemSpan.start);
   const end = lineEndAt(source, itemSpan.end);
   return splice(source, start, end, "");
+}
+
+/**
+ * Deletes items of the build and the subcomponents, with the branches of an `if` that have nothing left in them.
+ * One that others come after stays, as those count on its condition.
+ */
+export function deleteItems(source: string, doc: DocumentNode, items: ComposeItemNode[]): string {
+  const gone = new Set<ComposeItemNode | BranchNode>(items);
+  for (const { items: all, branches = [] } of [
+    ...doc.subcomponents,
+    ...(doc.build ? [doc.build] : []),
+  ]) {
+    // From the last to the first, so that what comes after a branch or is in it was looked at before.
+    for (const branch of branches.toReversed()) {
+      const had = [
+        ...all.filter(({ when }) => when === branch),
+        ...branches.filter(({ within }) => within === branch),
+      ];
+      const isLast = branches.every((one) => gone.has(one) || !one.before.includes(branch));
+      const lost = [...had, ...branches.filter(({ before }) => before.includes(branch))];
+      if (isLast && lost.some((one) => gone.has(one)) && had.every((one) => gone.has(one)))
+        gone.add(branch);
+    }
+  }
+  const spans = [...gone].map(({ span }) => span);
+  return deleteBuildItems(
+    source,
+    spans.filter(({ start, end }) => !spans.some((of) => of.start < start && of.end >= end)),
+  );
 }
 
 /** Duplicates a `build:` item right below itself. */
@@ -183,6 +224,8 @@ export interface AddInsertRequest {
   isLibraryPath?: boolean;
   /** Optional initial options text, e.g. `{ at: [0, 0, 0] }`. */
   optionsText?: string;
+  /** The subcomponent that it goes in, if not the `build:`. */
+  into?: SubcomponentNode;
 }
 
 function suggestAlias(path: string, used: Set<string>): string {
@@ -270,18 +313,43 @@ export function addInsertToDocument(
     }
   }
 
-  const insertLine = `  insert ${targetRef}${req.optionsText ? " " + req.optionsText : ""}\n`;
+  // 2. Append to what it goes in (note: if we spliced `imports:` earlier, that has moved down).
+  const line = `insert ${targetRef}${req.optionsText ? " " + req.optionsText : ""}`;
+  return addLines(out, doc, req.into, [line], out.length - source.length);
+}
 
-  // 2. Append to existing `build:` (note: if we spliced `imports:` earlier, re-find `build:` safely via delta).
-  const delta = out.length - source.length;
-  if (doc.build) {
-    const end = lineEndAt(out, doc.build.span.end + delta);
+/**
+ * Puts lines in as a new item, at the end of a subcomponent or else of the `build:`, which is made if there is none.
+ * `delta` is how much longer the text above them became since it was parsed.
+ */
+export function addLines(
+  source: string,
+  doc: DocumentNode,
+  into: SubcomponentNode | undefined,
+  lines: string[],
+  delta = 0,
+): string {
+  const out = source;
+  const written = (indent: string) => lines.map((line) => `${indent}${line}\n`).join("");
+  const around = into ?? doc.build;
+  if (around) {
+    // After an `if` that comes last, and not in it.
+    const last = [
+      ...around.items.filter(({ when }) => !when),
+      ...(around.branches ?? []).filter(({ within }) => !within),
+    ].reduce<{ span: Span } | undefined>(
+      (a, b) => (a && a.span.start > b.span.start ? a : b),
+      undefined,
+    );
+    const start = last && last.span.start + delta;
+    const indent = start === undefined ? "  " : out.slice(lineStartAt(out, start), start);
+    const end = lineEndAt(out, (last ?? around).span.end + delta);
     const prefix = end === out.length && !out.endsWith("\n") ? "\n" : "";
-    return splice(out, end, end, prefix + insertLine);
+    return splice(out, end, end, prefix + written(indent.trim() ? "  " : indent));
   }
 
-  // 3. Place a new `build:` before `notes:` if notes exist, otherwise at EOF.
-  const buildBlock = `build:\n${insertLine}`;
+  // Place a new `build:` before `notes:` if notes exist, otherwise at EOF.
+  const buildBlock = `build:\n${written("  ")}`;
 
   if (doc.notes.length > 0) {
     const notesIdx = out.indexOf("\nnotes:");
@@ -410,7 +478,7 @@ function blocksOf(scene: ComposedScene): string {
         cell.cart,
         cell.frame,
         cell.mob,
-        cell.interactive,
+        cell.locked,
       ]);
     })
     .sort()
@@ -437,6 +505,11 @@ export function groupBuildItemsIntoSubcomponent(
   if (sorted.length < 2) return null;
   if (build.options?.entries.some((e) => e.key === "stack")) {
     throw new Error("Items in a stacked build can't be grouped: their order sets their position.");
+  }
+
+  const { when } = build.items[sorted[0]];
+  if (sorted.some((i) => build.items[i].when !== when)) {
+    throw new Error("Items that are not in the same branch of an if can't be grouped.");
   }
 
   const groupName = suggestSubcomponentName(doc, requestedName || "group");
@@ -468,6 +541,9 @@ export function groupBuildItemsIntoSubcomponent(
       const local = parseDocument(`build:\n${text}`).build!.items[0] as InsertNode;
       text = setInsertOption(`build:\n${text}`, local, key, `[${rel.join(", ")}]`).slice(7);
     }
+    // In a branch it was further to the right.
+    const extra = item.span.start - lineStart - 2;
+    if (extra > 0) text = text.replaceAll(new RegExp(`^ {${extra}}`, "gm"), "");
     return text.endsWith("\n") ? text : text + "\n";
   });
 

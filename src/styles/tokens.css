@@ -4,6 +4,8 @@
 
   /* Around the panels, the panels themselves, and the fields and buttons on them. */
   --page: #34373c;
+  --top: #0b0c0d;
+  --tab: #17181a;
   --panel: #1a1b1e;
   --bg: #111214;
   --button: #26282c;
@@ -30,6 +32,11 @@
   --danger: #ef5350;
   --error: #c62828;
   --warn: #f9a825;
+  /* What is different between two versions of a text. */
+  --removed: #ef53501f;
+  --removed-strong: #ef535066;
+  --added: #66bb6a1f;
+  --added-strong: #66bb6a59;
   --axis-x: #ef5350;
   --axis-y: #66bb6a;
   --axis-z: #42a5f5;

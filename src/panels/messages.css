@@ -1,16 +1,28 @@
-/* What is wrong with the text, or could be better, and what the app has to say. */
+/* What the app has to say, over everything else, so that nothing moves. */
 #info {
-  &:not(:empty) {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 10;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  max-width: min(520px, 100% - 24px);
+  padding: 9px 16px;
+  background: var(--bg);
+  border: 1px solid var(--grip);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-popup);
+  overflow-wrap: anywhere;
+  translate: -50%;
+
+  &:empty {
+    display: none;
   }
   /* These stay until they are closed. */
-  &.error {
-    color: var(--text);
-    overflow-wrap: anywhere;
+  &.failed {
+    padding-right: 8px;
+    border-color: var(--danger);
   }
   button {
     flex: none;
@@ -19,7 +31,11 @@
     background: none;
   }
 }
+/* What is wrong with the text, or could be better. */
 #messages {
+  flex: none;
+  font-size: 13px;
+
   > * {
     margin-top: 6px;
     padding: 4px 8px;
@@ -42,16 +58,24 @@
   .message-actions {
     padding: 2px 0;
   }
-  #viewer-source-slot & {
+  #side-panel > & {
     max-height: 30vh;
     overflow-y: auto;
   }
-  #stage-panel > & {
-    max-height: 25vh;
+  /* Without the text, they are over the scene, or over the slice if that is all there is. */
+  #work > &:not(:empty) {
+    position: absolute;
+    right: 10px;
+    bottom: 68px;
+    z-index: 1;
+    max-width: min(460px, 100% - 20px);
+    max-height: 30%;
+    padding: 2px 8px 8px;
     overflow-y: auto;
-  }
-  #stage-panel > &:not(:empty) {
-    padding: 0 12px 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-l);
+    box-shadow: var(--shadow);
   }
 }
 .quick-fix-btn {

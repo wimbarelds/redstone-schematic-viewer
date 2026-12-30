@@ -1,4 +1,5 @@
 // What a note says there is in a block: an inventory, drawn as in game, or the passengers of a boat.
+import { tipHtml } from "../ui/tips";
 import type { Inventory } from "../minecraft/items";
 import { itemTitle } from "../minecraft/titles";
 import { escape } from "../ui/elements";
@@ -12,14 +13,14 @@ export function inventoryHtml(
   const columns = inventory.length === 9 ? 3 : Math.min(inventory.length, 9);
   const slots = inventory.map((stack) => {
     if (!stack) return `<span class="slot"></span>`;
-    if (stack === "disabled") return `<span class="slot disabled" title="disabled slot"></span>`;
+    if (stack === "disabled")
+      return `<span class="slot disabled" ${tipHtml("Disabled slot")}></span>`;
     const count = stack.count > 1 ? `<i>${Number(stack.count)}</i>` : "";
-    const name = stack.potion ? itemTitle(stack.id, stack.potion) : stack.id;
-    const label = `${escape(name)} × ${Number(stack.count)}`;
-    return `<span class="slot" title="${label}"><img alt="${label}" src="${icon(stack.id, stack.potion)}">${count}</span>`;
+    const label = `${itemTitle(stack.id, stack.potion)} × ${Number(stack.count)}`;
+    return `<span class="slot" ${tipHtml(label)}><img alt="${escape(label)}" src="${icon(stack.id, stack.potion)}">${count}</span>`;
   });
   const look = crafter || inventory.includes("disabled") ? "inventory crafter" : "inventory";
-  return `<div class="${look}" style="--columns:${columns}">${slots.join("")}</div>`;
+  return `<div class="${look}" data-tip-now style="--columns:${columns}">${slots.join("")}</div>`;
 }
 
 /** Who goes in a boat, the one in front first. */
@@ -30,7 +31,7 @@ export function passengersHtml(
 ) {
   const name = (id: string) => id.replaceAll("_", " ");
   const mobs = passengers.map((id) => `<img alt="" src="${head(id)}">`).join("");
-  const label = escape(`${passengers.map(name).join(" and ")} in ${name(boat)}`);
+  const label = `${passengers.map(name).join(" and ")} in ${name(boat)}`;
   const arrow = '<svg viewBox="0 0 16 16"><path d="M2 8h11M9 4l4 4-4 4"/></svg>';
-  return `<div class="passengers" role="img" aria-label="${label}" title="${label}">${mobs}${arrow}<img alt="" src="${icon(boat)}"></div>`;
+  return `<div class="passengers" role="img" aria-label="${escape(label)}" ${tipHtml(label)}>${mobs}${arrow}<img alt="" src="${icon(boat)}"></div>`;
 }

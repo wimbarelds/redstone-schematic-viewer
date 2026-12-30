@@ -7,7 +7,6 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const KEYS = {
   style: "hover-style",
   width: "hover-width",
-  notes: "show-notes",
   hitboxes: "show-hitboxes",
   legendKeys: "show-legend-keys",
   sideShading: "side-shading",
@@ -17,7 +16,6 @@ const KEYS = {
 interface SettingsCallbacks {
   /** Runs at once too, with what was saved. */
   onHoverStyle: (style: HoverStyle, width: number) => void;
-  onNotes: () => void;
   /** Runs at once too, with what was saved. */
   onHitboxes: (show: boolean) => void;
   /** Whether the materials list shows the legend symbols. Runs at once too, with what was saved. */
@@ -27,11 +25,10 @@ interface SettingsCallbacks {
 }
 
 export function setUpSettings(callbacks: SettingsCallbacks) {
-  const { onHoverStyle, onNotes, onHitboxes, onLegendKeys, onShading } = callbacks;
+  const { onHoverStyle, onHitboxes, onLegendKeys, onShading } = callbacks;
   const button = $("settings-button");
   const panel = $("settings");
   const width = $<HTMLInputElement>("hover-width");
-  const notes = $<HTMLInputElement>("badges");
   const hitboxes = $<HTMLInputElement>("hitboxes");
   const legendKeys = $<HTMLInputElement>("legend-keys");
   const styles = [...panel.querySelectorAll<HTMLInputElement>('[name="hover-style"]')];
@@ -41,7 +38,6 @@ export function setUpSettings(callbacks: SettingsCallbacks) {
   // The slider itself keeps the number within its limits.
   const savedWidth = localStorage.getItem(KEYS.width);
   if (savedWidth) width.value = savedWidth;
-  notes.checked = localStorage.getItem(KEYS.notes) !== "0";
 
   function applyHover() {
     const style = styles.find(({ checked }) => checked)!.value as HoverStyle;
@@ -52,10 +48,6 @@ export function setUpSettings(callbacks: SettingsCallbacks) {
   $("hover-settings").addEventListener("input", () => {
     localStorage.setItem(KEYS.style, applyHover());
     localStorage.setItem(KEYS.width, width.value);
-  });
-  notes.addEventListener("change", () => {
-    localStorage.setItem(KEYS.notes, notes.checked ? "1" : "0");
-    onNotes();
   });
   hitboxes.checked = localStorage.getItem(KEYS.hitboxes) === "1";
   hitboxes.addEventListener("change", () => {

@@ -31,3 +31,22 @@ test("goes back and forward, but not from where it could not leave", async () =>
   await navigation.step(1);
   expect(navigation.canGo(1)).toBe(false);
 });
+
+test("remembers the tab of a place, and can forget those of a tab", async () => {
+  let now: Place<string> = { tab: "1", entry: "a", start: 0, end: 0 };
+  const navigation = createNavigation<string>(
+    () => now,
+    async (place) => {
+      now = place;
+      return true;
+    },
+  );
+  await navigation.go({ tab: "2", start: 3, end: 3 });
+  await navigation.go({ tab: "3", entry: "c", start: 4, end: 4 });
+  await navigation.step(-1);
+  expect(now).toEqual({ tab: "2", start: 3, end: 3 });
+  await navigation.step(1);
+  navigation.forget(({ tab, entry }) => tab === "2" && !entry);
+  await navigation.step(-1);
+  expect(now.tab).toBe("1");
+});

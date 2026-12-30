@@ -27,7 +27,7 @@ export interface Drawing {
   outline: Outline;
   blocks: DrawnBlock[];
   /** Can it be pointed at, if it says so itself? */
-  interactive?: boolean;
+  locked?: boolean;
   /** Did any line of it have blocks? Without them it is an outline, for other shapes to draw. */
   hasBlocks: boolean;
 }

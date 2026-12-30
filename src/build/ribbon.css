@@ -1,0 +1,86 @@
+/* What is inside the part that you are in, as cards below the scene. */
+#ribbon-title {
+  margin-left: auto;
+  font-size: 13px;
+}
+#ribbon {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+
+  > p {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    align-self: start;
+    margin: 4px 0;
+  }
+  min-height: 0;
+  padding: 0 2px 8px;
+  overflow: auto hidden;
+}
+.part-card {
+  position: relative;
+  display: grid;
+  flex: 0 0 132px;
+  grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) auto;
+  column-gap: 6px;
+  align-items: center;
+  max-height: 150px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+  border-radius: var(--radius-l);
+  font-size: 13px;
+  text-align: left;
+
+  &:hover {
+    border-color: var(--grip);
+  }
+  &[aria-pressed="true"] {
+    background: var(--accent-tint-strong);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  small {
+    padding-right: 8px;
+    font-size: 12px;
+  }
+}
+.part-picture {
+  grid-column: 1 / -1;
+  align-self: stretch;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  background: var(--scene);
+  color: var(--muted);
+  font-size: 12px;
+
+  img {
+    min-height: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+}
+.part-kind {
+  display: grid;
+  padding-left: 8px;
+
+  svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.7;
+    stroke-linejoin: round;
+  }
+}
+.part-label {
+  padding: 5px 4px 6px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -18,7 +18,7 @@ const inBuild = (line: string) => messages(`build:\n  ${line}\n`);
 
 test("an option that does not exist is an error everywhere", () => {
   expect(messages('slice "a" { plain: xz }:\n  | . |\nbuild:\n  insert "a"\n')).toEqual([
-    'Line 1: slice has no option "plain" (it has plane, stack, at, offset, rotate, flip, repeat, repeat-step, repeat-gap, repeat-overlap, overlap, overlap-mode, interactive).',
+    'Line 1: slice has no option "plain" (it has plane, stack, at, offset, rotate, flip, repeat, repeat-step, repeat-gap, repeat-overlap, overlap, overlap-mode, locked).',
   ]);
   expect(inBuild('insert "stone" { pos: [9, 9, 9] }')).toEqual([
     expect.stringMatching(/^Line 2: insert has no option "pos" \(it has at, offset, rotate, /),

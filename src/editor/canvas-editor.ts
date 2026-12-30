@@ -9,7 +9,8 @@ import {
   type HighlightTokens,
 } from "../language/highlight";
 import type { Box } from "../ui/tooltip";
-import { applyChanges, merge, type Edit, type Selection } from "./edits";
+import { applyChanges, caret, merge, type Edit, type Selection } from "./edits";
+import { createHistory, type History, type Version } from "./history";
 
 export interface EditorDiagnostic {
   start: number;
@@ -32,6 +33,21 @@ export interface CaretCoords {
   localY: number;
 }
 
+/** A text as it is open in the editor, to come back to later. */
+export interface EditorState {
+  text: string;
+  selections: Selection[];
+  scroll: [left: number, top: number];
+  history: History;
+}
+
+export const newState = (text: string): EditorState => ({
+  text,
+  selections: [caret(0)],
+  scroll: [0, 0],
+  history: createHistory(),
+});
+
 export interface CanvasEditor {
   /** Outer wrapper element containing the canvas, textarea, and measurement probes. */
   readonly element: HTMLDivElement;
@@ -40,7 +56,13 @@ export interface CanvasEditor {
   setActiveSpan(span: EditorSpan | null): void;
   /** Re-syncs line index and redraws after programmatic `textarea.value` writes. */
   refresh(): void;
-  /** Inserts text at [start, end] while preserving native Ctrl+Z undo history where supported. */
+  /** Puts another text in the editor, with a history of its own. */
+  open(state: EditorState): void;
+  /** What is open now. */
+  state(): EditorState;
+  undo(): void;
+  redo(): void;
+  /** Replaces the text at [start, end], as one step to undo. */
   replaceRange(start: number, end: number, text: string, selectEnd?: number): void;
   /** Returns exact screen & local coordinates of any character offset (defaults to caret). */
   getCaretCoords(offset?: number): CaretCoords;
@@ -49,8 +71,8 @@ export interface CanvasEditor {
   /** Everything that is selected. The last one is the selection of the text area itself. */
   selections(): Selection[];
   select(selections: Selection[]): void;
-  /** Changes the text in one step, for undo too. */
-  edit(edit: Edit): void;
+  /** Changes the text in one step, for undo too. Without `focus` it leaves that where it is. */
+  edit(edit: Edit, options?: { focus?: boolean }): void;
   /** Is the text changed by a command, or in several places? Then it is no time for suggestions. */
   isQuiet(): boolean;
   /** The character at a place in the window, if there is one. */
@@ -148,6 +170,9 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
   let others: Selection[] = [];
   /** Set while a command changes the text. */
   let editing = false;
+  let history = createHistory();
+  /** The text and what was selected before the change that is being made. */
+  let before: Version | undefined;
 
   let charWidth = 7.15;
   let ascent = 10;
@@ -487,65 +512,44 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
     }
   }
 
-  /** Replaces a part of the text in the way of the browser, which keeps it possible to undo. */
-  function write(start: number, end: number, replacement: string) {
-    textarea.focus({ preventScroll: true });
-    textarea.setSelectionRange(start, end);
-    let done = false;
+  const version = (): Version => ({ text, selections: [...others, own()] });
+
+  /** Puts in a changed text, and lets everything that follows the text know. */
+  function write(next: string, selections: Selection[], isQuiet = true) {
+    const { scrollLeft, scrollTop } = textarea;
+    before = undefined;
+    editing = true;
     try {
-      done = replacement
-        ? document.execCommand("insertText", false, replacement)
-        : start === end || document.execCommand("delete");
-    } catch {
-      // Then without undo.
-    }
-    if (!done) {
-      textarea.setRangeText(replacement, start, end, "end");
+      textarea.value = next;
+      textarea.scrollTo(scrollLeft, scrollTop);
+      select(selections);
+      editing = isQuiet;
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    } finally {
+      editing = false;
     }
   }
 
   function replaceRange(start: number, end: number, replacement: string, selectEnd?: number) {
-    write(start, end, replacement);
-    if (selectEnd !== undefined) {
-      textarea.setSelectionRange(selectEnd, selectEnd);
-    }
     syncText();
-    scheduleDraw();
+    textarea.focus({ preventScroll: true });
+    const selections = [caret(selectEnd ?? start + replacement.length)];
+    const next = applyChanges(text, [{ start, end, text: replacement }]);
+    history.record(version(), { text: next, selections });
+    write(next, selections, false);
   }
 
-  /** What was selected before and after each command, as undo and redo only know the part that changed. */
-  const steps: Array<Record<"before" | "after", { text: string; selections: Selection[] }>> = [];
-
-  function restoreSelections(inputType: string) {
-    const side = { historyUndo: "before", historyRedo: "after" }[inputType] as
-      | "before"
-      | "after"
-      | undefined;
-    const step = side && steps.findLast((each) => each[side].text === text);
-    if (step) select(step[side].selections);
+  function edit({ changes, selections }: Edit, { focus = true } = {}) {
+    syncText();
+    if (focus) textarea.focus({ preventScroll: true });
+    if (!changes.length) return select(selections);
+    const next = applyChanges(text, changes);
+    history.record(version(), { text: next, selections });
+    write(next, selections);
   }
 
-  function edit({ changes, selections }: Edit) {
-    syncText();
-    if (changes.length) {
-      const before = { text, selections: [...others, own()] };
-      const { scrollLeft, scrollTop } = textarea;
-      const { start } = changes[0]!;
-      const { end } = changes.at(-1)!;
-      const moved = changes.map((c) => ({ ...c, start: c.start - start, end: c.end - start }));
-      editing = true;
-      try {
-        write(start, end, applyChanges(text.slice(start, end), moved));
-      } finally {
-        editing = false;
-      }
-      syncText();
-      steps.push({ before, after: { text, selections } });
-      if (steps.length > 200) steps.shift();
-      textarea.scrollTo(scrollLeft, scrollTop);
-    }
-    select(selections);
+  function goTo(step: Version | undefined) {
+    if (step) write(step.text, step.selections);
   }
 
   function scrollToOffset(offset: number) {
@@ -576,9 +580,28 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
     scheduleDraw();
   }
 
+  textarea.addEventListener("beforeinput", (event) => {
+    const { inputType } = event;
+    if (inputType !== "historyUndo" && inputType !== "historyRedo")
+      return void (before = version());
+    event.preventDefault();
+    goTo(inputType === "historyUndo" ? history.undo() : history.redo());
+  });
+  textarea.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    event.preventDefault();
+    goTo(key === "y" || event.shiftKey ? history.redo() : history.undo());
+  });
   textarea.addEventListener("input", (event) => {
     syncText();
-    restoreSelections((event as InputEvent).inputType);
+    if (!editing && before) {
+      const { inputType } = event as InputEvent;
+      const kind = /^(insertText|insertCompositionText|deleteContent)/.exec(inputType ?? "")?.[0];
+      history.record(before, version(), kind);
+      before = undefined;
+    }
     scheduleDraw();
   });
   textarea.addEventListener("scroll", () => scheduleDraw());
@@ -621,6 +644,27 @@ export function createCanvasEditor(textarea: HTMLTextAreaElement): CanvasEditor 
       measure();
       scheduleDraw();
     },
+    open(state) {
+      history = state.history;
+      before = undefined;
+      textarea.value = state.text;
+      syncText();
+      setOthers([]);
+      tokens = null;
+      diagnostics = [];
+      activeSpan = null;
+      const { anchor, head } = state.selections.at(-1)!;
+      textarea.setSelectionRange(Math.min(anchor, head), Math.max(anchor, head));
+      textarea.scrollTo(...state.scroll);
+      scheduleDraw();
+    },
+    state: () => ({
+      ...version(),
+      scroll: [textarea.scrollLeft, textarea.scrollTop],
+      history,
+    }),
+    undo: () => goTo(history.undo()),
+    redo: () => goTo(history.redo()),
     replaceRange,
     getCaretCoords(offset = textarea.selectionStart): CaretCoords {
       syncText();

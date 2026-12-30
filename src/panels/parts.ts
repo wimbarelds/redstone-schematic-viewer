@@ -1,6 +1,12 @@
-// The tree of the parts that a build is made of, to show and hide them like layers in an image editor.
+// The tree of the parts that a build is made of, to show, hide and lock them like layers in an image editor.
+import { setTip } from "../ui/tips";
 import type { Span } from "../language/ast";
-import { PART_SEPARATOR, type ComposedScene, type ScenePart } from "../language/compose";
+import {
+  PART_SEPARATOR,
+  type ComposedScene,
+  type PlacedCell,
+  type ScenePart,
+} from "../language/compose";
 
 const joinPath = (parent: string, key: string) => (parent ? parent + PART_SEPARATOR + key : key);
 
@@ -133,6 +139,58 @@ export function setShown(
   return next;
 }
 
+/** Which parts were locked or unlocked in the list. The rest is as the schematic has it. */
+export type Locks = ReadonlyMap<string, boolean>;
+type InPart = Pick<PlacedCell, "part"> & { cell: Pick<PlacedCell["cell"], "locked"> };
+
+/** Whether the pointer goes through a block. What is chosen for the smallest part around it counts. */
+export function isLocked({ part = "", cell }: InPart, locks: Locks): boolean {
+  if (locks.size)
+    for (let end = part.length; end > 0; end = part.lastIndexOf(PART_SEPARATOR, end - 1)) {
+      const chosen = locks.get(part.slice(0, end));
+      if (chosen !== undefined) return chosen;
+    }
+  return cell.locked === true;
+}
+
+export type Lock = "locked" | "unlocked" | "mixed";
+
+/** How much of each part is locked, for those that have blocks. */
+export function lockStates(blocks: Iterable<InPart>, locks: Locks): Map<string, Lock> {
+  const all = new Map<string, Lock>();
+  for (const block of blocks) {
+    const { part = "" } = block;
+    const now = isLocked(block, locks) ? "locked" : "unlocked";
+    for (let end = part.length; end > 0; end = part.lastIndexOf(PART_SEPARATOR, end - 1)) {
+      const path = part.slice(0, end);
+      const had = all.get(path) ?? now;
+      all.set(path, had === now ? now : "mixed");
+    }
+  }
+  return all;
+}
+
+/** What is chosen after all of one part is locked or unlocked. */
+export function setLocked(
+  blocks: Iterable<InPart>,
+  locks: Locks,
+  path: string,
+  locked: boolean,
+): Map<string, boolean> {
+  const next = new Map([...locks].filter(([other]) => !isWithin(other, path)));
+  // Without a choice, it goes along with the schematic again.
+  const now = lockStates(blocks, next).get(path);
+  return now === (locked ? "locked" : "unlocked") ? next : next.set(path, locked);
+}
+
+/** One block for each part, and for each way that the schematic locks blocks in it: the rest are like those. */
+function samples(cells: PlacedCell[]): InPart[] {
+  const found = new Map<string, InPart>();
+  for (const { part, cell } of cells)
+    if (cell.id !== "air") found.set(`${cell.locked === true} ${part}`, { part, cell });
+  return [...found.values()];
+}
+
 const icon = (drawing: string) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${drawing}"/></svg>`;
 const EYE = icon(
@@ -146,26 +204,77 @@ const CLOSED_EYE = icon(
   "M3 10c2 3.500 5.200 5.500 9 5.500s7-2 9-5.500M12 15.500V19M6.500 14l-2 2.800M17.500 14l2 2.800",
 );
 
+const PADLOCK = "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0";
+const LOCKED = icon(`${PADLOCK}v3`);
+const UNLOCKED = icon("M6 11h12v9H6zM8.500 11V7a3.500 3.500 0 0 1 6.800-1.200");
+
+/** What is hidden or locked and which rows are unfolded, which each schematic that is open has for itself. */
+export interface PartsState {
+  hidden: Set<string>;
+  locks: Map<string, boolean>;
+  open: Set<string>;
+}
+
+/** The state of an eye, as a button. */
+export function drawEye(eye: HTMLButtonElement, name: string, sight: Sight) {
+  const pressed = sight === "mixed" ? sight : String(sight === "shown");
+  if (eye.ariaPressed !== pressed) {
+    eye.ariaPressed = pressed;
+    eye.innerHTML = { shown: EYE, hidden: CLOSED_EYE, mixed: HALF_EYE }[sight];
+  }
+  eye.ariaLabel = `Show ${name}`;
+  const click = { shown: "Hide", hidden: "Show", mixed: "Show all of it" }[sight];
+  setTip(eye, click, { more: "Alt + click to see only this" });
+}
+
+/** The state of a lock, as a button. */
+export function drawLock(button: HTMLButtonElement, name: string, lock: Lock) {
+  const pressed = lock === "mixed" ? lock : String(lock === "locked");
+  if (button.ariaPressed !== pressed) {
+    button.ariaPressed = pressed;
+    button.innerHTML = lock === "unlocked" ? UNLOCKED : LOCKED;
+  }
+  button.ariaLabel = `Lock ${name}`;
+  const click = { locked: "Unlock", unlocked: "Lock", mixed: "Lock all of it" }[lock];
+  setTip(button, click, { more: "The pointer goes through what is locked" });
+}
+
+/** What only Build needs of a part, or what changes with every edit above it, makes no other list. */
+const NOT_DRAWN = new Set(["item", "defines", "layers", "from"]);
+
 interface Options {
   tree: HTMLElement;
   showAll: HTMLButtonElement;
   hideAll: HTMLButtonElement;
   /** Something was shown or hidden. */
   onChange: () => void;
+  /** Something was locked or unlocked. */
+  onLock: () => void;
   /** The pointer or the focus is on a part, or on none. */
   onPoint: (path: string | undefined) => void;
   /** Goes to where a part is written. */
   onOpen: (source: Span) => void;
 }
 
-export function createParts({ tree, showAll, hideAll, onChange, onPoint, onOpen }: Options) {
+export function createParts({
+  tree,
+  showAll,
+  hideAll,
+  onChange,
+  onLock,
+  onPoint,
+  onOpen,
+}: Options) {
   let parts: ScenePart[] = [];
   /** Also those that do nothing, which are not in the list. */
   let allParts: ScenePart[] = [];
   let drawn = "";
   let hidden = new Set<string>();
-  const open = new Set<string>();
+  let open = new Set<string>();
   let sight = new Map<string, Sight>();
+  let locks = new Map<string, boolean>();
+  let locked = new Map<string, Lock>();
+  let blocks: InPart[] = [];
   /** Brings each row up to date with what is hidden and open. */
   let refreshers: Array<() => void> = [];
   /** Where each part is written, which changes with every edit above it. */
@@ -173,6 +282,7 @@ export function createParts({ tree, showAll, hideAll, onChange, onPoint, onOpen 
 
   function refresh() {
     sight = sights(parts, hidden);
+    locked = lockStates(blocks, locks);
     for (const row of refreshers) row();
     showAll.disabled = !anyHidden();
     hideAll.disabled = parts.every(({ key }) => sight.get(key) === "hidden");
@@ -197,6 +307,12 @@ export function createParts({ tree, showAll, hideAll, onChange, onPoint, onOpen 
     change(setShown(allParts, hidden, path, sight.get(path) !== "shown"));
   }
 
+  function lock(path: string, next = locked.get(path) !== "locked") {
+    locks = setLocked(blocks, locks, path, next);
+    refresh();
+    onLock();
+  }
+
   function drawList(list: ScenePart[], parent: string): HTMLUListElement {
     const ul = document.createElement("ul");
     const inline = { slice: 0, shape: 0 };
@@ -216,11 +332,16 @@ export function createParts({ tree, showAll, hideAll, onChange, onPoint, onOpen 
       eye.className = "part-eye";
       eye.addEventListener("click", (event) => toggle(path, event.altKey));
 
+      const padlock = document.createElement("button");
+      padlock.type = "button";
+      padlock.className = "part-lock";
+      padlock.addEventListener("click", () => lock(path));
+
       const label = document.createElement(group ? "button" : "span");
       label.className = "part-name";
       const text = document.createElement("span");
       text.textContent = name;
-      text.title = name;
+      setTip(text, name);
       label.append(text);
       if (part.copies > 1) {
         const copies = document.createElement("small");
@@ -228,17 +349,18 @@ export function createParts({ tree, showAll, hideAll, onChange, onPoint, onOpen 
         copies.textContent = `×${part.copies}`;
         label.append(copies);
       }
-      row.append(eye, label);
+      row.append(label);
       if (part.source) {
         const open = document.createElement("button");
         open.type = "button";
         open.className = "part-source";
-        open.title = "Show in editor";
+        setTip(open, "Show in editor");
         open.ariaLabel = `Show ${name} in editor`;
         open.innerHTML = CODE;
         open.addEventListener("click", () => onOpen(sources.get(path)!));
         row.append(open);
       }
+      row.append(eye, padlock);
       li.append(row);
 
       const inside = group ? drawList(part.children, path) : undefined;
@@ -262,14 +384,11 @@ export function createParts({ tree, showAll, hideAll, onChange, onPoint, onOpen 
 
       refreshers.push(() => {
         const now = sight.get(path)!;
-        const pressed = now === "mixed" ? now : String(now === "shown");
-        if (eye.ariaPressed !== pressed) {
-          eye.ariaPressed = pressed;
-          eye.innerHTML = { shown: EYE, hidden: CLOSED_EYE, mixed: HALF_EYE }[now];
-        }
-        eye.ariaLabel = `Show ${name}`;
-        const click = { shown: "Hide", hidden: "Show", mixed: "Show all of it" }[now];
-        eye.title = `${click} (Alt+click: only this)`;
+        drawEye(eye, name, now);
+        const lock = locked.get(path);
+        // Air has nothing to point at.
+        padlock.classList.toggle("nothing", !lock);
+        if (lock) drawLock(padlock, name, lock);
         row.classList.toggle("out-of-sight", now === "hidden");
         if (!inside) return;
         label.ariaExpanded = String(open.has(path));
@@ -289,7 +408,10 @@ export function createParts({ tree, showAll, hideAll, onChange, onPoint, onOpen 
       allParts = scene.parts;
       parts = atWork(allParts, pathsOf(scene));
       sources = sourcesOf(parts);
-      const next = JSON.stringify(parts, (key, value) => (key === "source" ? true : value));
+      blocks = samples([...scene.cells, ...[...scene.covered.values()].flat()]);
+      const next = JSON.stringify(parts, (key, value) =>
+        key === "source" ? true : NOT_DRAWN.has(key) ? undefined : value,
+      );
       if (next !== drawn) {
         drawn = next;
         // With a single part, what it is made of is what there is to choose from.
@@ -307,10 +429,28 @@ export function createParts({ tree, showAll, hideAll, onChange, onPoint, onOpen 
       return anyHidden();
     },
     shows: (path = "") => inSight(path, hidden),
-    /** Starts over, for another schematic. */
-    clear() {
-      hidden = new Set();
-      open.clear();
+    /** How much of a part is in sight, or nothing for one that does nothing. */
+    sightOf: (path: string) => sight.get(path),
+    toggle,
+    lockOf: (path: string) => locked.get(path),
+    isLocked: (block: InPart) => isLocked(block, locks),
+    /** Locks or unlocks a part, which is only for as long as the schematic is open. */
+    lock,
+    /** Lets what was chosen for a part go, now that the text says whether it is `locked`. */
+    asWritten(path: string, locked: boolean) {
+      const isAround = [...locks.keys()].some((other) => other !== path && isWithin(path, other));
+      if (isAround) return lock(path, locked);
+      locks = new Map([...locks].filter(([other]) => !isWithin(other, path)));
+      refresh();
+      onLock();
+    },
+    showAll: () => change(new Set()),
+    state: (): PartsState => ({ hidden, locks, open }),
+    /** Goes on with the state of another schematic, which has to be put on show next. */
+    use(state: PartsState) {
+      ({ hidden, locks, open } = state);
+      drawn = "";
     },
   };
 }
+export type Parts = ReturnType<typeof createParts>;

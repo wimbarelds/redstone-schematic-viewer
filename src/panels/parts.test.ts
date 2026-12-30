@@ -2,8 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   allBut,
   inSight,
+  isLocked,
   isWithin,
+  lockStates,
   pathsOf,
+  setLocked,
   setShown,
   sights,
   sourcesOf,
@@ -258,5 +261,47 @@ build { overlap: replace, overlap-mode: non-air }:
     const nothing = compose(SOURCE + '  insert "air" { at: [0, 8, 0], overlap: replace }\n');
     expect(nothing.parts.at(-1)!.key).toBe("air");
     expect(pathsOf(nothing).has("air")).toBe(false);
+  });
+});
+
+describe("locked parts", () => {
+  const { cells } = compose(`# Test
+legend:
+  S = stone
+slice "wall" { plane: xy, locked: true }:
+  | S |
+subcomponent "room":
+  insert "wall"
+  insert "stone" { at: [1, 0, 0] }
+build:
+  insert "room"
+  insert "glass" { at: [0, 0, 4], locked: true }
+`);
+  const states = (locks: Map<string, boolean>) => Object.fromEntries(lockStates(cells, locks));
+  const wall = path("room", "wall");
+  const stone = path("room", "stone");
+
+  it("starts as the schematic has it", () => {
+    expect(states(new Map())).toEqual({
+      room: "mixed",
+      [wall]: "locked",
+      [stone]: "unlocked",
+      glass: "locked",
+    });
+  });
+
+  it("locks and unlocks all of a part, and what is in it by itself", () => {
+    const all = setLocked(cells, new Map(), "room", true);
+    expect(states(all)).toMatchObject({ room: "locked", [stone]: "locked", glass: "locked" });
+    const but = setLocked(cells, all, stone, false);
+    expect(states(but)).toMatchObject({ room: "mixed", [wall]: "locked", [stone]: "unlocked" });
+    expect(cells.map((cell) => isLocked(cell, but))).toEqual([true, false, true]);
+    expect(states(setLocked(cells, but, "room", false))).toMatchObject({ room: "unlocked" });
+  });
+
+  it("goes along with the schematic again when it says the same", () => {
+    const open = setLocked(cells, new Map(), "glass", false);
+    expect([...open]).toEqual([["glass", false]]);
+    expect(setLocked(cells, open, "glass", true).size).toBe(0);
   });
 });

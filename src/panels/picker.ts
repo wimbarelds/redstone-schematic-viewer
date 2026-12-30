@@ -1,9 +1,9 @@
 // The schematic on show: its name, tags and variants, at the top of the source panel.
+import { setTip } from "../ui/tips";
 import {
   currentPath,
   families,
   findEntry,
-  onCatalogChange,
   TIER_LABELS,
   variantsOf,
   type Entry,
@@ -15,27 +15,17 @@ import type { DocumentNode } from "../language/ast";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** Opened by a visit without a link, as a small example of what the app does. */
-const FIRST = "components/pulse-extender";
-
 export interface PickerCallbacks {
-  /** Shows an entry, in place of what is in the editor. */
-  onPick(entry: Entry): void;
-  /** The entry on show has changed places, or is gone, while its text stays in the editor. */
-  onMove(entry?: Entry): void;
-  editorText(): string;
-  /** Asks whether the text in the editor may go, if it has changes. */
-  mayReplace(): Promise<boolean>;
+  /** Shows another variant, in place of what is in the editor. */
+  onVariant(entry: Entry): void;
   /** Loads the variants of what someone shares, as far as that is needed. */
   loadVariants(entry: Entry): Promise<unknown>;
-  /** What can be done with the entry, such as deleting it. */
-  actions(entry: Entry): HTMLElement[];
+  /** What can be done with the entry, such as deleting it, or with what is not in the library yet. */
+  actions(entry: Entry | undefined): HTMLElement[];
 }
 
-export type Picker = ReturnType<typeof createPicker>;
-
-/** Starts with `first`, or else with the example. */
-export function createPicker(cb: PickerCallbacks, first = findEntry(FIRST)!) {
+/** The variants of the schematic on show and what can be done with it. */
+export function createPicker(cb: PickerCallbacks) {
   const variantsBar = $("variants");
   const actionsBar = $("schematic-actions");
   let entry: Entry | undefined;
@@ -48,50 +38,26 @@ export function createPicker(cb: PickerCallbacks, first = findEntry(FIRST)!) {
       const button = element("button", variant.variant ?? variant.name);
       button.type = "button";
       button.ariaPressed = String(variant.key === entry?.key);
-      button.addEventListener("click", async () => {
-        if (await cb.mayReplace()) show(variant);
+      button.addEventListener("click", () => {
+        if (variant.key !== entry?.key) cb.onVariant(variant);
       });
       choices.append(button);
     }
     variantsBar.hidden = choices.childElementCount < 2;
     variantsBar.replaceChildren(element("span", "Variant", "muted"), choices);
 
-    const actions = entry ? cb.actions(entry) : [];
-    actionsBar.hidden = !actions.length;
-    actionsBar.replaceChildren(...actions);
+    actionsBar.replaceChildren(...cb.actions(entry));
   }
-
-  function show(next: Entry) {
-    entry = next;
-    render();
-    cb.onPick(entry);
-    if (entry.origin === "community")
-      void cb.loadVariants(entry).then(() => {
-        if (entry === next) render();
-      });
-  }
-
-  function move(next?: Entry) {
-    entry = next;
-    render();
-    cb.onMove(entry);
-  }
-
-  onCatalogChange(() => {
-    if (!entry) return;
-    const next = findEntry(entry.path);
-    const untouched = cb.editorText() === entry.text;
-    // Changed from elsewhere, such as another device.
-    if (next && untouched && next.text !== entry.text) show(next);
-    else move(next);
-  });
-
-  show(first);
 
   return {
-    show,
-    move,
-    shown: () => entry,
+    show(next: Entry | undefined) {
+      entry = next;
+      render();
+      if (next?.origin !== "community") return;
+      void cb.loadVariants(next).then(() => {
+        if (entry === next) render();
+      });
+    },
   };
 }
 
@@ -113,7 +79,7 @@ export function describeDocument(
   const link = (text: string, className: string, group: string, value: string) => {
     const button = element("button", text, className);
     button.type = "button";
-    button.title = "Browse schematics like this";
+    setTip(button, "Browse schematics like this");
     button.addEventListener("click", () => onLabel({ group, value }));
     return button;
   };

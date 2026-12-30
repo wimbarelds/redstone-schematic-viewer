@@ -1,40 +1,37 @@
 // Writes out what a schematic comes down to: every block with its full state, layer by layer from the top down,
 // without names, logic or shorthand. The same blocks and notes always give the same text, however they were written.
 import { CARTS } from "../minecraft/models/carts";
-import { doubleChestId } from "../minecraft/models/chests";
 import { frameOf, FRAMES, type Frame } from "../minecraft/models/frames";
 import { MOBS } from "../minecraft/models/mobs";
 import { resolveBlocks, type PlacedBlock } from "../minecraft/blocks";
 import { writeItem } from "../minecraft/titles";
-import { blockstateSchema } from "../minecraft/resources";
+import { allStates, gameBlock, type GameBlock } from "../minecraft/game-blocks";
 import type { ComposedScene, ResolvedParam } from "./compose";
 import type { Cell, Note } from "./cell";
 import type { Value } from "./expr";
 
 /** A block as in the game's own commands, with every state that it has. */
-function writeBlock({ id, properties }: Pick<PlacedBlock, "id" | "properties">): string {
-  const { properties: known, defaults } = blockstateSchema(id);
-  const states = [...known.keys()]
-    .sort()
-    .map((name) => [name, properties[name] ?? defaults[name]] as const)
-    .filter(([, value]) => value !== undefined);
-  return id + (states.length ? `[${states.map((state) => state.join("=")).join(",")}]` : "");
+function writeBlock(block: GameBlock): string {
+  const states = Object.entries(allStates(block));
+  return block.id + (states.length ? `[${states.map((state) => state.join("=")).join(",")}]` : "");
 }
 
 const writeFrame = ({ id, dir, item, potion }: Frame) =>
   `${id}:${dir}${item && `=${writeItem({ id: item, potion })}`}`;
 
 /** The parts of a cell, each starting with the id of its block. What is made up here has no states to write. */
-function partsOf({ id, properties, cell }: PlacedBlock): string[] {
+function partsOf(placed: PlacedBlock): string[] {
+  const { id, properties, cell } = placed;
+  const block = gameBlock(placed);
   const facing = (properties.facing ?? "south").charAt(0);
-  const { cart, frame, mob } = cell;
+  const { frame, mob } = cell;
   const riders = [
     ...(frame ? [writeFrame(frame)] : []),
     ...(mob ? [`${mob.id}:${mob.dir || "s"}`] : []),
   ];
   if (CARTS.has(id)) {
     const written = `${id}:${properties.axis === "z" ? "n" : "e"}`;
-    return cart ? [writeBlock({ id: cell.id, properties }), written] : [written];
+    return block ? [writeBlock(block), written] : [written];
   }
   if (MOBS.has(id)) return [`${id}:${facing}`];
   const own = frameOf(cell);
@@ -44,11 +41,7 @@ function partsOf({ id, properties, cell }: PlacedBlock): string[] {
     const side = id === "redstone_torch" ? "u" : facing;
     return [`redstone_torch:${side}[lit=${properties.lit}]`, ...riders];
   }
-  const half = (["left", "right"] as const).find((side) => doubleChestId(cell.id, side) === id);
-  const block = half
-    ? { id: cell.id, properties: { ...properties, type: half } }
-    : { id, properties };
-  return [writeBlock(block), ...riders];
+  return [writeBlock(block ?? { id, properties }), ...riders];
 }
 
 const writeNote = ({ text, inventory, passengers }: Note): string => {

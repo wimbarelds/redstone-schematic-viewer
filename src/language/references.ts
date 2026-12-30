@@ -2,7 +2,7 @@
 // Follows the scopes of compose: the subcomponent something is written in first, then the document.
 import {
   importedPart,
-  type ComposeItemNode,
+  type ComposeBody,
   type DocumentNode,
   type ExprNode,
   type InsertNode,
@@ -214,7 +214,7 @@ const FIXED = new Set([
   "diagonals",
 ]);
 /** Those, and options that can be computed as well. */
-const WORDED = new Set([...FIXED, "rotate", "interactive"]);
+const WORDED = new Set([...FIXED, "rotate", "locked"]);
 
 /** Every name in the text that has a definition, in order. */
 export const findReferences = (doc: DocumentNode, resolve?: Resolve): Reference[] =>
@@ -481,7 +481,8 @@ export function readNames(
       }
     }
   };
-  const walkItems = (items: ComposeItemNode[], scope: Scope) => {
+  const walkItems = ({ items, branches = [] }: ComposeBody, scope: Scope) => {
+    for (const { condition } of branches) if (condition) walk(condition, scope);
     for (const item of items)
       if (item.kind === "slice") walkSlice(item, scope);
       else if (item.kind === "shape") walkShape(item, inlineScope(item, scope));
@@ -509,11 +510,11 @@ export function readNames(
     walkOptions(sub.options, scope, "container");
     walkDeclarations(sub, scope);
     for (const slice of sub.slices ?? []) walkSlice(slice, scope);
-    walkItems(sub.items, scope);
+    walkItems(sub, scope);
   }
   if (doc.build) {
     walkOptions(doc.build.options, root, "container");
-    walkItems(doc.build.items, root);
+    walkItems(doc.build, root);
   }
   words = "item";
   for (const { number, contentsExpr } of doc.notes)

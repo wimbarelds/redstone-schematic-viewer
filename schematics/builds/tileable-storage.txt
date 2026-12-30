@@ -75,13 +75,13 @@ subcomponent "slice":
     | . | .    | .  | .  | .    | .    | N    | N    | .    | .    | .     | .    | .      |
     | . | .    | .  | .  | .    | Bc   | Dr:s | Dr:e | S    | S    | S     | S    | .      |
     | . | .    | Gp | Wa | Ob:s | N    | Dr:u | H:s  | H:s  | H:s  | H:s   | H:s  | .      |
-    | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:s  | .      |
+    | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:s- | .      |
     | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb   | Cm:s | S     | H:s  | Ch:w 2 |
-    | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:s  | Ch:w   |
+    | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:s- | Ch:w   |
     | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb   | Cm:s | S     | H:s  | Ch:w   |
-    | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:s  | Ch:w   |
+    | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:s- | Ch:w   |
     | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb   | Cm:s | S     | H:s  | Ch:w   |
-    | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:n  | .      |
+    | . | .    | Gp | Wa | Ob:s | N    | Dr:u | Ob:s | Cb:* | S    | Cm:s* | H:n- | .      |
     | . | .    | Gp | Wa | S    | N    | Dr:u | H:n  | H:n  | H:n  | H:n   | H:n  | Cm:s   |
     | R | .    | Mg | Ss | .    | .    | .    | .    | .    | .    | R     | .    | Ob:d   |
     | S | Sp:s | Sk | Sk | .    | .    | .    | .    | .    | .    | S     | Co:n | Cb     |

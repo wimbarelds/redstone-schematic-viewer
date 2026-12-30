@@ -8,7 +8,6 @@ Nothing at the moment.
 
 ## For later
 
-- **19.** A new look for the Composer, as part of the bigger changes there.
 - **32.** Notes inside a subcomponent, as part of deeper nesting.
 
 ## Decided and done
@@ -30,9 +29,10 @@ Nothing at the moment.
 | 13. Panel sizes                          | `layout.ts` puts them back too.                                                                                                          |
 | 14. Undo in the Composer                 | Every change is one step, also with the focus on the scene.                                                                              |
 | 15. Two fingers                          | Pinch to zoom, and move with both.                                                                                                       |
-| 16. Top of the page on a phone           | Two rows, with New build and Export zip in a menu. The parts list starts closed.                                                         |
+| 16. Top of the page on a phone           | Two rows. Export zip is under Yours in Browse. The parts list starts closed.                                                             |
 | 17. Messages                             | Below the scene. Good news for four seconds, mistakes in red until you close them.                                                       |
 | 18. Layers                               | From 0.                                                                                                                                  |
+| 19. A new look for the Composer          | It became Build, next to Source, after sixteen design concepts.                                                                          |
 | 20. First visit                          | Browse.                                                                                                                                  |
 | 21. Browse                               | As it was. A space in a tag is an error, and the curated ones have dashes.                                                               |
 | 22. Copy link                            | Also for curated schematics.                                                                                                             |

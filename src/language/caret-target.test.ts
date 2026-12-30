@@ -21,6 +21,30 @@ function setup(source: string, extraDocs: Record<string, string> = {}) {
 }
 
 describe("findCaretTarget", () => {
+  it("highlights all that is in the branch of an if", () => {
+    const src = `subcomponent "a":
+  if (true):
+    insert "stone" { repeat: { x: 3 } }
+build:
+  insert "a"
+  if (true):
+    insert "glass" { at: [0, 1, 0] }
+    if (true):
+      insert "dirt" { at: [0, 2, 0] }
+  else:
+    insert "gravel"
+`;
+    const { doc, scene, blocks } = setup(src);
+    const at = (text: string, from = 0) => {
+      const target = findCaretTarget(doc, src.indexOf(text, from) + 1, blocks, scene.instances);
+      return target?.blocks.map(({ id }) => id).sort();
+    };
+    expect(at("if (true)")).toEqual(["stone", "stone", "stone"]);
+    expect(at("if (true)", src.indexOf("build:"))).toEqual(["dirt", "glass"]);
+    expect(at("if (true)", src.indexOf("glass"))).toEqual(["dirt"]);
+    expect(at("else:")).toBeUndefined();
+  });
+
   it("highlights a single pipe cell (and all its repeated copies), row, slice, legend, note, subcomponent, and insert", () => {
     const src = `# Caret test
 tier: build

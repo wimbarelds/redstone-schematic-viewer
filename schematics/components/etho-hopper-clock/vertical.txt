@@ -26,14 +26,14 @@ legend:
   S  = smooth_stone
 
 slice "running" { plane: xy }:
-  | R:*{signal} | SP:e* | PH:e  | B 2 | SP:w | R |
-  | S           | C:w*  | H:e 1 | H:w | C:e  | S |
-  | .           | S     | .     | .   | S    | . |
+  | R:*{signal} | SP:e* | PH:e  | B 2  | SP:w | R |
+  | S           | C:w*  | H:e 1 | H:w- | C:e  | S |
+  | .           | S     | .     | .    | S    | . |
 
 slice "empty" { plane: xy }:
-  | R | SP:e | B 2   | .   | SP:w | R |
-  | S | C:w  | H:e 1 | H:w | C:e  | S |
-  | . | S    | .     | .   | S    | . |
+  | R | SP:e | B 2    | .   | SP:w | R |
+  | S | C:w  | H:e- 1 | H:w | C:e  | S |
+  | . | S    | .      | .   | S    | . |
 
 build:
   insert items > 0 ? "running" : "empty" as "clock"

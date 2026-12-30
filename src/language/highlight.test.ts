@@ -32,6 +32,27 @@ describe("tokenizeSchematic", () => {
     expect(as.map(({ cls }) => cls)).toEqual(["keyword", "keyword", "keyword"]);
   });
 
+  it("colours the branches of an if, and what is in them", () => {
+    const source = `params:
+  on = true
+build:
+  if (on && 2 > 1): # why
+    slice { plane: xz }:
+      | glass |
+  else-if (!on):
+    insert "glass"
+  else:
+    insert "stone"
+`;
+    const tokens = extractTokens(source);
+    const classOf = (text: string) => tokens.filter((t) => t.text === text).map(({ cls }) => cls);
+    for (const word of ["if", "else-if", "else", "slice"])
+      expect(classOf(word)).toEqual(["keyword"]);
+    expect(classOf("on")).toEqual(["variable", "variable", "variable"]);
+    expect(classOf("glass")).toEqual(["symbol"]);
+    expect(classOf("# why")).toEqual(["comment"]);
+  });
+
   it("emits strictly sorted, non-overlapping tokens across a full v2 schematic", () => {
     const src = `# Etho hopper clock
 tier: component

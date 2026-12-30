@@ -65,9 +65,11 @@ build { overlap: replace, overlap-mode: non-air }:
   insert "powered_rail:w*" { at: [5, 2, 0], repeat: { x: length } }
   insert "smooth_stone" { at: [5, 1, 0], repeat: { x: length } }
   insert "redstone_block" { at: [10, 1, 0], repeat: { x: redstone-blocks }, repeat-step: { x: spacing } }
-  insert "redstone_block" { at: [4 + length, 1, 0], repeat: { x: block-at-end ? 1 : 0 } }
+  if (block-at-end):
+    insert "redstone_block" { at: [4 + length, 1, 0] }
   insert "smooth_stone" { at: [5 + length, 2, 0] }
-  insert "loop" { at: [2, 0, 0], repeat: { x: auto-loop ? 1 : 0 } }
+  if (auto-loop):
+    insert "loop" { at: [2, 0, 0] }
 
 notes:
   1 = { inventory: ["hopper_minecart"] >> pad(9) }

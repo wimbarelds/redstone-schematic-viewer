@@ -1,52 +1,132 @@
+/* Darker than the panels, so that the tab that is open stands out as part of what is below it. */
 .topbar {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-.topbar-brand {
-  display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 16px;
+  height: 44px;
+  padding: 0 10px 0 14px;
+  background: var(--top);
 }
 .brand-title {
+  align-self: center;
   color: inherit;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 14px;
   text-decoration: none;
+  white-space: nowrap;
 
   &:hover {
     color: var(--accent);
   }
 }
-/* On the line below the bar, as the tabs are. */
-.route-nav {
+.page-tabs {
   display: flex;
-  align-self: stretch;
-  margin-block: -10px -11px;
+  flex: 1;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+#page-tabs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.page-tab {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 96px;
+  max-width: 230px;
+  height: 36px;
+  padding: 0;
+  background: var(--tab);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+  color: var(--muted);
+  font-size: 13px;
 
-  a {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 0 14px;
-    color: var(--muted);
-    font-size: 13px;
+  &:hover {
+    background: var(--button);
+    color: var(--text);
+  }
+  &.selected {
+    background: var(--panel);
+    border-color: var(--line);
+    /* Its thickness is there for all tabs, so that none of them moves. */
+    box-shadow: inset 0 2px var(--accent);
+    color: var(--text);
+  }
+  [role="tab"] {
+    flex: 1;
+    align-self: stretch;
+    min-width: 0;
+    padding: 0 4px 0 12px;
+    overflow: hidden;
+    color: inherit;
     font-weight: 600;
-    text-decoration: none;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 
     &:hover {
-      background: var(--tint);
-      color: var(--text);
+      background: none;
     }
-    &:focus-visible {
-      outline-offset: -2px;
+    &::after {
+      display: none;
     }
+  }
+}
+.tab-close {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 5px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+
+  &:hover {
+    background: var(--tint-strong);
+  }
+  svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+  /* There are changes to save, until the pointer is there to close it. */
+  .changed:not(:hover) > &:not(:focus-visible) {
+    svg {
+      opacity: 0;
+    }
+    &::after {
+      content: "";
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      background: currentColor;
+      border-radius: 50%;
+    }
+  }
+}
+#nav-browse {
+  flex: none;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 14px;
+  font-weight: 600;
+  text-decoration: none;
+
+  &::after {
+    display: none;
   }
   svg {
     width: 15px;
@@ -57,41 +137,63 @@
     stroke-linejoin: round;
   }
 }
-/* What is after this line is about the schematic that is open. */
-.mode-switch {
-  display: flex;
+#new-build {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 3px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--muted);
 
-  &::before {
-    content: "";
-    align-self: center;
-    height: 20px;
-    margin: 0 12px;
-    border-left: 1px solid var(--grip);
+  &:hover {
+    background: var(--button);
+    color: var(--text);
   }
-}
-/* Not by "aria-current", which is only there once the app has started. */
-body[data-route="viewer"] #nav-viewer,
-body[data-route="browse"] #nav-browse,
-body[data-route="compose"] #nav-compose {
-  color: var(--text);
-
-  &::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    border-bottom: 2px solid var(--accent);
+  svg {
+    width: 17px;
+    height: 17px;
+    stroke: currentColor;
+    stroke-width: 2;
   }
 }
 .topbar-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
+
+  > button {
+    height: 30px;
+  }
 }
-#more-actions {
-  display: contents;
-}
-#more {
-  display: none;
+.history-buttons {
+  display: flex;
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    background: none;
+    border: 0;
+
+    &:hover:enabled {
+      background: var(--button);
+    }
+  }
+  svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
 }
 #save-local {
   position: relative;
@@ -109,63 +211,31 @@ body[data-route="compose"] #nav-compose {
   }
 }
 
-/* Where it does not all fit on one row, what is used the least goes in a menu. */
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   #save-local span {
     display: none;
   }
-  #more {
-    display: block;
-  }
-  #more-actions {
-    position: fixed;
-    inset: 44px 12px auto auto;
-    margin: 0;
-    padding: 6px;
-
-    &:not(:popover-open) {
-      display: none;
-    }
-    &:popover-open {
-      display: grid;
-      gap: 6px;
-    }
+}
+@media (max-width: 900px) {
+  .brand-title {
+    display: none;
   }
 }
-/* A phone has room for two rows: the name, and the pages. */
-@media (max-width: 700px) {
+/* A phone has a row for the tabs, and one for the buttons above it. */
+@media (max-width: 600px) {
   .topbar {
-    gap: 4px 8px;
-    padding: 8px 12px;
-  }
-  .topbar-brand,
-  .topbar-actions {
-    display: contents;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 8px;
+    height: auto;
+    padding: 6px 8px 0;
   }
   .brand-title {
-    flex: 1 0 calc(100% - 200px);
+    display: block;
+    flex: 1;
   }
-  .route-nav {
+  .page-tabs {
     order: 1;
-    min-height: 45px;
-    /* In line with the name, and on the line below the bar. */
-    margin: 0 auto -9px -10px;
-
-    a {
-      padding: 0 10px;
-    }
-  }
-  .mode-switch::before {
-    margin: 0 6px;
-  }
-  #save-local {
-    order: 2;
-    margin-top: 8px;
-  }
-}
-/* Where the icon would push the last button to a third row. */
-@media (max-width: 360px) {
-  .route-nav svg {
-    display: none;
+    flex: 1 0 100%;
   }
 }

@@ -1,16 +1,22 @@
-/* Which panels each page has and where they are. "data-route" is the page. */
+/* Which panels each page has and where they are. "data-route" is the page, and "data-mode" how the schematic is worked on. */
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--panel);
+}
 main {
   display: grid;
-  gap: 16px;
-  padding: 16px;
-  align-items: start;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
 }
 :where(main, #stage-column) > section {
   min-width: 0;
   padding: 12px;
   background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
 }
 #browse-page,
 #help-page,
@@ -18,107 +24,123 @@ main {
   padding: 0;
   overflow: hidden;
 }
-#stage-column {
-  min-width: 0;
-  min-height: 0;
-}
-body[data-route="viewer"] :is(.compose-only, #browse-page, #help-page),
-body[data-route="compose"] :is(.viewer-only, #browse-page, #help-page),
-body[data-route="browse"] :is(main > :not(#browse-page), #save-local),
-body[data-route="help"] :is(main > :not(#help-page), #save-local) {
+body[data-route="viewer"] :is(#browse-page, #help-page),
+body[data-route="browse"] :is(main > :not(#browse-page), #save-local, .history-buttons),
+body[data-route="help"] :is(main > :not(#help-page), #save-local, .history-buttons) {
   display: none;
 }
-
-/* The Viewer, the Browse page, the help and the maximized scene fill the window, and their panels scroll on their own. */
-body:is([data-route="viewer"], [data-route="browse"], [data-route="help"], .maximized) {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
-
-  main {
-    flex: 1;
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    gap: 0;
-    min-height: 0;
-    padding: 0;
-    align-items: stretch;
-  }
-  /* These reach the edges of the window, with only a divider between them. */
-  :where(main, #stage-column) > section {
-    border: 0;
-    border-radius: 0;
-  }
+/* Also for what has a "display" of its own. */
+body[data-mode="source"] .build-only,
+body[data-mode="build"] .source-only {
+  display: none !important;
 }
 
-/* The Composer: the outliner, the scene and the inspector, or all below each other. */
-body[data-route="compose"]:not(.maximized) {
-  main {
-    grid-template-columns: minmax(275px, 310px) 1fr minmax(290px, 360px);
-
-    @media (max-width: 1050px) {
-      grid-template-columns: 1fr;
-    }
-  }
-  #stage {
-    height: 70vh;
-  }
-}
-
-/* The Viewer: the source, a divider and the scene, with the notes and materials docked below that. */
+/* A schematic: the side panel, a divider and the scene, with a panel below that. */
 body[data-route="viewer"] {
   main {
-    /* The panel leaves at least 360px for the scene. */
+    /* The text needs more room than the parts. The panel leaves at least 360px for the scene. */
+    --panel-usual: max(400px, 38%);
+
     grid-template: minmax(0, 1fr) / clamp(
         280px,
-        var(--panel-width, max(400px, 38%)),
+        var(--panel-width, var(--panel-usual)),
         100% - 360px - var(--divider)
       ) var(--divider) minmax(0, 1fr);
   }
-  :is(#viewer-left, #details) {
-    overflow-y: auto;
-  }
-  #stage {
-    flex: 1 0 200px;
-    min-height: 200px;
+  &[data-mode="build"] main {
+    --panel-usual: clamp(300px, 24%, 380px);
   }
 }
-#viewer-left,
-#viewer-source-slot,
-body:is([data-route="viewer"], .maximized) :is(#stage-column, #stage-panel) {
+#stage-column,
+#stage-panel,
+#side-panel,
+#source-slot,
+#build-panel {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
-#viewer-left > *,
+#side-panel {
+  overflow-y: auto;
+}
+#side-panel > *,
 #stage-panel > * {
   flex: none;
 }
-#viewer-left > #viewer-source-slot {
-  flex: 1 0 220px;
-  min-height: 0;
+.mode-row {
+  margin-bottom: 12px;
+
+  button {
+    padding: 5px 14px;
+    font-weight: 600;
+  }
 }
-#viewer-source-slot .code-editor {
+#side-panel > :is(#source-slot, #source-changes) {
+  flex: 1 0 220px;
+}
+#side-panel > #build-panel {
+  flex: 1 0 260px;
+}
+#source-slot .code-editor {
   flex: 1;
   min-height: 0;
   resize: none;
 }
-body:is([data-route="viewer"], .maximized) #stage-panel {
-  flex: 1 1 0;
-  min-height: 0;
+body:not(.editing-slice) :is(#blocks-divider, #slice-tools),
+body.editing-slice :is(#details, #details-divider) {
+  display: none;
 }
-/* As high as they need to be, or as someone made them. */
+.editing-slice {
+  /* The tab has the name too, and the tree, the blocks and the cells need the room. */
+  #side-panel > :is(.panel-head, #variants, #schematic-actions),
+  #collapse {
+    display: none;
+  }
+  #build-tree {
+    min-height: 60px;
+  }
+}
+#stage-panel {
+  flex: 1 1 0;
+}
+
+/* The scene, and beside or below it the slice that is being edited. */
+#work {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 200px;
+
+  &[data-slice="beside"] {
+    grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
+    gap: 2px;
+  }
+  &[data-slice="below"] {
+    grid-template-rows: minmax(0, 56fr) minmax(0, 44fr);
+    gap: 2px;
+  }
+  &[data-slice="only"] #stage {
+    display: none;
+  }
+}
+/* Always as high, whatever is in it, as the scene should stay where it is. */
 #details {
+  display: flex;
   flex: none;
-  height: var(--details-height, auto);
+  flex-direction: column;
+  height: var(--details-height, 190px);
   min-height: 48px;
+  max-height: calc(100% - 300px - var(--divider));
   padding-top: 0;
-  max-height: min(100% - 360px - var(--divider), var(--details-height, 38%));
+  overflow-y: auto;
 }
 
 .divider {
   position: relative;
   z-index: 1;
+  background: var(--top);
   cursor: col-resize;
   touch-action: none;
 
@@ -138,22 +160,25 @@ body:is([data-route="viewer"], .maximized) #stage-panel {
   &:is(:hover, :active)::after {
     background: var(--accent);
   }
-}
-#details-divider {
-  flex: 0 0 var(--divider);
-  cursor: row-resize;
+  &.across {
+    flex: 0 0 var(--divider);
+    cursor: row-resize;
 
-  &::before {
-    inset: -4px 0;
+    &::before {
+      inset: -4px 0;
+    }
+    &::after {
+      inset: 2px calc(50% - 20px);
+    }
   }
-  &::after {
-    inset: 2px calc(50% - 20px);
-  }
+}
+:is(#blocks-divider, #cell-divider) {
+  margin: 0 -12px;
 }
 
 @media (max-width: 800px) {
-  /* The source is docked below the scene. */
-  body[data-route="viewer"] {
+  /* The side panel is docked below the scene. */
+  body[data-route="viewer"][data-mode] {
     main {
       --divider: 10px;
       grid-template:
@@ -175,15 +200,22 @@ body:is([data-route="viewer"], .maximized) #stage-panel {
       overflow: visible;
     }
     /* The scene comes before its controls, which would otherwise fill the pane. */
-    #stage {
+    #work {
       order: -1;
       flex: none;
-      height: 80cqh;
+      height: 86cqh;
       min-height: 180px;
+
+      &[data-slice="beside"] {
+        grid-template: minmax(0, 60fr) minmax(0, 40fr) / minmax(0, 1fr);
+      }
     }
     #details {
       height: auto;
       max-height: none;
+    }
+    #ribbon {
+      height: 130px;
     }
     #details-divider {
       display: none;
@@ -202,20 +234,32 @@ body:is([data-route="viewer"], .maximized) #stage-panel {
   }
 }
 
-/* Without the source, and with nothing but the scene. */
-body:is(.panel-collapsed[data-route="viewer"], .maximized[data-route]) main {
+/* A phone has no room for a slice and the scene together. */
+@media (max-width: 600px) {
+  body[data-route="viewer"][data-mode] #work[data-slice]:not([data-slice="none"]) {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    height: 100cqh;
+
+    #stage {
+      display: none;
+    }
+  }
+}
+
+/* Without the side panel, and with nothing but the scene. */
+body:is(.panel-collapsed[data-route="viewer"], .maximized[data-route])[data-mode] main {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
-body.panel-collapsed :is(#viewer-left, #divider),
+body.panel-collapsed :is(#side-panel, #divider),
 body.maximized :is(.topbar, .divider, #details, #collapse, main > section) {
   display: none;
 }
-body.maximized[data-route] {
+body.maximized[data-route][data-mode] {
   #stage-panel {
     flex: 1;
     overflow-y: auto;
   }
-  #stage {
+  #work {
     flex: 1 0 240px;
     height: auto;
   }
@@ -226,7 +270,7 @@ body.starting {
   :is(#details, #details-divider) {
     display: none;
   }
-  :is(.topbar-actions, main > section > *, #stage > :not(.loader)) {
+  :is(.topbar-actions, .page-tabs, main > section > *, #stage > :not(.loader)) {
     visibility: hidden;
   }
   /* The help is there at once. */

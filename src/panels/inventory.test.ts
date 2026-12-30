@@ -23,7 +23,7 @@ describe("inventoryHtml", () => {
 it("says what is in a potion", () => {
   const stack = { id: "splash_potion", count: 1, potion: "infested" };
   const html = inventoryHtml([stack], (id, potion) => `${id}-${potion}.png`);
-  expect(html).toContain('title="Splash Potion of Infestation × 1"');
+  expect(html).toContain('data-tip="Splash Potion of Infestation × 1"');
   expect(html).toContain('src="splash_potion-infested.png"');
 });
 

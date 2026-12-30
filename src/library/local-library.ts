@@ -83,23 +83,24 @@ export function inferSavePath(text: string): string {
   return variant ? `${folder}/${slug}/${variant}` : `${folder}/${slug}`;
 }
 
+/** Gives someone a file. */
+export function download(name: string, bytes: Uint8Array<ArrayBuffer>) {
+  const url = URL.createObjectURL(new Blob([bytes]));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** Downloads schematics as a zip, with a file for each under its library path. */
 export function exportZip(texts: Record<string, string>): boolean {
   const entries = Object.entries(texts)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([path, content]) => ({ path: `${path}.txt`, content }));
   if (entries.length === 0) return false;
-  const bytes = createZip(entries);
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const blob = new Blob([copy], { type: "application/zip" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "redstone-schematics.zip";
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  download("redstone-schematics.zip", createZip(entries));
   return true;
 }

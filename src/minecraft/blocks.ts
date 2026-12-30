@@ -24,6 +24,8 @@ export interface PlacedBlock {
   provenance?: CellProvenance;
   /** The parts of the build it belongs to: see `ScenePart`. */
   part?: string;
+  /** Which copy of each of those parts it is in. */
+  copies?: readonly number[];
 }
 
 const NAMES: Record<Dir, string> = {
@@ -77,27 +79,29 @@ export function resolveBlocks(
     cells.set(item.pos.join(), item.cell);
   }
   const at = ([x, y, z]: Vec, [dx, dy, dz]: Vec) => cells.get([x + dx, y + dy, z + dz].join());
-  const blocks = placed.flatMap(({ pos, cell, primarySlice, instanceId, provenance, part }) => {
-    const [rawId, baseProps] = withCart(cell, blockState(cell, pos, at));
-    const properties = cell.rawProps ? { ...baseProps, ...cell.rawProps } : baseProps;
-    const entries: PlacedBlock[] = [
-      { pos, id: rawId, properties, cell, primarySlice, instanceId, provenance, part },
-    ];
-    // These fill the same cell as the block.
-    const share = (id: string, properties: Record<string, string>) =>
-      entries.push({ ...entries[0], id, properties, primarySlice: false });
-    if (cell.frame) share(cell.frame.id, frameState(cell.frame));
-    const lift = liftOf(cell, properties);
-    if (cell.mob) share(cell.mob.id, { facing: NAMES[cell.mob.dir || "s"], lift: String(lift) });
-    if (cell.passengers) {
-      // A boat can also be what shares the cell, for example with water.
-      const inBlock = !BOATS.has(cell.id);
-      const facing = NAMES[(inBlock ? cell.mob!.dir : cell.dir) || "s"];
-      for (const [id, seat] of seatsIn(cell.passengers, facing, inBlock ? lift : 0))
-        share(id, seat);
-    }
-    return entries;
-  });
+  const blocks = placed.flatMap(
+    ({ pos, cell, primarySlice, instanceId, provenance, part, copies }) => {
+      const [rawId, baseProps] = withCart(cell, blockState(cell, pos, at));
+      const properties = cell.rawProps ? { ...baseProps, ...cell.rawProps } : baseProps;
+      const entries: PlacedBlock[] = [
+        { pos, id: rawId, properties, cell, primarySlice, instanceId, provenance, part, copies },
+      ];
+      // These fill the same cell as the block.
+      const share = (id: string, properties: Record<string, string>) =>
+        entries.push({ ...entries[0], id, properties, primarySlice: false });
+      if (cell.frame) share(cell.frame.id, frameState(cell.frame));
+      const lift = liftOf(cell, properties);
+      if (cell.mob) share(cell.mob.id, { facing: NAMES[cell.mob.dir || "s"], lift: String(lift) });
+      if (cell.passengers) {
+        // A boat can also be what shares the cell, for example with water.
+        const inBlock = !BOATS.has(cell.id);
+        const facing = NAMES[(inBlock ? cell.mob!.dir : cell.dir) || "s"];
+        for (const [id, seat] of seatsIn(cell.passengers, facing, inBlock ? lift : 0))
+          share(id, seat);
+      }
+      return entries;
+    },
+  );
   return { size, blocks };
 }
 
@@ -170,7 +174,7 @@ function blockState(cell: Cell, pos: Vec, at: Lookup): [string, Record<string, s
     return [id, frameState({ id, dir: cell.dir || "s", item: setting.slice(1) })];
   switch (id) {
     case "hopper":
-      return [id, { facing, enabled: "true" }];
+      return [id, { facing, enabled: String(setting !== "-") }];
     // In game, "facing" of a repeater or comparator is its input side.
     case "repeater":
       return [

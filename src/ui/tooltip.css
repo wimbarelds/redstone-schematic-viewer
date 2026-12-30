@@ -1,3 +1,37 @@
+/* What a control does. It looks like the one for blocks, next to it. */
+#tip {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  max-width: 280px;
+  margin: 0;
+  padding: 6px 9px;
+  border-color: #fff3;
+  border-radius: var(--radius-s);
+  box-shadow: 0 4px 10px #000a;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+
+  .muted {
+    margin-top: 2px;
+    font-size: 12px;
+  }
+  .keys {
+    margin-left: 8px;
+    white-space: nowrap;
+  }
+  kbd {
+    margin-left: 3px;
+    padding: 1px 5px;
+    background: var(--button);
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    font: 12px/1.2 var(--font-code);
+  }
+}
 #tooltip {
   position: fixed;
   z-index: 10;

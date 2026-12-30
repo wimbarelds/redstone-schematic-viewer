@@ -1,0 +1,90 @@
+/* The parts of a schematic, in the side panel. */
+#build-tree {
+  flex: 1 1 0;
+  min-height: 90px;
+  margin: 0 -6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tree-row {
+  --level: 0;
+
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 4px 0 calc(var(--level) * 14px + 4px);
+  border-radius: var(--radius-s);
+  font-size: 13px;
+  cursor: default;
+
+  &:hover {
+    background: var(--tint);
+  }
+  &[aria-selected="true"] {
+    background: var(--accent-tint-strong);
+  }
+  /* Where you are. */
+  &[aria-current] .tree-name {
+    font-weight: 700;
+  }
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+  &.out-of-sight > :not(.part-eye, .part-lock) {
+    opacity: 0.5;
+  }
+  > svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.7;
+    stroke-linejoin: round;
+  }
+  small {
+    flex: none;
+    font-size: 12px;
+  }
+  .part-eye {
+    margin-left: auto;
+  }
+  .part-eye + .part-lock {
+    margin-left: -6px;
+  }
+  .part-eye,
+  .part-lock {
+    background: none;
+    border: 0;
+    color: var(--muted);
+  }
+  /* Eyes that are open only matter for the row that the pointer is on. */
+  &:not(:hover, :focus-within) .part-eye[aria-pressed="true"] {
+    opacity: 0;
+  }
+}
+.tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tree-fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: stretch;
+  width: 18px;
+
+  [aria-expanded] > &::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: -45deg;
+  }
+  [aria-expanded="true"] > &::before {
+    rotate: 45deg;
+  }
+}

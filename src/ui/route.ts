@@ -1,11 +1,14 @@
-// The addresses of the app: `/browse`, `/viewer`, `/compose`, `/help/<topic>#<detail>`, and the library path of a
-// schematic that comes with the app, such as `/builds/mob-farm`. The build makes an HTML file for each of those,
-// as GitHub Pages only has files: see scripts/pages.ts. What people share is not known then, and goes after a
+// The addresses of the app: `/browse`, `/viewer`, `/help/<topic>#<detail>`, and the library path of a schematic
+// that comes with the app, such as `/builds/mob-farm`. The build makes an HTML file for each of those, as GitHub Pages only has files: see scripts/pages.ts. What people share is not known then, and goes after a
 // question mark, which the site leaves to the app: `/community?s=@handle/builds/clock`.
+//
+// `?mode=build` or `?mode=source` picks how to work on the schematic, for this visit. `/compose` was the page for the first.
 //
 // Before those, everything came after a `#`: `/#/builds/mob-farm`. Such links go on to the address that they have now.
 
-export type Page = "viewer" | "browse" | "compose" | "help";
+export type Page = "viewer" | "browse" | "help";
+/** The two ways to work on a schematic. */
+export type Mode = "source" | "build";
 
 export interface Route {
   view: Page;
@@ -13,6 +16,8 @@ export interface Route {
   path?: string;
   /** The part of the help asked for, such as "shapes" or "shapes/ready-made". */
   topic?: string;
+  /** The way of working asked for. */
+  mode?: Mode;
 }
 
 type Address = Pick<Location, "pathname" | "search" | "hash">;
@@ -32,13 +37,22 @@ const decode = (text: string) => {
 const isOld = ({ hash }: Address) => hash.startsWith("#/");
 
 export function parseRoute(address: Address = window.location, base = BASE): Route {
+  const mode = new URLSearchParams(address.search).get("mode");
+  const route = readPlace(address, base);
+  return route.view === "viewer" && (mode === "build" || mode === "source")
+    ? { ...route, mode }
+    : route;
+}
+
+function readPlace(address: Address, base: string): Route {
   const { pathname, search, hash } = address;
   const old = isOld(address);
   const place = decode(old ? hash.slice(2) : pathname.slice(base.length))
     .replace(/\/+$/, "")
     .replace(/\.html$/, "");
   const [page, ...rest] = place.split("/");
-  if (place === "browse" || place === "compose") return { view: place };
+  if (place === "browse") return { view: "browse" };
+  if (place === "compose") return { view: "viewer", mode: "build" };
   if (page === "help") {
     const topic = [...rest, ...(old || !hash ? [] : [decode(hash.slice(1))])].join("/");
     return topic ? { view: "help", topic } : { view: "help" };
@@ -74,10 +88,16 @@ export function onNavigate(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** What the browser keeps with an address: which of the open schematics it was for. */
+export interface Visit {
+  tab?: string;
+}
+export const currentVisit = (): Visit => (history.state as Visit | null) ?? {};
+
 /** Goes to another address of the app. What listens to that hears it once the code that asked for it is done. */
-export function goTo(address: string) {
-  if (address === currentAddress()) return;
-  history.pushState(null, "", address);
+export function goTo(address: string, visit: Visit = {}) {
+  if (address === currentAddress() && visit.tab === currentVisit().tab) return;
+  history.pushState(visit, "", address);
   setTimeout(announce);
 }
 

@@ -31,8 +31,8 @@ build:
   slice { plane: xy }:
     | .    | .    | .     | .         | .     | H:s   | .      | .     | .     | .   | .    |
     | .    | .    | R:*1  | R:*2      | Cm:w* | H:w 1 | .      | .     | .     | .   | .    |
-    | .    | R    | S     | S         | S     | H:d   | .      | .     | .     | .   | .    |
-    | .    | S    | Rp:e1 | S         | Rt:e* | H:d   | .      | .     | .     | .   | .    |
+    | .    | R    | S     | S         | S     | H:d-  | .      | .     | .     | .   | .    |
+    | .    | S    | Rp:e1 | S         | Rt:e* | H:d-  | .      | .     | .     | .   | .    |
     | .    | .    | Qs:u  | Ob:u      | Ob:e  | B     | Pr:e   | Pr:e  | Ob:e  | S   | L    |
     | .    | Pr:e | Pr:e  | Pr:e      | .     | H:d   | H:s 2  | G     | Ob:d  | G   | Ob:d |
     | Ob:e | G    | G     | G         | G     | H:w   | H:d 2  | Ob:w  | Ob:d  | .   | Sp:w |

@@ -70,3 +70,4 @@ export function createTooltip() {
     },
   };
 }
+export type Tooltip = ReturnType<typeof createTooltip>;

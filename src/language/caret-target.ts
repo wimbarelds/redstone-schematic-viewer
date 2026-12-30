@@ -1,6 +1,6 @@
 // Maps an editor caret offset to the deepest enclosing v2 AST node and the 3D blocks it represents.
 import type { PlacedBlock } from "../minecraft/blocks";
-import type { ComposeItemNode, DocumentNode, ShapeNode, SliceNode, Span } from "./ast";
+import type { ComposeBody, DocumentNode, ShapeNode, SliceNode, Span } from "./ast";
 import type { PlacedInstance } from "./compose";
 
 export interface CaretHighlightTarget {
@@ -124,7 +124,7 @@ function matchShape(
 }
 
 function matchComposeItems(
-  items: ComposeItemNode[],
+  { items, branches = [] }: ComposeBody,
   offset: number,
   blocks: PlacedBlock[],
   instances: PlacedInstance[],
@@ -150,7 +150,25 @@ function matchComposeItems(
     }
     return null;
   }
-  return null;
+  // On an `if` it is all that is in that branch.
+  const branch = branches.find(({ headerSpan }) => contains(headerSpan, offset));
+  if (!branch) return null;
+  const { start, end } = branch.span;
+  const isInBranch = (span?: Span) => span !== undefined && span.start >= start && span.end <= end;
+  const placed = new Set(instances.flatMap((i) => (isInBranch(i.astNode.span) ? i.id : [])));
+  const matched = blocks.filter(
+    ({ instanceId, provenance: from }) =>
+      (instanceId !== undefined && placed.has(instanceId)) ||
+      isInBranch(from?.sliceSpan) ||
+      from?.insertSpans?.some(isInBranch),
+  );
+  if (!matched.length) return null;
+  return {
+    key: `caret:branch:${start}:${end}:${matched.length}`,
+    label: branch.kind,
+    span: branch.headerSpan,
+    blocks: matched,
+  };
 }
 
 /**
@@ -178,7 +196,7 @@ export function findCaretTarget(
 
   // 2. `build:` items (inline slice cell/row/slice, or `insert`)
   if (doc.build && contains(doc.build.span, offset)) {
-    const hit = matchComposeItems(doc.build.items, offset, blocks, instances);
+    const hit = matchComposeItems(doc.build, offset, blocks, instances);
     if (hit) return hit;
   }
 
@@ -202,7 +220,7 @@ export function findCaretTarget(
       }
       return null;
     }
-    const itemHit = matchComposeItems(sub.items, offset, blocks, instances);
+    const itemHit = matchComposeItems(sub, offset, blocks, instances);
     if (itemHit) return itemHit;
     const subMatched = blocks.filter((b) => b.provenance?.subcomponentNames?.includes(sub.name));
     if (subMatched.length > 0) {

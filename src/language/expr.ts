@@ -1067,7 +1067,7 @@ function asString(v: Value, label: string, span: Span): string {
   return v;
 }
 
-function asBoolean(v: Value, label: string, span: Span): boolean {
+export function asBoolean(v: Value, label: string, span: Span): boolean {
   if (typeof v !== "boolean") {
     throw new EvalError(`${label} expected a boolean, got ${describeValue(v)}.`, span);
   }

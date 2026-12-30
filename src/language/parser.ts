@@ -1,6 +1,8 @@
 import { LAYOUTS, readAttribute, type Attribute } from "./tags";
 import type {
+  BranchNode,
   BuildNode,
+  ComposeBody,
   ComposeItemNode,
   DerivedDeclNode,
   Diagnostic,
@@ -124,6 +126,8 @@ export function stripInlineComment(source: string, start: number, end: number): 
 }
 
 const SHAPE = /^shape(?:\s|:|\{|$)/;
+/** What starts a branch, also as other languages write it. */
+const BRANCH = /^(?:if|else[ -]if|else|elseif|elsif|elif)(?![\w-])/;
 const VALID_IDENT = /^[a-zA-Z_](?:[a-zA-Z0-9_]|-(?=[a-zA-Z0-9_]))*$/;
 
 export interface ParseOptions {
@@ -948,9 +952,114 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
     return res;
   };
 
-  /** Parses the body of a `build` block: `insert` statements, and slices and shapes written in place. */
-  const parseComposeBody = (bodyStart: number, bodyEnd: number): ComposeItemNode[] => {
-    const items: ComposeItemNode[] = [];
+  /** Reads what is on the line that starts a branch. Without parentheses or a colon it is still read, for its colours. */
+  const parseBranchHeader = (lineIdx: number, last: number) => {
+    const { lineNo, contentStart, contentEnd } = lines[lineIdx];
+    const written = source.slice(contentStart).match(BRANCH)![0];
+    const kind = written === "if" || written === "else" ? written : "else-if";
+    const example = kind === "else" ? "else:" : `${kind} (condition):`;
+    const fail = (what: string, start = contentStart, end = contentEnd) =>
+      addError(`Line ${lineNo}: ${what}`, start, end);
+    if (kind === "else-if" && written !== kind)
+      fail(`write else-if instead of ${written}.`, contentStart, contentStart + written.length);
+
+    let pos = contentStart + written.length;
+    const skip = () => {
+      while (source[pos] === " ") pos++;
+    };
+    skip();
+    let condition: ExprNode | undefined;
+    let endIdx = lineIdx;
+    if (source[pos] === "(") {
+      const close = findMatchingDelimiter(source, pos, lines[last - 1].contentEnd);
+      if (close < 0) {
+        fail(`unclosed "(" after ${kind}.`, pos, pos + 1);
+        return { kind, end: contentEnd, nextIdx: lineIdx + 1 } as const;
+      }
+      if (kind === "else")
+        fail("an else has no condition. Write else-if (condition): to have one.", pos, close + 1);
+      else if (!source.slice(pos + 1, close).trim())
+        fail(`${kind} needs a condition: ${example}`, pos, close + 1);
+      else {
+        const { node, error } = parseExpr(source, pos + 1, close, sourceMap);
+        if (error) errors.push(error);
+        condition = node;
+      }
+      pos = close + 1;
+      while (lines[endIdx].contentEnd < pos) endIdx++;
+      skip();
+    } else if (kind !== "else") {
+      fail(`the condition goes in parentheses: ${example}`);
+      return { kind, end: contentEnd, nextIdx: lineIdx + 1 } as const;
+    }
+    const end = stripInlineComment(source, pos, lines[endIdx].contentEnd);
+    const rest = source.slice(pos, end).trim();
+    if (!rest.startsWith(":") && rest.endsWith(":"))
+      fail(`the whole condition goes in parentheses: ${example}`);
+    else if (!rest.startsWith(":")) fail(`missing ":" at the end: ${example}`);
+    else if (rest !== ":") fail(`what is in the ${kind} goes on the lines below it.`, pos + 1, end);
+    return { kind, condition, end: Math.max(pos, end), nextIdx: endIdx + 1 } as const;
+  };
+
+  /** Parses an `if` with the `else-if`s and `else` after it, whose items go in `body` with those around it. */
+  const parseBranches = (
+    lineIdx: number,
+    bodyEnd: number,
+    body: Required<ComposeBody>,
+    within?: BranchNode,
+  ): number => {
+    const before: BranchNode[] = [];
+    let i = lineIdx;
+    let next = i;
+    while (next < bodyEnd && BRANCH.test(lines[next].text)) {
+      const line = lines[next];
+      if (before.length && /^if\b/.test(line.text)) break;
+      const { kind, condition, end, nextIdx } = parseBranchHeader(next, bodyEnd);
+      const headerSpan = sourceMap.spanAt(line.contentStart, end);
+      if (kind !== "if" && !before.length)
+        errors.push({
+          message: `Line ${line.lineNo}: this ${kind} has no if before it.`,
+          span: headerSpan,
+        });
+      else if (before.at(-1)?.kind === "else")
+        errors.push({
+          message: `Line ${line.lineNo}: ${kind} cannot come after else, which goes last.`,
+          span: headerSpan,
+        });
+      i = Math.min(bodyEnd, collectBlockEnd(nextIdx, line.indent));
+      const last = i > nextIdx ? lines[i - 1].contentEnd : end;
+      const branch: BranchNode = {
+        kind,
+        ...(condition ? { condition } : {}),
+        before: [...before],
+        ...(within ? { within } : {}),
+        headerSpan,
+        span: sourceMap.spanAt(line.contentStart, last),
+      };
+      body.branches.push(branch);
+      if (!lines.slice(nextIdx, i).some(({ blank, comment }) => !blank && !comment))
+        warnings.push({
+          message: `Line ${line.lineNo}: there is nothing in this ${kind}. What goes in it is on the lines below it, further to the right.`,
+          span: headerSpan,
+        });
+      parseComposeBody(nextIdx, i, body, branch);
+      before.push(branch);
+      for (next = i; next < bodyEnd && (lines[next].blank || lines[next].comment);) next++;
+    }
+    return i;
+  };
+
+  /** Parses the body of a `build` block or a branch: `insert` statements, and slices and shapes written in place. */
+  const parseComposeBody = (
+    bodyStart: number,
+    bodyEnd: number,
+    body: Required<ComposeBody>,
+    within?: BranchNode,
+  ) => {
+    const place = (item: ComposeItemNode) => {
+      if (within) item.when = within;
+      body.items.push(item);
+    };
     let i = bodyStart;
     while (i < bodyEnd) {
       const l = lines[i];
@@ -960,7 +1069,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       }
       if (/^insert(?:\s|$)/.test(l.text)) {
         const res = parseInsertStmt(i);
-        if (res.node) items.push(res.node);
+        if (res.node) place(res.node);
         i = res.nextIdx;
       } else if (/^slice(?:\s|:|\{|$)/.test(l.text)) {
         const res = parseSliceBlock(i);
@@ -971,22 +1080,23 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
             res.node.nameSpan!.end,
           );
         }
-        items.push(res.node);
+        place(res.node);
         i = res.nextIdx;
       } else if (SHAPE.test(l.text)) {
         const res = parseInlineShape(i);
-        items.push(res.node);
+        place(res.node);
         i = res.nextIdx;
+      } else if (BRANCH.test(l.text)) {
+        i = parseBranches(i, bodyEnd, body, within);
       } else {
         addError(
-          `Line ${l.lineNo}: expected "insert", or an inline "slice:" or "shape:", inside composition block.`,
+          `Line ${l.lineNo}: expected "insert", "if", or an inline "slice:" or "shape:", inside ${within ? `${within.kind}` : "composition block"}.`,
           l.contentStart,
           l.contentEnd,
         );
         i++;
       }
     }
-    return items;
   };
 
   /** Reads what a line of `params:` or `derived:` declares: one name, or several as in `[wide, deep] = size`. */
@@ -1627,6 +1737,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       const subLegend: LegendEntryNode[] = [];
       const subSlices: SliceNode[] = [];
       const subItems: ComposeItemNode[] = [];
+      const branches: BranchNode[] = [];
       const seenLocalSlices = new Set<string>();
       // Canonical subcomponent order: params (0) -> derived (1) -> legend (2)
       // -> named slice (3) -> insert / inline slice or shape (4)
@@ -1641,7 +1752,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       ) => {
         if (rank < subMaxRank) {
           addError(
-            `Line ${lineNo}: "${label}" inside subcomponent "${header.name ?? ""}" should appear before "${subMaxSection}" (expected order: params, derived, legend, named slices, insert / inline slices and shapes).`,
+            `Line ${lineNo}: "${label}" inside subcomponent "${header.name ?? ""}" should appear before "${subMaxSection}" (expected order: params, derived, legend, named slices, insert / inline slices and shapes / if).`,
             start,
             end,
             "section-order",
@@ -1705,9 +1816,12 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
           const res = parseInlineShape(si);
           subItems.push(res.node);
           si = res.nextIdx;
+        } else if (BRANCH.test(seffText)) {
+          checkSubOrder(4, "if", sl.contentStart, seffEnd, sl.lineNo);
+          si = parseBranches(si, bodyEnd, { items: subItems, branches });
         } else {
           addError(
-            `Line ${sl.lineNo}: expected "params:", "derived:", "legend:", "slice", "shape", or "insert" inside subcomponent.`,
+            `Line ${sl.lineNo}: expected "params:", "derived:", "legend:", "slice", "shape", "insert", or "if" inside subcomponent.`,
             sl.contentStart,
             sl.contentEnd,
           );
@@ -1729,6 +1843,7 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
           ...(subLegend.length ? { legend: subLegend } : {}),
           ...(subSlices.length ? { slices: subSlices } : {}),
           items: subItems,
+          ...(branches.length ? { branches } : {}),
           span: sourceMap.spanAt(l.contentStart, lastEnd),
         };
         doc.subcomponents.push(sub);
@@ -1746,12 +1861,15 @@ export function parseDocument(source: string, opts: ParseOptions = {}): Document
       const header = parseBlockHeader(idx, "build", false, false);
       const bodyStart = header.nextLineIdx;
       const bodyEnd = collectBlockEnd(bodyStart, l.indent);
-      const items = parseComposeBody(bodyStart, bodyEnd);
+      const items: ComposeItemNode[] = [];
+      const branches: BranchNode[] = [];
+      parseComposeBody(bodyStart, bodyEnd, { items, branches });
       const lastEnd = bodyEnd > bodyStart ? lines[bodyEnd - 1].contentEnd : header.headerEndOffset;
       const build: BuildNode = {
         kind: "build",
         options: header.options,
         items,
+        ...(branches.length ? { branches } : {}),
         span: sourceMap.spanAt(l.contentStart, lastEnd),
       };
       if (!doc.build) doc.build = build;
