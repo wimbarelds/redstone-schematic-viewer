@@ -59,9 +59,14 @@
     border: 0;
     color: var(--muted);
   }
-  /* Eyes that are open only matter for the row that the pointer is on. */
+  /* Eyes and locks that are open only matter for the row that the pointer is on. */
   &:not(:hover, :focus-within) .part-eye[aria-pressed="true"] {
     opacity: 0;
+  }
+  @media (hover: hover) {
+    &:not(:hover, :focus-within) .part-lock[aria-pressed="false"] {
+      opacity: 0;
+    }
   }
 }
 .tree-name {
