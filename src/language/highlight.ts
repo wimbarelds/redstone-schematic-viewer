@@ -689,7 +689,11 @@ export function tokenizeSchematic(source: string, opts: TokenizeOptions = {}): H
       activeSection === "subcomponent" ||
       activeSection === "shape"
     ) {
-      if (/^insert(?:\s|$)/i.test(codeText)) {
+      const branch = codeText.match(/^(?:if|else-if|else)(?![\w-])/)?.[0];
+      if (branch && activeSection !== "shape") {
+        push(codeStart, codeStart + branch.length, "keyword");
+        tokenizeExpr(codeStart + branch.length, codeEnd);
+      } else if (/^insert(?:\s|$)/i.test(codeText)) {
         const kwEnd = codeStart + 6;
         push(codeStart, kwEnd, "keyword");
         tokenizeExpr(kwEnd, codeEnd);

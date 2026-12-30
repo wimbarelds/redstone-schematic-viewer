@@ -198,7 +198,7 @@ build:
       {
         id: "redstone-states",
         title: "Redstone states",
-        hint: "repeaters, comparators, dust, torches, pistons, bulbs and lamps",
+        hint: "repeaters, comparators, dust, torches, hoppers, pistons, bulbs and lamps",
         blocks: [
           {
             kind: "p",
@@ -211,6 +211,7 @@ build:
               "**Comparator:** `Cm:w-` subtracts; `Cm:w` or `Cm:w=` compares. Add `*` when powered (`Cm:w*`, `Cm:w-*`).",
               "**Redstone dust:** unpowered unless given a level: `R:*7` is power 7 and `R:*` is 15.",
               "**Redstone torch:** lit by default (`Rt:u`, `Rt:e`, or with `*`); add `-` when unlit (`Rt:u-`, `Rt:e-`).",
+              "**Hopper:** add `-` when redstone disables it (`H:d-`, `H:e-`).",
               "**Powered / triggered (`*`):** means on, powered, extended, or triggered for a lever, button, powered rail, piston (`Sp:e*`), dropper, dispenser, or crafter (`Dr:e*`, `Ds:e*`, `Cr:e*`). A piston facing a `piston_head` is also drawn extended automatically.",
               "**Piston head:** `Ph:e` faces east; add `s` for sticky (`Ph:es`). Facing and sticky type are inferred from an adjacent piston when omitted.",
               "**Copper bulb, redstone lamp & note block:** lit or powered with `*` (`Cb:*`, `L:*`, `N:*`).",
@@ -439,7 +440,7 @@ build:
         items: [
           "`build:` is the root scene — a schematic needs a `build:` to place anything. That is also where a single slice goes. A file without a `build:` only defines parts for other files to import, shown next to each other in the Viewer.",
           '`insert` places a local named slice, shape or subcomponent, an imported schematic or part, or one block: a symbol of the legend or a Minecraft block ID (`insert S { repeat: { x: 6, z: 4 } }`, `insert Rp:e2`, `insert "smooth_stone"`).',
-          '`as "..."` is a label for the list of parts and the Composer. `slice "strip"` only defines a slice, for an `insert` to place, while `slice as "strip"` places it right there, with the same options as an `insert`.',
+          '`as "..."` is a label for the list of parts and for Build. `slice "strip"` only defines a slice, for an `insert` to place, while `slice as "strip"` places it right there, with the same options as an `insert`.',
           '`insert "air"` with `overlap: replace` clears blocks, whatever the `overlap-mode`.',
         ],
       },
@@ -480,9 +481,38 @@ build:
         ],
       },
       {
+        id: "conditions",
+        title: "Placing something only sometimes",
+        hint: "if (...):, else-if (...):, else:",
+        blocks: [
+          {
+            kind: "ul",
+            items: [
+              "What is indented below `if (condition):` is only placed when the condition is true. It can hold every `insert`, `slice` and `shape` that a `build:` or `subcomponent` can, and another `if`.",
+              "`else-if (condition):` and `else:` come right after it. Only the first branch that fits is placed.",
+              "The condition is `true` or `false`, such as a checkbox of `params:`, or a comparison (`width > 16 && !flat`). It is read once, so `repeat-index` is not known in it.",
+              'To only pick another block, part or number, `a ? b : c` is shorter: `insert flat ? "slab" : "stone"`.',
+            ],
+          },
+          {
+            kind: "code",
+            caption: "A lamp or a torch on a post, or neither",
+            source: `params:
+  light = "lamp" { options: ["lamp", "torch", "none"] }
+
+build:
+  insert "oak_fence" { repeat: { y: 3 } }
+  if (light == "lamp"):
+    insert "sea_lantern" { at: [0, 3, 0] }
+  else-if (light == "torch"):
+    insert "torch" { at: [0, 3, 0] }`,
+          },
+        ],
+      },
+      {
         id: "overlaps",
-        title: "Overlaps & non-interactive layers",
-        hint: "overlap, overlap-mode, repeat-overlap, interactive: false",
+        title: "Overlaps & locked parts",
+        hint: "overlap, overlap-mode, repeat-overlap, locked: true",
         blocks: [
           {
             kind: "ul",
@@ -490,7 +520,7 @@ build:
               "`overlap: error | replace | keep` (default `error`) controls what happens when blocks collide.",
               "`overlap-mode: bounding-box | non-air` (default `bounding-box`) chooses whether air inside a part's box counts as a collision.",
               "`repeat-overlap` sets the overlap policy between repeated copies of the same `insert`.",
-              "`interactive: false` on a `slice` or an `insert` lets the pointer pass through to what is behind it — handy for glass walls.",
+              "`locked: true` on a `slice` or an `insert` lets the pointer pass through to what is behind it — handy for glass walls. The lock in the list of parts does the same for as long as the schematic is open, without changing the text.",
             ],
           },
         ],

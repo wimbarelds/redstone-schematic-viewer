@@ -1,0 +1,184 @@
+/* What a slice is edited with, below the tree of parts: the blocks to put in it, and what can be set about the cells. */
+#slice-tools {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: var(--blocks-height, 72%);
+  min-height: 290px;
+  max-height: calc(100% - 100px);
+}
+#block-menu {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 6px;
+
+  > input {
+    flex: none;
+    margin-bottom: 6px;
+  }
+}
+.block-tabs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+
+  [role="tab"] {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 7px;
+
+    &:not([aria-selected="true"]) span {
+      display: none;
+    }
+  }
+  :is(img, svg) {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+}
+.slots {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 2px;
+  align-content: start;
+  min-height: 0;
+  padding: 6px 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+
+  > p {
+    grid-column: 1 / -1;
+    margin: 4px;
+  }
+}
+.slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 42px;
+  padding: 0;
+
+  &:hover {
+    background: var(--button-hover);
+    border-color: var(--grip);
+  }
+  &[aria-pressed="true"] {
+    background: var(--accent-tint-strong);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  img {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+  }
+  /* What it is called in the text. */
+  b {
+    position: absolute;
+    right: 2px;
+    bottom: 0;
+    font: 600 12px var(--font-code);
+    text-shadow:
+      0 0 2px #000,
+      0 0 2px #000,
+      0 1px 2px #000;
+  }
+}
+.slot-empty {
+  width: 18px;
+  height: 18px;
+  border: 1px dashed var(--muted);
+  border-radius: 3px;
+}
+
+#symbol-dialog {
+  header {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 10px;
+
+    img {
+      width: 32px;
+      height: 32px;
+    }
+    small {
+      display: block;
+    }
+  }
+  small {
+    font-size: 12px;
+  }
+}
+.symbol-options {
+  display: grid;
+  gap: 2px;
+
+  button {
+    display: grid;
+    grid-template-columns: 38px 74px minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+    padding: 5px 8px;
+    background: none;
+    border-color: transparent;
+    text-align: left;
+
+    &:hover {
+      background: var(--tint);
+    }
+    &[aria-pressed="true"] {
+      background: var(--accent-tint);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+  }
+  code {
+    font: 600 14px var(--font-code);
+  }
+}
+.symbol-fit {
+  --score: 0%;
+
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+
+  i {
+    height: 4px;
+    background: linear-gradient(var(--axis-y) 0 0) 0 / var(--score) 100% no-repeat
+      var(--tint-strong);
+    border-radius: 2px;
+  }
+  &.fair i {
+    background-image: linear-gradient(var(--warn) 0 0);
+  }
+  &.poor i {
+    background-image: linear-gradient(var(--danger) 0 0);
+  }
+}
+.symbol-own {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+
+  input {
+    width: 74px;
+    font: 600 13px var(--font-code);
+  }
+  button {
+    margin-left: auto;
+  }
+}

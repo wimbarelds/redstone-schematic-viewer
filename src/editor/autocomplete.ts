@@ -1,6 +1,7 @@
 // Floating autocomplete popup anchored directly to CanvasEditor's exact caret coordinates.
 // Supports both standard flat completion lists and a grouped per-property blockstate popover
 // inside `slice` pipe cells (with Tab switching between base and `+rider` when a rider is present).
+import { setTip } from "../ui/tips";
 import { applyCellProperty, type PropertySpec } from "../language/cell-props";
 import {
   getCompletions,
@@ -281,7 +282,7 @@ export function attachAutocomplete(
 
       const kbd = document.createElement("kbd");
       kbd.textContent = "Tab";
-      kbd.title = "Press Tab to switch between base block and +rider";
+      setTip(kbd, "Press Tab to switch between base block and +rider");
 
       tabBar.append(makeTab(baseSeg, !seg.isRider), makeTab(riderSeg, seg.isRider), kbd);
       frag.append(tabBar);
@@ -348,7 +349,7 @@ export function attachAutocomplete(
         const nameEl = document.createElement("span");
         nameEl.className = "ac-prop-name";
         nameEl.textContent = prop.name;
-        if (prop.shorthand) nameEl.title = "Uses compact shorthand notation";
+        if (prop.shorthand) setTip(nameEl, "Uses compact shorthand notation");
 
         const pillsEl = document.createElement("div");
         pillsEl.className = `ac-pills${prop.numericGrid ? " is-num-grid" : ""}`;
@@ -361,7 +362,7 @@ export function attachAutocomplete(
           const isFocused = navRow === thisRow && navCol === colIdx;
           btn.className = `ac-pill${isActive ? " is-active" : ""}${isFocused ? " is-focused" : ""}`;
           btn.textContent = opt.label;
-          if (opt.title) btn.title = opt.title;
+          if (opt.title) setTip(btn, opt.title);
           btn.addEventListener("mousedown", (e) => {
             e.preventDefault();
             navRow = thisRow;

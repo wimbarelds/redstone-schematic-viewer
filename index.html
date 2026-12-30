@@ -16,51 +16,45 @@
     <title>Redstone TextSchematics</title>
   </head>
   <!-- "starting" goes once there is something to show. -->
-  <body class="starting" data-route="viewer">
+  <body class="starting" data-route="viewer" data-mode="source">
     <script src="/first-paint.js"></script>
     <header class="topbar">
-      <div class="topbar-brand">
-        <a class="brand-title" href="%BASE_URL%browse">Redstone TextSchematics</a>
-        <nav class="route-nav" aria-label="Pages">
-          <a id="nav-browse" href="%BASE_URL%browse">
+      <a class="brand-title" href="%BASE_URL%browse">Redstone TextSchematics</a>
+      <!-- The pages, one for each schematic that is open: see schematic-tabs.ts. -->
+      <nav class="page-tabs" aria-label="Open schematics">
+        <div id="page-tabs" role="tablist" aria-label="Open schematics">
+          <a id="nav-browse" class="page-tab" role="tab" href="%BASE_URL%browse">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
             </svg>
-            Browse
+            <span>Browse</span>
           </a>
-          <!-- Two ways to work on the schematic that is open. -->
-          <div class="mode-switch">
-            <a id="nav-viewer" href="%BASE_URL%viewer">Viewer</a>
-            <a id="nav-compose" href="%BASE_URL%compose">Composer</a>
-          </div>
-        </nav>
-      </div>
+        </div>
+        <button id="new-build" type="button" aria-label="New schematic" data-tip="New schematic">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+      </nav>
       <div class="topbar-actions">
-        <!-- Next to the others, but for a phone, where they are in a menu. -->
-        <div id="more-actions" popover>
-          <button
-            id="new-build"
-            type="button"
-            popovertarget="more-actions"
-            popovertargetaction="hide"
-          >
-            New build
+        <div class="history-buttons" role="group" aria-label="History">
+          <button id="undo" type="button" aria-label="Undo" data-tip="Undo" data-keys="Ctrl+Z">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 5 3.500 9.500 8 14M4 9.500h10a5 5 0 0 1 0 10h-3" />
+            </svg>
           </button>
           <button
-            id="export-zip"
+            id="redo"
             type="button"
-            title="Download your library as a zip"
-            popovertarget="more-actions"
-            popovertargetaction="hide"
+            aria-label="Redo"
+            data-tip="Redo"
+            data-keys="Ctrl+Shift+Z"
           >
-            Export zip
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M16 5l4.500 4.500L16 14M20 9.500H10a5 5 0 0 0 0 10h3" />
+            </svg>
           </button>
         </div>
         <button id="save-local" type="button">Save<span>&nbsp;to library</span></button>
         <button id="account" type="button" aria-haspopup="dialog" hidden>Sign in</button>
-        <button id="more" type="button" popovertarget="more-actions" aria-label="More" title="More">
-          ⋯
-        </button>
       </div>
     </header>
     <main>
@@ -105,7 +99,7 @@
             id="browse-search"
             type="search"
             placeholder="Search by name, category, tag, author or block"
-            title="Enter opens the first result"
+            data-tip="Enter opens the first result"
             aria-label="Search schematics"
           />
           <label class="browse-sort muted"
@@ -139,7 +133,12 @@
           role="tabpanel"
           aria-labelledby="tab-curated"
         >
-          <div id="browse-chosen" class="chips"></div>
+          <div class="results-head">
+            <div id="browse-chosen" class="chips"></div>
+            <button id="export-zip" type="button" data-tip="Download your library as a zip" hidden>
+              Export zip
+            </button>
+          </div>
           <div id="browse-grid" class="tiles"></div>
           <div id="browse-loader" class="loader" role="status" aria-label="Loading">
             <div class="loader-cube"><i></i><i></i><i></i></div>
@@ -147,175 +146,282 @@
           </div>
         </div>
       </section>
-      <section id="composer-left" class="compose-only">
-        <div class="panel-head">
-          <h1>Outliner</h1>
-          <button id="open-add-modal" type="button" class="primary-btn">+ Add component</button>
+      <section id="side-panel" aria-label="The schematic that is open">
+        <div class="mode-row">
+          <!-- Two ways to work on the schematic that is open. -->
+          <div id="mode-switch" class="segments" role="group" aria-label="How to work on it">
+            <button type="button" data-mode="source">Source</button>
+            <button type="button" data-mode="build">Build</button>
+          </div>
         </div>
-        <div id="outliner" class="outliner"></div>
-      </section>
-      <section id="viewer-left" class="viewer-only">
         <div class="panel-head">
           <h1 id="schematic-name"></h1>
         </div>
-        <div id="schematic-facts" class="schematic-facts muted"></div>
-        <div id="schematic-tags" class="chips" role="group" aria-label="Tags"></div>
-        <div id="schematic-description" hidden></div>
+        <div class="source-only">
+          <div id="schematic-facts" class="schematic-facts muted"></div>
+          <div id="schematic-tags" class="chips" role="group" aria-label="Tags"></div>
+          <div id="schematic-description" hidden></div>
+        </div>
         <div id="variants" class="variants" hidden></div>
-        <div id="schematic-actions" class="schematic-actions" hidden></div>
-        <div class="panel-head source-head">
+        <div id="schematic-actions" class="schematic-actions"></div>
+        <div class="panel-head source-head source-only">
           <h2>Source</h2>
-          <button id="format" type="button" title="Align slice tables and legend">Format</button>
+          <button
+            id="show-changes"
+            type="button"
+            data-tip="What is different from the saved version"
+            aria-pressed="false"
+            aria-controls="source-changes"
+            hidden
+          >
+            Changes
+          </button>
+          <button id="format" type="button" data-tip="Align slice tables and legend">Format</button>
           <button
             class="help-button"
             type="button"
             popovertarget="help"
             aria-label="How to read and write a schematic"
-            title="How to read and write a schematic"
+            data-tip="How to read and write a schematic"
           >
             ?
           </button>
         </div>
-        <div id="viewer-source-slot">
+        <div id="source-slot" class="source-only">
           <textarea id="source" spellcheck="false" aria-label="Schematic text"></textarea>
+        </div>
+        <div
+          id="source-changes"
+          class="source-only"
+          role="region"
+          tabindex="0"
+          aria-label="What is different from the saved version"
+          hidden
+        ></div>
+        <div id="build-panel" class="build-only">
+          <div class="panel-head source-head">
+            <h2 id="build-parts-title">Parts</h2>
+            <button id="open-add-modal" type="button">Add part</button>
+          </div>
+          <div id="build-tree" role="tree" aria-labelledby="build-parts-title"></div>
+          <div
+            id="blocks-divider"
+            class="divider across"
+            role="separator"
+            tabindex="0"
+            aria-controls="slice-tools"
+            aria-label="Resize the blocks"
+            data-tip="Drag to resize"
+            data-more="Double click to reset"
+          ></div>
+          <div id="slice-tools">
+            <div id="block-menu" role="group" aria-label="Blocks"></div>
+            <div
+              id="cell-divider"
+              class="divider across"
+              role="separator"
+              tabindex="0"
+              aria-controls="cell-details"
+              aria-label="Resize what is set about the cells"
+              data-tip="Drag to resize"
+              data-more="Double click to reset"
+            ></div>
+            <div id="cell-details" role="group" aria-label="The selected cells"></div>
+          </div>
         </div>
       </section>
       <div
         id="divider"
-        class="divider viewer-only"
+        class="divider"
         role="separator"
         tabindex="0"
-        aria-controls="viewer-left"
-        aria-label="Resize the source panel"
-        title="Drag to resize, double-click to reset"
+        aria-controls="side-panel"
+        aria-label="Resize the side panel"
+        data-tip="Drag to resize"
+        data-more="Double click to reset"
       ></div>
       <div id="stage-column">
         <section id="stage-panel">
           <div id="params-bar" class="bar" hidden></div>
           <p id="parts-note" class="muted" hidden>There is no build:, so these are its parts.</p>
-          <div id="stage">
-            <canvas id="canvas" tabindex="0"></canvas>
-            <div id="overlay"></div>
-            <div id="stage-loader" class="loader" role="status" aria-label="Loading">
-              <div class="loader-cube"><i></i><i></i><i></i></div>
-              <div class="loader-text"><b></b></div>
-            </div>
-            <div id="block-hud"></div>
-            <div id="flight" hidden>
-              <div class="crosshair"></div>
-              <div id="flight-escape">Press <kbd>Esc</kbd> to leave fly mode</div>
-              <div id="flight-hint" role="status">
-                Use <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move
-                <small><kbd>Space</kbd> up · <kbd>Shift</kbd> down · scroll to change speed</small>
+          <div id="work">
+            <section id="slice-editor" aria-label="The slice" hidden></section>
+            <div id="stage">
+              <canvas id="canvas" tabindex="0"></canvas>
+              <div id="overlay"></div>
+              <div id="messages" role="status"></div>
+              <div id="stage-loader" class="loader" role="status" aria-label="Loading">
+                <div class="loader-cube"><i></i><i></i><i></i></div>
+                <div class="loader-text"><b></b></div>
               </div>
-              <div id="flight-speed" class="done"></div>
-            </div>
-            <button
-              id="collapse"
-              class="viewer-only"
-              type="button"
-              aria-controls="viewer-left"
-            ></button>
-            <div id="view-buttons">
-              <div class="button-stack">
+              <div id="stage-corner">
+                <nav id="crumbs" class="build-only" aria-label="Where you are" hidden></nav>
+                <div id="block-hud"></div>
+              </div>
+              <div id="flight" hidden>
+                <div class="crosshair"></div>
+                <div id="flight-escape">Press <kbd>Esc</kbd> to leave fly mode</div>
+                <div id="flight-hint" role="status">
+                  Use <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move
+                  <small
+                    ><kbd>Space</kbd> up · <kbd>Shift</kbd> down · scroll to change speed</small
+                  >
+                </div>
+                <div id="flight-speed" class="done"></div>
+              </div>
+              <button id="collapse" type="button" aria-controls="side-panel"></button>
+              <div id="view-buttons">
+                <div class="button-stack" data-tip-side="left">
+                  <button
+                    id="settings-button"
+                    type="button"
+                    data-tip="Settings"
+                    aria-label="Settings"
+                    popovertarget="settings"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M10.300 3h3.400l.5 2.600 1.500.9 2.500-.9 1.700 2.900-2 1.700v1.700l2 1.700-1.700 2.900-2.500-.9-1.500.9-.5 2.600h-3.400l-.5-2.600-1.500-.9-2.500.9-1.700-2.900 2-1.700v-1.700l-2-1.700 1.700-2.900 2.500.9 1.500-.9z"
+                      />
+                      <circle cx="12" cy="11.1" r="3" />
+                    </svg>
+                  </button>
+                  <button
+                    id="maximize"
+                    type="button"
+                    data-tip="Fill the window"
+                    aria-label="Fill the window"
+                    aria-pressed="false"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+                    </svg>
+                  </button>
+                  <button
+                    id="parts-button"
+                    class="source-only"
+                    type="button"
+                    data-tip="Show and hide parts"
+                    aria-label="Show and hide parts"
+                    aria-controls="parts"
+                    aria-expanded="false"
+                    hidden
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M12 3.500 3 8l9 4.500L21 8zM3 12l9 4.500 9-4.500M3 16l9 4.500 9-4.500"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <section id="parts" class="source-only" aria-label="Parts" hidden>
+                <header>
+                  <h2>Parts</h2>
+                  <button id="parts-show-all" type="button" disabled>Show all</button>
+                  <button id="parts-hide-all" type="button">Hide all</button>
+                </header>
+                <div id="parts-tree"></div>
+              </section>
+              <section
+                id="part-details"
+                class="build-only"
+                aria-label="The part that is selected"
+                hidden
+              ></section>
+              <div id="stage-tools" class="toolbar" role="toolbar" aria-label="View">
                 <button
-                  id="settings-button"
+                  id="focus"
                   type="button"
-                  title="Settings"
-                  aria-label="Settings"
-                  popovertarget="settings"
+                  aria-label="Focus"
+                  data-tip="Focus on what is selected, or on all of it"
+                  data-keys="F"
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path
-                      d="M10.300 3h3.400l.5 2.600 1.500.9 2.500-.9 1.700 2.900-2 1.700v1.700l2 1.700-1.700 2.900-2.500-.9-1.500.9-.5 2.600h-3.400l-.5-2.600-1.500-.9-2.500.9-1.700-2.900 2-1.700v-1.700l-2-1.700 1.700-2.900 2.500.9 1.500-.9z"
-                    />
-                    <circle cx="12" cy="11.1" r="3" />
-                  </svg>
-                </button>
-                <button
-                  id="maximize"
-                  type="button"
-                  title="Fill the window"
-                  aria-label="Fill the window"
-                  aria-pressed="false"
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
-                  </svg>
-                </button>
-                <button
-                  id="parts-button"
-                  class="viewer-only"
-                  type="button"
-                  title="Show and hide parts"
-                  aria-label="Show and hide parts"
-                  aria-controls="parts"
-                  aria-expanded="false"
-                  hidden
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      d="M12 3.500 3 8l9 4.500L21 8zM3 12l9 4.500 9-4.500M3 16l9 4.500 9-4.500"
+                      d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6"
                     />
                   </svg>
+                  <span>Focus</span>
                 </button>
-              </div>
-              <div class="button-stack">
-                <button id="angle" type="button" title="Reset view" aria-label="Reset view">
+                <button id="angle" type="button" aria-label="Reset" data-tip="Reset the view">
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M4 4v6h6M4.500 10a8 8 0 1 1-.4 4.500" />
                   </svg>
+                  <span>Reset</span>
                 </button>
-                <button
-                  id="flat"
-                  type="button"
-                  title="2D, seen head-on"
-                  aria-label="2D, seen head-on"
-                  aria-pressed="false"
-                >
-                  2D
+                <button id="side" type="button" data-tip="2D, seen head-on" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 5h16v14H4zM4 12h16M12 5v14" />
+                  </svg>
+                  <span>2D</span>
                 </button>
                 <button
                   id="fly"
                   type="button"
-                  title="Fly through the build"
-                  aria-label="Fly through the build"
+                  aria-label="Fly"
+                  data-tip="Fly through the build"
                   aria-pressed="false"
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M3 11 21 3l-8 18-2-8z" />
                   </svg>
+                  <span>Fly</span>
+                </button>
+                <button
+                  id="pins"
+                  type="button"
+                  aria-label="Pins"
+                  data-tip="Show the numbers of notes on blocks"
+                  aria-pressed="true"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M12 21s-6.500-6-6.500-11a6.500 6.500 0 0 1 13 0C18.500 15 12 21 12 21zM12 7.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5"
+                    />
+                  </svg>
+                  <span>Pins</span>
+                </button>
+                <div class="tool-range">
+                  <button
+                    id="layer-mode"
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    popovertarget="layer-modes"
+                    data-tip="Which layers to show"
+                    aria-label="Which layers to show"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M12 3.500 3 8l9 4.500L21 8zM3 12l9 4.500 9-4.500M3 16l9 4.500 9-4.500"
+                      />
+                    </svg>
+                  </button>
+                  <input id="layer" type="range" min="0" step="1" aria-label="Layer" />
+                  <output id="layer-text" for="layer"></output>
+                </div>
+                <div class="tool-range">
+                  <label for="explode">Explode</label>
+                  <input id="explode" type="range" min="0" max="100" step="1" value="0" />
+                  <output id="explode-text" for="explode">0%</output>
+                </div>
+              </div>
+              <div id="layer-modes" popover role="menu" aria-label="Which layers to show">
+                <button type="button" role="menuitemradio" data-layers="all">All layers</button>
+                <button type="button" role="menuitemradio" data-layers="single">
+                  Only this layer
+                </button>
+                <button type="button" role="menuitemradio" data-layers="above">
+                  This layer and above
+                </button>
+                <button type="button" role="menuitemradio" data-layers="below">
+                  This layer and below
                 </button>
               </div>
             </div>
-            <section id="parts" class="viewer-only" aria-label="Parts" hidden>
-              <header>
-                <h2>Parts</h2>
-                <button id="parts-show-all" type="button" disabled>Show all</button>
-                <button id="parts-hide-all" type="button">Hide all</button>
-              </header>
-              <div id="parts-tree"></div>
-            </section>
-            <div id="layers-bar" class="bar viewer-only" hidden>
-              <select id="layer-mode" aria-label="Which layers to show">
-                <option value="all">All layers</option>
-                <option value="single">Single layer</option>
-                <option value="above">Layers above</option>
-                <option value="below">Layers below</option>
-              </select>
-              <div id="layer-stepper" class="stepper" hidden>
-                <button id="layer-down" type="button" aria-label="One layer down">−</button>
-                <input id="layer" type="number" min="0" step="1" aria-label="Layer" />
-                <button id="layer-up" type="button" aria-label="One layer up">+</button>
-              </div>
-              <output id="layer-text" class="muted" for="layer"></output>
-            </div>
           </div>
           <div id="settings" popover role="dialog" aria-label="Settings">
-            <label
-              ><input id="badges" type="checkbox" checked />
-              <span>Notes<small class="muted">Frames and numbers on blocks</small></span></label
-            >
             <label
               ><input id="hitboxes" type="checkbox" />
               <span>Hitboxes<small class="muted">Of mobs and minecarts</small></span></label
@@ -340,14 +446,16 @@
               ></label
             >
             <label
-              title="How much darker the sides of blocks are than the top. 100% is like in the game."
+              data-tip="How much darker the sides of blocks are than the top"
+              data-more="100% is like in the game"
             >
               <span>Side shading</span>
               <input id="side-shading" type="range" min="0" max="150" step="10" value="100" />
               <output id="side-shading-text" for="side-shading"></output>
             </label>
             <label
-              title="How dark it is in the corners where blocks meet. 100% is like in the game."
+              data-tip="How dark it is in the corners where blocks meet"
+              data-more="100% is like in the game"
             >
               <span>Corner shading</span>
               <input id="corner-shading" type="range" min="0" max="150" step="10" value="100" />
@@ -376,21 +484,31 @@
               ></label>
             </fieldset>
           </div>
-          <div id="info" class="muted" role="status"></div>
-          <div id="messages" role="status"></div>
         </section>
         <div
           id="details-divider"
-          class="divider viewer-only"
+          class="divider across"
           role="separator"
           tabindex="0"
           aria-controls="details"
-          aria-label="Resize the notes and materials"
-          title="Drag to resize, double-click to reset"
+          aria-label="Resize the panel below"
+          data-tip="Drag to resize"
+          data-more="Double click to reset"
         ></div>
-        <section id="details" class="viewer-only" aria-label="Notes and materials">
+        <section id="details" aria-label="More about it">
           <div class="details-head">
             <div id="details-tabs" class="tabs" role="tablist" aria-label="What to show">
+              <button
+                type="button"
+                role="tab"
+                id="tab-inside"
+                class="build-only"
+                data-tab="inside"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                Parts
+              </button>
               <button type="button" role="tab" id="tab-notes" data-tab="notes" aria-selected="true">
                 Notes
               </button>
@@ -405,39 +523,20 @@
                 Materials
               </button>
             </div>
+            <span id="ribbon-title" class="muted" hidden></span>
             <span id="materials-total" class="muted" hidden></span>
           </div>
+          <div id="ribbon" role="tabpanel" aria-labelledby="tab-inside" hidden></div>
           <div id="notes" role="tabpanel" aria-labelledby="tab-notes" tabindex="0"></div>
           <div id="materials" role="tabpanel" aria-labelledby="tab-materials" hidden></div>
         </section>
       </div>
-      <section id="composer-right" class="compose-only">
-        <div class="panel-head">
-          <h1>Inspector</h1>
-          <button id="format-compose" type="button" title="Align slice tables and legend">
-            Format
-          </button>
-        </div>
-        <div id="inspector"></div>
-        <div class="panel-head source-head">
-          <h2>Source</h2>
-          <button
-            class="help-button"
-            type="button"
-            popovertarget="help"
-            aria-label="How to read and write a schematic"
-            title="How to read and write a schematic"
-          >
-            ?
-          </button>
-        </div>
-        <div id="compose-source-slot"></div>
-      </section>
     </main>
+    <div id="info" role="status"></div>
     <dialog id="add-dialog" aria-labelledby="add-dialog-title">
       <div class="add-dialog-shell">
         <header class="tiles-head">
-          <h2 id="add-dialog-title">Add component</h2>
+          <h2 id="add-dialog-title">Add a part</h2>
           <div id="add-tabs" class="tabs" role="tablist" aria-label="What to add">
             <button
               type="button"
@@ -486,7 +585,7 @@
                 type="button"
                 id="add-preview-reset"
                 class="add-preview-reset"
-                title="Reset preview camera"
+                data-tip="Reset preview camera"
               >
                 Reset
               </button>
@@ -541,7 +640,7 @@
         <h2 id="unsaved-title">You have unsaved changes</h2>
         <p id="unsaved-text"></p>
         <div class="dialog-actions">
-          <button value="keep">Keep editing</button>
+          <button value="keep">Keep it</button>
           <button value="discard" class="danger-btn">Discard changes</button>
         </div>
       </form>
@@ -558,7 +657,7 @@
         <header class="help-head">
           <h2 id="help-title">Text schematic guide</h2>
           <div class="help-actions">
-            <button id="copy-help" type="button" title="Copy the full guide as Markdown">
+            <button id="copy-help" type="button" data-tip="Copy the full guide as Markdown">
               Copy Markdown
             </button>
             <a
@@ -566,7 +665,7 @@
               href="%BASE_URL%help"
               target="schematic-help"
               aria-label="Open in new window"
-              title="Open in new window"
+              data-tip="Open in new window"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />

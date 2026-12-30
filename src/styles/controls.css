@@ -8,10 +8,8 @@
 }
 /* A title that is there for order rather than to be read. */
 .small-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--muted);
 }
 
@@ -71,13 +69,25 @@
 .segments {
   display: flex;
   flex-wrap: wrap;
-  overflow: hidden;
-  border: 1px solid var(--line);
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg);
   border-radius: var(--radius);
 
   button {
+    flex: 1 0 auto;
+    background: none;
     border: 0;
-    border-radius: 0;
+    border-radius: var(--radius-s);
+    color: var(--muted);
+
+    &:hover {
+      color: var(--text);
+    }
+    &[aria-pressed="true"] {
+      background: var(--button-hover);
+      color: var(--text);
+    }
   }
 }
 
@@ -121,34 +131,6 @@
   }
 }
 
-/* A number between a minus and a plus. */
-.stepper {
-  display: flex;
-
-  button {
-    width: 30px;
-    padding: 0;
-    font-size: 16px;
-    line-height: 1;
-  }
-  button:first-child {
-    border-radius: var(--radius-s) 0 0 var(--radius-s);
-  }
-  button:last-child {
-    border-radius: 0 var(--radius-s) var(--radius-s) 0;
-  }
-  input[type="number"] {
-    width: 48px;
-    border-width: 1px 0;
-    border-radius: 0;
-    text-align: center;
-    appearance: textfield;
-  }
-  input::-webkit-inner-spin-button {
-    display: none;
-  }
-}
-
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -172,17 +154,12 @@
   border-radius: 8px;
   background: var(--accent-tint-strong);
   color: var(--accent);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 12px;
 
   &.count {
     border-radius: 10px;
     background: var(--tint-strong);
     color: var(--muted);
-    font-size: 11px;
-    letter-spacing: normal;
-    text-transform: none;
   }
 }
 

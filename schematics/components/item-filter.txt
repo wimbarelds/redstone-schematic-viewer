@@ -27,12 +27,13 @@ legend:
 
 build:
   slice as "filter" { plane: xy }:
-    | H:e 1                     | C:e=* | R:*2 | R:*1 | . |
-    | H:d                       | S     | S    | S    | R |
-    | H[facing={output-facing}] | T:w   | S    | r:w  | S |
-    | H[facing={output-facing}] | .     | .    | S    | . |
+    | H:e 1                       | C:e=* | R:*2 | R:*1 | . |
+    | H:d-                        | S     | S    | S    | R |
+    | H:-[facing={output-facing}] | T:w   | S    | r:w  | S |
+    | H[facing={output-facing}]   | .     | .    | S    | . |
 
-  insert "item_frame:u=" + target as "item-frame" { at: [0, 4, 0], repeat: { x: add-itemframe ? 1 : 0 } }
+  if (add-itemframe):
+    insert "item_frame:u=" + target as "item-frame" { at: [0, 4, 0] }
 
 notes:
   1 = { inventory: [target + ":" + filter-amount, filter, filter, filter, filter] } Filter hopper: the item to sort, plus 4 slots with 1 filter item

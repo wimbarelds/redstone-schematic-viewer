@@ -14,7 +14,7 @@ export const PLACING = [
   "overlap",
   "overlap-mode",
 ];
-const PLACED = [...PLACING, "interactive"];
+const PLACED = [...PLACING, "locked"];
 /** What a shape is drawn with. */
 export const LOOK = ["plane", "block", "fill", "border", "diagonals"];
 const CONTAINER = ["stack", "overlap", "overlap-mode"];
@@ -35,6 +35,8 @@ export type HasOptions = keyof typeof OPTIONS;
 function problemWith(of: HasOptions, key: string): string | undefined {
   const known = OPTIONS[of];
   if (known.includes(key)) return undefined;
+  if (key === "interactive" && known.includes("locked"))
+    return '"interactive: false" is now written as "locked: true".';
   if (of === "punch" && (key === "block" || key === "fill"))
     return "a punch only takes a border, which goes around the hole.";
   return `${of} has no option "${key}" (it has ${known.join(", ")}).`;

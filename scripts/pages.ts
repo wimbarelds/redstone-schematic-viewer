@@ -54,7 +54,8 @@ export function listPages(): PageInfo[] {
     { path: "index", description: ABOUT },
     { path: "browse", title: "Browse", description: ABOUT },
     { path: "viewer", title: "Viewer", description: ABOUT },
-    { path: "compose", title: "Composer", description: ABOUT },
+    // The Composer was a page of its own, which links can still go to.
+    { path: "compose", title: "Build", description: ABOUT },
     // For what people share, which is after the question mark.
     { path: "community", title: "Community", description: "Redstone builds that people share." },
     // For every address without a file, such as one with a slash at the end or a schematic that has moved.

@@ -1,4 +1,5 @@
-// What the app has to say, below the scene: good news for a moment, and what went wrong until it is closed.
+// What the app has to say, at the bottom of the window: good news for a moment, and what went wrong until it is closed.
+import { setTip } from "../ui/tips";
 import { element } from "../ui/elements";
 
 /** How long good news stays, in milliseconds. */
@@ -11,12 +12,12 @@ export function createStatus(node: HTMLElement) {
 
   function show(text: string, ...more: HTMLElement[]) {
     clearTimeout(timer);
-    node.classList.toggle("error", more.length > 0);
+    node.classList.toggle("failed", more.length > 0);
     node.replaceChildren(element("span", text), ...more);
   }
   const clear = () => {
     clearTimeout(timer);
-    node.classList.remove("error");
+    node.classList.remove("failed");
     node.replaceChildren();
   };
 
@@ -30,7 +31,8 @@ export function createStatus(node: HTMLElement) {
     fail(problem: unknown) {
       const close = element("button", "✕");
       close.type = "button";
-      close.ariaLabel = close.title = "Close";
+      close.ariaLabel = "Close";
+      setTip(close, "Close");
       close.addEventListener("click", clear);
       show(problem instanceof Error ? problem.message : String(problem), close);
     },

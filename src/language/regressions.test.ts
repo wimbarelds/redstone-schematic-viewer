@@ -1130,18 +1130,22 @@ build:
   it("marks the blocks of a slice or an insert that the pointer goes through", () => {
     const { cells, errors } = run(`legend:
   G = glass
-slice "wall" { plane: xy, interactive: false }:
+slice "wall" { plane: xy, locked: true }:
   | G |
 build:
   insert "wall"
-  insert "wall" { at: [1, 0, 0], interactive: true }
-  insert "stone" { at: [2, 0, 0], interactive: false, rotate: 90cw }
+  insert "wall" { at: [1, 0, 0], locked: false }
+  insert "stone" { at: [2, 0, 0], locked: true, rotate: 90cw }
   insert "stone" { at: [3, 0, 0] }
 `);
     expect(errors).toEqual([]);
-    expect(cells.map(({ cell }) => cell.interactive)).toEqual([false, true, false, undefined]);
-    const wrong = run('build:\n  insert "stone" { interactive: 3 }\n');
-    expect(wrong.errors[0]?.message).toMatch(/interactive must be true or false/);
+    expect(cells.map(({ cell }) => cell.locked)).toEqual([true, false, true, undefined]);
+    const wrong = run('build:\n  insert "stone" { locked: 3 }\n');
+    expect(wrong.errors[0]?.message).toMatch(/locked must be true or false/);
+    const old = run('build:\n  insert "stone" { interactive: false }\n');
+    expect(old.errors.map(({ message }) => message)).toEqual([
+      'Line 2: "interactive: false" is now written as "locked: true".',
+    ]);
   });
 
   it("takes the side that the top of a crafter faces as a second letter", () => {

@@ -81,10 +81,10 @@ subcomponent "bartering":
     | . | G         | G      | .      | .      | H:w     | Ps     | G      | .    |
 
   slice as "gold" { plane: zy, at: [1, 7, 3] }:
-    | Ch:ws | Ch:wn | .     |
-    | H:s   | Ch:ws | Ch:wn |
-    | Ch:ws | Ch:wn | H:n   |
-    | H:s   | Ch:ws | Ch:wn |
+    | .     | .     | .     |
+    | .     | .     | .     |
+    | .     | .     | .     |
+    | .     | Ch:ws | Ch:wn |
     | Ch:ws | Ch:wn | H:n   |
 
   insert "iron_trapdoor:w" { at: [1, 7, 1], repeat: { z: 2 } }
@@ -140,12 +140,12 @@ subcomponent "filter" { overlap: replace, overlap-mode: non-air }:
   }
 
   slice as "chests" { plane: zy }:
-    | .           | Ch:ws | Ch:wn | H:n |
-    | .           | Ch:ws | Ch:wn | .   |
-    | .           | Ch:ws | Ch:wn | .   |
-    | .           | Ch:ws | Ch:wn | H:n |
-    | .           | Ch:ws | Ch:wn | H:n |
-    | If:u={item} | Ch:ws | Ch:wn | H:n |
+    | .           | Ch:ws | Ch:wn | H:n- |
+    | .           | Ch:ws | Ch:wn | .    |
+    | .           | Ch:ws | Ch:wn | .    |
+    | .           | Ch:ws | Ch:wn | H:n  |
+    | .           | Ch:ws | Ch:wn | H:n  |
+    | If:u={item} | Ch:ws | Ch:wn | H:n  |
 
 subcomponent "far-filter" { overlap: replace, overlap-mode: non-air }:
   params:
@@ -166,12 +166,12 @@ subcomponent "far-filter" { overlap: replace, overlap-mode: non-air }:
   insert "air" as "hopper-gap" { at: [0, 3, 4], repeat: { y: 2 } }
 
   slice as "chests" { plane: zy, at: [0, 0, 4] }:
-    | H:s | H:s | H:s | H:s | Ch:ws | Ch:wn | .           |
-    | .   | .   | .   | H:s | Ch:ws | Ch:wn | .           |
-    | .   | .   | .   | H:s | Ch:ws | Ch:wn | .           |
-    | .   | .   | .   | H:s | Ch:ws | Ch:wn | .           |
-    | .   | .   | .   | H:s | Ch:ws | Ch:wn | .           |
-    | .   | .   | .   | H:s | Ch:ws | Ch:wn | If:u={item} |
+    | H:s- | H:s | H:s | H:s | Ch:ws | Ch:wn | .           |
+    | .    | .   | .   | H:s | Ch:ws | Ch:wn | .           |
+    | .    | .   | .   | H:s | Ch:ws | Ch:wn | .           |
+    | .    | .   | .   | H:s | Ch:ws | Ch:wn | .           |
+    | .    | .   | .   | H:s | Ch:ws | Ch:wn | .           |
+    | .    | .   | .   | H:s | Ch:ws | Ch:wn | If:u={item} |
 
 # The same filter, with a crafter in place of its last hopper
 subcomponent "crafting-filter" { overlap: replace, overlap-mode: non-air }:
@@ -274,7 +274,7 @@ subcomponent "golems" { overlap: replace, overlap-mode: non-air }:
 
     | .  | Gp    | W     | .            | W       |
     | .  | Cc:ws | Cc:wn | Ch:w+Cg:e 9 | Ch:w 10 |
-    | .  | .     | .     | H:e          | H:e     |
+    | .  | .     | .     | H:e-         | H:e-    |
     | .  | .     | .     | Rt:e         | Rt:e    |
 
     | Gp | La    | W     | W            | W       |
@@ -291,6 +291,9 @@ subcomponent "golems" { overlap: replace, overlap-mode: non-air }:
 
   slice as "storage" { plane: zy, at: [4, 0, 4], repeat: { x: 2, y: 6 } }:
     | H:s | Ch:ws | Ch:wn |
+
+  # A torch of the sorting disables this one
+  insert "hopper:s-" { at: [4, 4, 4] }
 
   insert "item_frame:u=enchanted_book" { at: [4, 0, 7] }
   insert "item_frame:u=splash_potion[potion_contents=fire_resistance]" { at: [5, 0, 7] }

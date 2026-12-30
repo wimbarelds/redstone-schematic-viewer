@@ -232,7 +232,7 @@ subcomponent "crafting" { overlap: replace }:
     slots = [""]
 
   slice { plane: xy }:
-    | .    | Cm:e | H:d    | .    | .     | . |
+    | .    | Cm:e | H:d-   | .    | .     | . |
     | Dr:u | Dr:w | Cr:w 6 | S    | Cm:e- | . |
     | .    | .    | G      | G    | G     | R |
     | .    | Ob:u | S      | Rp:w | R     | S |
@@ -268,7 +268,7 @@ subcomponent "sorter" { overlap: replace, overlap-mode: non-air }:
   insert "reference" { at: [6, 3, 6], repeat: { z: 2 }, repeat-gap: { z: 1 } }
 
   slice as "bone-blocks" { plane: xy, at: [4, 0, 4], repeat: { z: 2 } }:
-    | .    | Cm:e | H:d    | .    | .      | .    |
+    | .    | Cm:e | H:d-   | .    | .      | .    |
     | Dr:u | Cr:w | Cr:w 5 | S    | Cm:e-* | .    |
     | .    | Ob:u | .      | G    | G      | R:*1 |
     | .    | .    | .      | .    | R      | S    |

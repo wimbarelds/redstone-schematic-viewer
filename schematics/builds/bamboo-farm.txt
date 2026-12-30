@@ -99,7 +99,8 @@ subcomponent "flying-machine-trigger" { overlap: replace, overlap-mode: non-air 
     | .    | G     | . |
 
   # The observer is 9 blocks from here, 1 too many for rails. A powered block next to the last rail does reach it
-  insert "smooth_stone" { at: [wingspan-left + 8, 3, 0], repeat: { x: wingspan-right > 5 ? 1 : 0 } }
+  if (wingspan-right > 5):
+    insert "smooth_stone" { at: [wingspan-left + 8, 3, 0] }
 
 # When the machine is back it opens the trapdoor. The walls below it change shape, which sends out the minecarts.
 # The walls would connect to a full block, and not change, so there is a slab next to them
@@ -118,7 +119,8 @@ subcomponent "minecart-trigger" { overlap: replace, overlap-mode: non-air }:
   insert "smooth_stone_slab:u" { at: [width - 1, 4, 2] }
   insert "smooth_stone" { repeat: { x: width } }
   insert "redstone_wire" { at: [0, 1, 0], repeat: { x: width } }
-  insert "repeater:w" { at: [width - 16, 1, 0], repeat: { x: width > 16 ? 1 : 0 } }
+  if (width > 16):
+    insert "repeater:w" { at: [width - 16, 1, 0] }
   insert "note_block" { at: [0, 1, 0] }
   insert "observer:u" { at: [0, 2, 0], repeat: { x: width } }
 

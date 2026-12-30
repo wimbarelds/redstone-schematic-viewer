@@ -25,7 +25,7 @@ export function describeBlock(block: PlacedBlock, component?: string): HudLine[]
     { value: `minecraft:${id}` },
     { label: "XYZ", value: pos.join(" / ") },
   ];
-  if (component) lines.push({ label: "Component", value: component });
+  if (component) lines.push({ label: "Part", value: component });
   // Blocks can also be written out in full, which would only repeat the name.
   if (cell.token && cell.token !== id) lines.push({ label: "Symbol", value: cell.token });
   for (const [label, value] of Object.entries(properties))

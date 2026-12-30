@@ -12,7 +12,7 @@ describe("the pages of the built site", () => {
   it("has a file for every address that the app makes", () => {
     const addresses = [
       ...entries.map(({ path }) => schematicAddress(path)),
-      ...(["browse", "viewer", "compose", "help"] as const).map((view) => addressOf({ view })),
+      ...(["browse", "viewer", "help"] as const).map((view) => addressOf({ view })),
       ...HELP_TOPICS.map(({ id }) => addressOf({ view: "help", topic: id })),
       schematicAddress("@etho/builds/clock").split("?")[0],
     ];

@@ -76,6 +76,6 @@
   }
 }
 /* The mouse cannot reach these then. */
-#stage.flying :is(#layers-bar, #collapse, #parts) {
+#stage.flying :is(#stage-tools, #crumbs, #collapse, #parts, #part-details) {
   display: none;
 }

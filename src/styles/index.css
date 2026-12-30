@@ -25,6 +25,7 @@
 @import "../panels/help.css" layer(components);
 @import "../ui/tooltip.css" layer(components);
 @import "../scene/stage.css" layer(components);
+@import "../scene/toolbar.css" layer(components);
 @import "../scene/flight.css" layer(components);
 @import "../panels/block-hud.css" layer(components);
 @import "../panels/parts.css" layer(components);
@@ -34,12 +35,18 @@
 @import "../panels/inventory.css" layer(components);
 @import "../panels/materials.css" layer(components);
 @import "../editor/canvas-editor.css" layer(components);
+@import "../editor/changes-view.css" layer(components);
 @import "../editor/autocomplete.css" layer(components);
 @import "../editor/rename.css" layer(components);
 @import "../browse/browser.css" layer(components);
-@import "../composer/outliner.css" layer(components);
-@import "../composer/inspector.css" layer(components);
-@import "../composer/add-dialog.css" layer(components);
+@import "../build/tree.css" layer(components);
+@import "../build/details.css" layer(components);
+@import "../build/ribbon.css" layer(components);
+@import "../build/block-menu.css" layer(components);
+@import "../build/slice-editor.css" layer(components);
+@import "../build/note-dialog.css" layer(components);
+@import "../build/move-dialog.css" layer(components);
+@import "../build/add-dialog.css" layer(components);
 @import "../online/dialog.css" layer(components);
 
 @import "../ui/layout.css" layer(pages);

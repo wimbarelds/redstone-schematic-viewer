@@ -1,4 +1,5 @@
 // The page for finding a schematic: a search box, filters made from the library, and pictures.
+import { setTip } from "../ui/tips";
 import {
   FEATURES,
   facetCounts,
@@ -15,10 +16,12 @@ import {
   isShipped,
   linkPath,
   onCatalogChange,
+  savedTexts,
   TIER_LABELS,
   TIERS,
   type Entry,
 } from "../library/catalog";
+import { exportZip } from "../library/local-library";
 import { element } from "../ui/elements";
 import { materialName } from "../minecraft/materials";
 import { account, isOnline } from "../online/account";
@@ -76,6 +79,8 @@ export function createBrowser(
   const chosen = $("browse-chosen");
   const grid = $("browse-grid");
   const pictures = createLazyPictures(grid);
+  const exportButton = $("export-zip");
+  exportButton.addEventListener("click", () => exportZip(savedTexts()));
 
   const tabs = $("browse-tabs");
   // Not eager, as the server has to be asked for what is shared.
@@ -125,6 +130,7 @@ export function createBrowser(
     if (sort.value === (newest.hidden ? "new" : "large"))
       sort.value = newest.hidden ? "large" : "new";
     markTab(place);
+    exportButton.hidden = place !== "own";
     items = undefined;
     outdated = true;
     if (place === "community") community.load(query());
@@ -250,7 +256,7 @@ export function createBrowser(
       [...values].map((value) => {
         const chip = element("button", `${labelOf(group, value)} ✕`, "chip");
         chip.type = "button";
-        chip.title = "Remove this filter";
+        setTip(chip, "Remove this filter");
         chip.addEventListener("click", () => toggle(group, value));
         return chip;
       }),

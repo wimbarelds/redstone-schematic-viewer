@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import { blockstateSchema } from "../minecraft/resources";
-import { applyCellProperty, getBlockPropertyGroups, readCellProperties } from "./cell-props";
+import {
+  applyCellProperty,
+  getBlockPropertyGroups,
+  heldItem,
+  readCellProperties,
+  splitRider,
+  withHeldItem,
+} from "./cell-props";
 
 describe("cell-props", () => {
   it("loads complete Minecraft blockstate properties including logic-only and multipart defaults", () => {
@@ -53,6 +60,57 @@ describe("cell-props", () => {
     tok = applyCellProperty("repeater", tok, schema, "delay", "1");
     tok = applyCellProperty("repeater", tok, schema, "powered", "false");
     expect(tok).toBe("Rp:w=");
+  });
+
+  it("writes a hopper that redstone disables in short", () => {
+    const schema = blockstateSchema("hopper");
+    expect(applyCellProperty("hopper", "H:e", schema, "enabled", "false")).toBe("H:e-");
+    expect(applyCellProperty("hopper", "H:e-", schema, "facing", "down")).toBe("H:d-");
+    expect(applyCellProperty("hopper", "H:d-", schema, "enabled", "true")).toBe("H:d");
+    expect(applyCellProperty("hopper", "H:d[enabled=false]", schema, "enabled", "true")).toBe(
+      "H:d",
+    );
+    expect(readCellProperties("hopper", "H:e-", schema)).toMatchObject({
+      facing: "east",
+      enabled: "false",
+    });
+    // The direction can be a formula, which has to stay as it is.
+    const formula = "H[facing={output}]";
+    const disabled = applyCellProperty("hopper", formula, schema, "enabled", "false");
+    expect(disabled).toBe("H:-[facing={output}]");
+    expect(applyCellProperty("hopper", disabled, schema, "enabled", "true")).toBe(formula);
+  });
+
+  it("tells a block from what shares its cell", () => {
+    expect(splitRider("Cm:w")).toEqual(["Cm:w"]);
+    expect(splitRider("Cm:w-+If:e=potion[potion_contents=healing]")).toEqual([
+      "Cm:w-",
+      "If:e=potion[potion_contents=healing]",
+    ]);
+    // A formula can have a plus as well.
+    expect(splitRider("Rp:e{n + 1}+If:u={a + b}")).toEqual(["Rp:e{n + 1}", "If:u={a + b}"]);
+    const schema = blockstateSchema("comparator");
+    expect(applyCellProperty("comparator", "Cm:w+If:e", schema, "facing", "north")).toBe(
+      "Cm:n+If:e",
+    );
+  });
+
+  it("changes what is in an item frame", () => {
+    expect(heldItem("If:e")).toBe("");
+    expect(heldItem("If:e=potion[potion_contents=healing]")).toBe(
+      "potion[potion_contents=healing]",
+    );
+    expect(withHeldItem("If", "diamond")).toBe("If:=diamond");
+    expect(withHeldItem("If:e", "{item}")).toBe("If:e={item}");
+    expect(withHeldItem("If:e=potion[potion_contents=healing]", "diamond")).toBe("If:e=diamond");
+    expect(withHeldItem("If:e=diamond", "")).toBe("If:e");
+    const schema = blockstateSchema("item_frame");
+    const turned = (token: string) =>
+      applyCellProperty("item_frame", token, schema, "facing", "up");
+    expect(turned("If:e=potion[potion_contents=healing]")).toBe(
+      "If:u=potion[potion_contents=healing]",
+    );
+    expect(turned("If:e={item}")).toBe("If:u={item}");
   });
 
   it("writes stairs that are upside down in short", () => {

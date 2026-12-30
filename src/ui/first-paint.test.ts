@@ -20,7 +20,8 @@ function run(place: string, saved: Record<string, string> = {}) {
   const storage = { getItem: (key: string) => saved[key] ?? null };
   // eslint-disable-next-line typescript/no-implied-eval -- It is a script of a page, not a module.
   new Function("location", "document", "localStorage", script)(location, page, storage);
-  return { route: body.dataset.route, styles: Object.fromEntries(styles), classes: [...classes] };
+  const { route, mode } = body.dataset;
+  return { route, mode, styles: Object.fromEntries(styles), classes: [...classes] };
 }
 
 describe("first-paint.js", () => {
@@ -58,6 +59,14 @@ describe("first-paint.js", () => {
       );
   });
 
+  it("starts in the mode that the link asks for, or else in the last one", () => {
+    expect(run("builds/x").mode).toBe("source");
+    expect(run("builds/x", { mode: "build" }).mode).toBe("build");
+    expect(run("builds/x?mode=source", { mode: "build" }).mode).toBe("source");
+    expect(run("community?s=@etho/builds/x&mode=build").mode).toBe("build");
+    expect(run("compose", { mode: "source" }).mode).toBe("build");
+  });
+
   it("puts back the panels as they were left, by the names that the app saves them under", () => {
     const saved = { "panel-width": "512", "details-height": "0", "panel-collapsed": "1" };
     expect(run("viewer", saved)).toMatchObject({
@@ -65,7 +74,13 @@ describe("first-paint.js", () => {
       classes: ["panel-collapsed"],
     });
     const layout = readFileSync("src/ui/layout.ts", "utf8");
-    for (const key of ["panel-width", "panel-height", "details-height"])
+    for (const key of [
+      "panel-width",
+      "panel-height",
+      "details-height",
+      "blocks-height",
+      "cells-height",
+    ])
       for (const text of [`variable: "--${key}"`, `key: "${key}"`, `"${key}"`])
         expect(text === `"${key}"` ? script : layout).toContain(text);
     expect(layout).toContain('COLLAPSED_KEY = "panel-collapsed"');

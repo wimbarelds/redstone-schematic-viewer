@@ -45,7 +45,7 @@ describe("getCompletions", () => {
     expect(labels('build:\n  insert "glass" a<caret>')).toEqual(["as"]);
     expect(labels("build:\n  slice a<caret>")).toEqual(["as"]);
     expect(labels("build:\n  slice { plane: xz }:\n    a<caret>")).toEqual(["as"]);
-    expect(labels('slice "a" { i<caret> }:')).toEqual(["interactive", "plane", "stack"]);
+    expect(labels('slice "a" { l<caret> }:')).toEqual(["locked", "plane", "stack"]);
     expect(labels('slice "a" { rep<caret> }:')).toEqual([]);
     expect(labels('slice "a" { st<caret> }:')).toEqual(["stack"]);
     expect(labels('shape "a" { st<caret> }:')).toEqual([]);
@@ -335,6 +335,7 @@ build:
     const labels = (line: string) =>
       completeAt(`build:\n  insert ${line}`)?.items.map((i) => i.label);
     expect(labels('"oak_stairs:<caret>"')).toContain("su");
+    expect(labels('"hopper:d<caret>"')?.slice(0, 2)).toEqual(["d", "d-"]);
     expect(labels('"oak_stairs[shape=str<caret>"')).toEqual(["straight"]);
     expect(labels('"item_frame:e=diamond_sw<caret>"')).toEqual(["diamond_sword"]);
     expect(labels('"item_frame:e=potion[infes<caret>"')).toEqual(["infested"]);

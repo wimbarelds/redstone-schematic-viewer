@@ -9,7 +9,7 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app h
 ## 1. Core Goals
 
 1. **Human-readable first, 3D-composable second.** A schematic should still read cleanly top-down as a slice-based text file without a viewer open. Higher-level 3D composition (`imports`, `subcomponent`, `build`) extends slice notation rather than replacing it with a verbose scene graph.
-2. **Mod scope vs. authoring scope.** The Minecraft export mod is only expected to export 1-axis slices from a region. Multi-axis composition, parameterization, and library reuse are authored in text or via the web app's Composer UI.
+2. **Mod scope vs. authoring scope.** The Minecraft export mod is only expected to export 1-axis slices from a region. Multi-axis composition, parameterization, and library reuse are authored in text or in Build in the web app.
 3. **One mental model, minimal special syntax.** Prefer general rules (expressions, lexical scopes, block IDs as globals) over one-off syntax escapes (such as `{param}` braces in `legend:` or quoting rules that differ arbitrarily between sections).
 4. **Fail loud, fail early.** Typos, unknown identifiers, misspelled parameters, missing operator spaces, and accidental block collisions should produce clear diagnostics rather than silently falling back.
 5. **Non-simulation renderer.** The format describes static block layout, states, inventories, and annotations — it does not simulate redstone tick behavior.
@@ -27,7 +27,7 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app h
 - **What is above in the text is above in the build**, also in a `stack: y`: its first part is on top, and so is the first copy of a `repeat: 5` in it. `stack: -y` is the other way round. A `repeat: { y: 5 }`, or a repeat outside of a stack, still goes up from its place, as `at:` is the lowest corner.
 - **Top-down reading & declare-before-use:**
   - **Canonical top-level order:** header (`#`, `tier`, `variant`, `category`, `layout`, `author`, `tags`) → `description:` → `imports:` → `params:` → `derived:` → `legend:` → definitions (`slice`, `shape` and `subcomponent`, which may interleave) → `build:` → `notes:`.
-  - **Canonical `subcomponent` order:** `params:` → `derived:` → `legend:` → local named `slice`s → composition body (`insert`, and slices and shapes that are placed where they are written). `imports:` is top-level only.
+  - **Canonical `subcomponent` order:** `params:` → `derived:` → `legend:` → local named `slice`s → composition body (`insert`, slices and shapes that are placed where they are written, and `if`). `imports:` is top-level only.
   - **Out-of-order sections produce a hard error.**
   - **Options that do not exist are errors**, everywhere, and the message lists the ones that do.
   - **A name is declared once per scope** (`imports:` aliases, `params:` and `derived:` share one). Shadowing a name from an enclosing scope is fine; the scope qualifiers reach past it.
@@ -166,13 +166,24 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app h
 
 ### Names and labels
 
-- **A name after the word is for `insert` to use, and `as "..."` is a label on what is placed.** `slice "stop"` defines, `slice as "stop"` places. Most slices are used once, so they need no `insert`, and still have something to be called by in the list of parts and the Composer.
+- **A name after the word is for `insert` to use, and `as "..."` is a label on what is placed.** `slice "stop"` defines, `slice as "stop"` places. Most slices are used once, so they need no `insert`, and still have something to be called by in the list of parts and in Build.
 - `define slice "stop"` next to `slice "stop"` was the alternative. At top level everything is a definition, so there it would be on every slice, shape and subcomponent, or `slice "stop"` would mean something else in a subcomponent.
 - Placing a slice only if nothing inserts it was another. Turning an `insert` into a comment would then make the slice show up somewhere else.
 - **What is placed directly takes the options of an `insert`**, such as `at:`, `repeat:` and `rotate:`. On a slice with a name they are an error, as its place is up to each `insert`.
 - **A label in a slice goes on for the layers after it**, up to the next label, so that a part can be several layers high. It has no `:` and the rows are not indented, as it marks where a part starts instead of holding one. It needs a blank line above it, as it starts a layer.
 - Layers with the same label are one part, also if others are in between. Two inserts with the same label are two parts.
 - A slice in a subcomponent that nothing inserts gets a warning with the `as` to write, and not an error, as that is what you see between writing a slice and its `insert`.
+
+### Conditions
+
+- **`if (condition):`, `else-if (condition):` and `else:`** go around what is placed, in a `build:` or a `subcomponent`. They replace `repeat: { x: on ? 1 : 0 }`, which hid a yes or no in a number.
+- `? :` stays for picking a value: a block, a name or a number. An `if` is for having a part or not.
+- The parentheses are always there, so that there is one way to write it. `else if`, `elseif` and `elif` get an error that says to write `else-if`.
+- **A condition is read once, where it stands**, so it does not know the `repeat-index` of what is in it.
+- **What is not placed is not read**, as with `? :`. That makes `if (count > 3):` a safe place for `list[3]`. A mistake in there only shows once the condition is true.
+- In a `stack:` a part that is not placed takes no room.
+- Definitions, such as a `slice` with a name, stay outside of it. An `if` decides what is placed, and not what exists.
+- An `if` with nothing in it gets a warning, as that is mostly a line that is not indented.
 
 ### Overlap safety defaults
 
@@ -183,4 +194,4 @@ For user-facing syntax summaries, see [README.md](../README.md) and the in-app h
 
 - **Formatter:** formatting aligns pipe tables and `=` columns, and must preserve original source expressions verbatim (including computed `legend:` entries, scope qualifiers, and ternary expressions).
 - **Editor parity:** syntax highlighting, autocomplete, caret-to-3D highlighting, and click-to-caret navigation should stay in sync with the AST and scope rules rather than relying on fragile ad-hoc regexes that diverge from the parser.
-- **Extensibility:** top-level and indented block keywords should remain clean so future features (such as conditional `when` blocks) can be added without breaking existing syntax.
+- **Extensibility:** top-level and indented block keywords should remain clean so future features can be added without breaking existing syntax.

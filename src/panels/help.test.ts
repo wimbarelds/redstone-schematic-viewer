@@ -118,7 +118,7 @@ describe("help Markdown export", () => {
       "iron_golem",
       "Cb[lit=true]",
       "diagonals: joined",
-      "interactive: false",
+      "locked: true",
       "repeat-overlap",
       "inner.",
       "colors[index]",

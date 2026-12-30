@@ -20,7 +20,21 @@ describe("routes", () => {
   it("tells the pages apart from schematic paths", () => {
     expect(read("")).toEqual({ view: "browse" });
     expect(read("viewer")).toEqual({ view: "viewer" });
-    expect(read("compose")).toEqual({ view: "compose" });
+    // The Composer was a page of its own.
+    expect(read("compose")).toEqual({ view: "viewer", mode: "build" });
+    expect(read("viewer?mode=source")).toEqual({ view: "viewer", mode: "source" });
+    expect(read("builds/a?mode=build")).toEqual({
+      view: "viewer",
+      path: "builds/a",
+      mode: "build",
+    });
+    expect(read("community?s=@etho/builds/x&mode=build")).toEqual({
+      view: "viewer",
+      path: "@etho/builds/x",
+      mode: "build",
+    });
+    expect(read("viewer?mode=else")).toEqual({ view: "viewer" });
+    expect(read("browse?mode=build")).toEqual({ view: "browse" });
     expect(read("browse/")).toEqual({ view: "browse" });
     expect(read("help")).toEqual({ view: "help" });
     expect(read("community")).toEqual({ view: "browse" });

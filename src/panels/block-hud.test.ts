@@ -25,8 +25,6 @@ describe("block details", () => {
 
   it("names the component, and leaves out a symbol that is just the name", () => {
     const block = { ...repeater, properties: {}, cell: { ...repeater.cell, token: "repeater" } };
-    expect(describeBlock(block, "clock").slice(3)).toEqual([
-      { label: "Component", value: "clock" },
-    ]);
+    expect(describeBlock(block, "clock").slice(3)).toEqual([{ label: "Part", value: "clock" }]);
   });
 });

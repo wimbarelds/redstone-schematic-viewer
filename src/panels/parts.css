@@ -43,8 +43,8 @@
   }
 }
 #parts-button[aria-expanded="true"] {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--accent-tint-strong);
+  color: var(--accent);
 }
 #parts-tree {
   overflow: auto;
@@ -71,6 +71,7 @@
   }
 }
 .part-eye,
+.part-lock,
 .part-source {
   display: grid;
   flex: none;
@@ -88,9 +89,24 @@
     stroke-linejoin: round;
   }
 }
-.part .part-eye[aria-pressed="false"],
+.part :is(.part-eye, .part-lock)[aria-pressed="false"],
 .part .part-source:not(:hover) {
   color: var(--muted);
+}
+.part-lock {
+  &[aria-pressed="mixed"] {
+    opacity: 0.5;
+  }
+  /* It keeps its place, so that the buttons of all rows are in line. */
+  &.nothing {
+    visibility: hidden;
+  }
+}
+@media (hover: hover) {
+  /* An open lock only matters for the row that the pointer is on. */
+  :is(.part, .tree-row):not(:hover, :focus-within) .part-lock[aria-pressed="false"] {
+    opacity: 0;
+  }
 }
 .part-name {
   display: flex;

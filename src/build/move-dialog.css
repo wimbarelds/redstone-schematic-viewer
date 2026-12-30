@@ -1,0 +1,36 @@
+/* Asks what to do with the blocks that are where others are moved to. */
+#move-dialog {
+  h3 {
+    margin: 0;
+    font-size: 14px;
+  }
+  > p {
+    margin: 2px 0 10px;
+  }
+  label {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    cursor: pointer;
+  }
+  small {
+    display: block;
+    font-size: 12px;
+  }
+  .dialog-actions {
+    margin-top: 14px;
+  }
+}
+.move-options {
+  display: grid;
+  gap: 8px;
+}
+.move-empty {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+
+  &:has(:disabled) {
+    color: var(--muted);
+  }
+}

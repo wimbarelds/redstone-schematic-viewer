@@ -247,7 +247,7 @@ subcomponent "storage" { overlap-mode: non-air }:
     | .   | Ch:se | Ch:sw | H:w |
     | Q   | Ch:se | Ch:sw | H:w |
 
-  insert "hopper:n" { at: [4, 6, 4], repeat: { z: 3 }, overlap: replace }
+  insert "hopper:n-" { at: [4, 6, 4], repeat: { z: 3 }, overlap: replace }
   insert "white_stained_glass" { at: [2, 5, 4], repeat: { x: 2, z: 2 }, overlap: replace }
   insert "chest:ws" { at: [4, 5, 4], overlap: replace }
   insert "chest:wn" { at: [4, 5, 5], overlap: replace }

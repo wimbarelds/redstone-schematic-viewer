@@ -121,6 +121,7 @@ function classifySubcomponentItem(line: string): number {
   if (/^derived\s*:$/i.test(trimmed)) return 1;
   if (/^legend\s*:$/i.test(trimmed)) return 2;
   if (/^slice\s+"[^"]+"/i.test(trimmed)) return 3;
+  if (/^(?:if|else-if|else)(?![\w-])/i.test(trimmed)) return 4;
   if (/^(?:insert(?:\s|$)|(?:slice|shape)(?:\s|:|\{|$))/i.test(trimmed)) return 4;
   if (/^(?:draw|punch)(?:\s|"|$)/i.test(trimmed)) return 4;
   return 99;

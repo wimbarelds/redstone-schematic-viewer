@@ -42,10 +42,16 @@ function boundsOf(boxes: Array<{ aabb: AABB }>): AABB {
 
 const AIR: Cell = { id: "air", dir: "", setting: "", notes: [], token: "air" };
 
+/** Are they of the same part, and of the same copy of it? */
+const isSamePart = (a: VolumeCell, b: VolumeCell) =>
+  a.part === b.part &&
+  (a.copies === b.copies ||
+    (a.copies?.length === b.copies?.length && !!a.copies?.every((n, i) => n === b.copies![i])));
+
 /** Of each part, only the last block in a place can come into view: it hides the ones below along with itself. */
 function cover(covered: Map<string, VolumeCell[]>, key: string, ...added: VolumeCell[]) {
   let list = covered.get(key) ?? [];
-  for (const vc of added) list = [...list.filter(({ part }) => part !== vc.part), vc];
+  for (const vc of added) list = [...list.filter((other) => !isSamePart(other, vc)), vc];
   covered.set(key, list);
 }
 
@@ -87,12 +93,24 @@ export function mergeVolumeInto(
   span: Span,
   errors: Diagnostic[],
   part?: string,
+  /** Which copy of the part it is, while its copies are put together. */
+  copy?: number,
 ): AABB[] {
   const shiftedBoxes = incoming.boxes.map((b) => ({
     label,
     aabb: shiftAabb(b.aabb, offset),
   }));
   const incomingAabbs = shiftedBoxes.map((b) => b.aabb);
+
+  const known = new Map<string, readonly number[]>();
+  /** Most blocks share the list of their copies. */
+  const ofCopy = (within: readonly number[] = []) => {
+    if (copy === undefined) return within;
+    const key = within.join();
+    const all = known.get(key) ?? [copy, ...within];
+    known.set(key, all);
+    return all;
+  };
 
   const touching =
     targetBoxes.length > 0 &&
@@ -117,7 +135,7 @@ export function mergeVolumeInto(
       // Carve out all existing blocks inside any incoming bounding box (including incoming air).
       for (const box of incomingAabbs)
         carve(targetCells, box, (taken) => {
-          const emptied = { ...taken, cell: AIR, provenance: undefined, part };
+          const emptied = { ...taken, cell: AIR, provenance: undefined, part, copies: ofCopy() };
           cover(targetCovered, keyOf(...taken.pos), taken, emptied);
         });
     }
@@ -132,6 +150,7 @@ export function mergeVolumeInto(
       instanceId: instanceId ?? vc.instanceId,
       provenance: vc.provenance,
       part: part && vc.part ? part + PART_SEPARATOR + vc.part : (part ?? vc.part),
+      copies: ofCopy(vc.copies),
     };
   };
 
@@ -139,7 +158,7 @@ export function mergeVolumeInto(
   const keepBelow = (key: string, vc: VolumeCell) => {
     const below = inTarget(vc);
     const list = targetCovered.get(key) ?? [];
-    if (!list.some(({ part }) => part === below.part)) targetCovered.set(key, [below, ...list]);
+    if (!list.some((other) => isSamePart(other, below))) targetCovered.set(key, [below, ...list]);
   };
 
   // Write cells
@@ -170,7 +189,7 @@ export function mergeVolumeInto(
     }
 
     const placed = inTarget(vc);
-    if (existing && existing.part !== placed.part) cover(targetCovered, k, existing);
+    if (existing && !isSamePart(existing, placed)) cover(targetCovered, k, existing);
     targetCells.set(k, placed);
   }
   for (const list of incoming.covered?.values() ?? []) {

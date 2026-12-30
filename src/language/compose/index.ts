@@ -4,6 +4,8 @@ import {
   importedPart,
   needsPlane,
   partsOf,
+  type BranchNode,
+  type ComposeBody,
   type ComposeItemNode,
   type Diagnostic,
   type DocumentNode,
@@ -21,7 +23,7 @@ import {
   type Span,
   type SubcomponentNode,
 } from "../ast";
-import { EvalError, describeValue, evalExpr, type EvalEnv, type Value } from "../expr";
+import { EvalError, asBoolean, describeValue, evalExpr, type EvalEnv, type Value } from "../expr";
 import { isReadyMade, READY_MADE } from "../outlines";
 import { BLOCK_ALIASES } from "../parser";
 import { LOOK, unknownKeys } from "../options";
@@ -63,7 +65,7 @@ import {
   shiftAabb,
   shiftCells,
   unionAabbs,
-  withInteractive,
+  withLocked,
   withProvenance,
   type AABB,
   type ComposeOptions,
@@ -90,9 +92,11 @@ export type {
 } from "./types";
 export { PART_SEPARATOR } from "./types";
 
-/** The labels of a slice and a shape that are written in place, without a name. */
-const INLINE_SLICE = "slice";
+/** The label of a shape that is written in place, without a name. */
 const INLINE_SHAPE = "shape";
+
+const NO_COPIES: readonly number[] = [];
+const ONE_COPY: readonly number[] = [0];
 
 /** What an outline is shown in when there is nothing else to see. */
 const SAMPLE: Cell = {
@@ -134,7 +138,9 @@ function joinParts(a: ScenePart[] = [], b: ScenePart[] = []): ScenePart[] {
   const joined = a.map((part) => {
     const same = other.get(part.key);
     other.delete(part.key);
-    return same ? { ...part, children: joinParts(part.children, same.children) } : part;
+    if (!same) return part;
+    const copies = Math.max(part.copies, same.copies);
+    return { ...part, copies, children: joinParts(part.children, same.children) };
   });
   return [...joined, ...other.values()];
 }
@@ -544,7 +550,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         }
       }
       const env = currentEnv(undefined, slice.span.start);
-      const interactive = readFlag(slice.options, "interactive", env, errors);
+      const locked = readFlag(slice.options, "locked", env, errors);
 
       // Layers with a label are parts, and then so are those above the first label.
       const parts: ScenePart[] = [];
@@ -552,9 +558,12 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         const own = slice.layerLabels?.findLast(({ from }) => from <= k);
         if (!slice.layerLabels) return undefined;
         const key = own?.text ?? `layer ${k + 1}`;
-        if (!parts.some((part) => part.key === key)) {
+        const known = parts.find((part) => part.key === key);
+        known?.layers?.push(k);
+        if (!known) {
           const source = own?.span ?? layer[0]!.span;
-          parts.push({ key, label: key, copies: 1, children: [], ...(isRoot && { source }) });
+          const written = isRoot && { source, defines: slice, layers: [k] };
+          parts.push({ key, label: key, copies: 1, children: [], ...written });
         }
         return key;
       });
@@ -594,7 +603,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
               names: Object.keys(env.vars),
             });
             if (!cell) return;
-            if (interactive !== undefined) cell.interactive = interactive;
+            if (locked !== undefined) cell.locked = locked;
             cell.notes = cell.notes.filter((noteNum) => {
               const note = usedNotes.get(noteNum) ?? readNote(noteNum);
               if (note) {
@@ -633,6 +642,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
               primarySlice: true,
               instanceId,
               part: partOfLayer[k],
+              copies: partOfLayer[k] === undefined ? NO_COPIES : ONE_COPY,
               provenance: isRoot
                 ? {
                     cellSpan: tok.span,
@@ -689,13 +699,17 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         : (curDoc.imports.find((i) => i.path === name)?.alias ??
           name.split("/").slice(-2).join("/"));
 
-    /** Where the name of a part of this schematic is defined. */
+    /** What is defined in this schematic under a name. */
     const definitionOf = (name: string) =>
-      (
-        scope.slices.get(name)?.node ??
-        curDoc.shapes.find((shape) => shape.name === name) ??
-        subMap.get(name)
-      )?.nameSpan;
+      scope.slices.get(name)?.node ??
+      curDoc.shapes.find((shape) => shape.name === name) ??
+      subMap.get(name);
+
+    /** The path of the schematic that an insert places, or a part of. */
+    const libraryPath = (name: string) => {
+      const path = importedPart(curDoc, name)?.from.path ?? importPaths.get(name) ?? name;
+      return opts.resolveSchematic?.(path) && path;
+    };
 
     /** What an insert places, or undefined if that cannot be read, which it reports. */
     const targetOf = (ins: InsertNode): string | undefined => {
@@ -723,7 +737,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
 
     // Helper to compose a list of ComposeItemNode (used by both `subcomponent` and `build`)
     const composeContainer = (
-      items: ComposeItemNode[],
+      { items, branches = [] }: ComposeBody,
       containerOptions: OptionsBagNode | undefined,
       parentPolicy: OverlapPolicy,
       parentMode: OverlapMode,
@@ -751,10 +765,30 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       const mergedLegend = new Map<string, string>();
       const instances: PlacedInstance[] = [];
       const parts: ScenePart[] = [];
-      const addPart = (label: string, source: Span, copies = 1, children: ScenePart[] = []) => {
+      const partOf = new Map<ComposeItemNode, ScenePart>();
+      const addPart = (
+        item: ComposeItemNode,
+        name: string,
+        copies: number,
+        children: ScenePart[] = [],
+      ) => {
+        const label =
+          item.label?.text ?? (item.kind === "insert" ? partLabel(item, name) : item.kind);
         const same = parts.filter((p) => p.label === label).length;
         const key = same ? `${label}#${same + 1}` : label;
-        parts.push({ key, label, copies, children, ...(isRoot && { source }) });
+        const part: ScenePart = { key, label, copies, children };
+        if (isRoot) {
+          const defines = item.kind === "insert" ? definitionOf(name) : item;
+          const place = item.kind === "insert" ? item.target.span : item.span;
+          const named = item.kind === "insert" ? defines?.nameSpan : undefined;
+          part.source = item.label?.span ?? named ?? place;
+          // Without a `build:`, what is defined is shown without being placed.
+          if (!shownParts.has(item.span)) part.item = item;
+          part.defines = defines;
+          if (!defines) part.from = libraryPath(name);
+        }
+        parts.push(part);
+        partOf.set(item, part);
         return key;
       };
       let stackCursor = 0;
@@ -790,7 +824,27 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
 
       const ids = items.map(() => (trackInstances ? `inst_${++instanceCounter}` : ""));
 
+      /** Which branches are taken. A condition is only read if it matters, as with `? :`. */
+      const taken = new Map<BranchNode, boolean>();
+      for (const branch of branches) {
+        const { within, before, condition, kind, headerSpan } = branch;
+        // After a mistake in a condition there is no telling what to place.
+        const isReached =
+          (!within || taken.get(within)) && before.every((one) => taken.get(one) === false);
+        if (!isReached) continue;
+        if (kind === "else") taken.set(branch, true);
+        if (!condition) continue;
+        try {
+          const env = currentEnv(undefined, headerSpan.start);
+          taken.set(branch, asBoolean(evalExpr(condition, env), `"${kind}"`, condition.span));
+        } catch (err) {
+          if (!(err instanceof EvalError)) throw err;
+          pushEvalError(err, headerSpan.start);
+        }
+      }
+
       for (const [itemIndex, item] of items.entries()) {
+        if (item.when && !taken.get(item.when)) continue;
         const instId = ids[itemIndex];
 
         const insEnv = currentEnv(undefined, item.span.start);
@@ -883,7 +937,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         const rotateDeg = readRotate(getOpt(item.options, "rotate"), insEnv, errors);
         const flips = readFlips(getOpt(item.options, "flip"), errors);
 
-        /** What is written here instead of inserted. It reads whether it is `interactive` by itself. */
+        /** What is written here instead of inserted. It reads whether it is `locked` by itself. */
         const buildInPlace = (part: SliceNode | ShapeNode) =>
           part.kind === "slice"
             ? buildSliceVolume(part, instId)
@@ -898,10 +952,8 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         // Resolve target volume (1. local slice, 2. local subcomponent, 3. part of an import,
         // 4. library schematic, 5. implicit 1x1x1 block) and apply transforms (rotate then flip), once per set of params.
         const variants = new Map<string, Volume | null>();
-        const interactive =
-          item.kind === "insert"
-            ? readFlag(item.options, "interactive", insEnv, errors)
-            : undefined;
+        const locked =
+          item.kind === "insert" ? readFlag(item.options, "locked", insEnv, errors) : undefined;
         let isAir = false;
         const volumeFor = (params: Record<string, Value>, made: Look): Volume | null => {
           const written = made.map(({ value }) => value.kind === "string" && value.value);
@@ -913,8 +965,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
                 ? resolveTarget(targetName, params, item.span, instId, made)
                 : buildInPlace(item);
             isAir = !!target?.isAir;
-            const raw =
-              target && interactive !== undefined ? withInteractive(target, interactive) : target;
+            const raw = target && locked !== undefined ? withLocked(target, locked) : target;
             volume =
               raw &&
               applyTransforms(
@@ -1039,6 +1090,8 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
             remap,
             item.span,
             errors,
+            undefined,
+            idx,
           );
           for (const number of remap.values()) lastCopy.set(number, idx);
           for (const { pos, cell } of copy.cells.values()) {
@@ -1119,13 +1172,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           remap,
           item.span,
           errors,
-          addPart(
-            item.label?.text ?? (item.kind === "insert" ? partLabel(item, targetName) : targetName),
-            item.label?.span ??
-              (item.kind === "insert" ? (definitionOf(targetName) ?? item.target.span) : item.span),
-            repeatOffsets.length,
-            repParts,
-          ),
+          addPart(item, targetName, repeatOffsets.length, repParts),
         );
 
         if (trackInstances) {
@@ -1140,6 +1187,24 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
             children: assembledVol.instances,
           });
         }
+      }
+
+      // What places nothing here can still be opened and changed.
+      if (isRoot) {
+        for (const item of items) {
+          if (partOf.has(item)) continue;
+          const target = item.kind === "insert" ? item.target : undefined;
+          const written = curDoc.source.slice(item.span.start, item.span.end).split(/\s+/)[1];
+          const name =
+            target?.kind === "string"
+              ? target.value
+              : target?.kind === "ident"
+                ? target.name
+                : (written ?? item.kind);
+          addPart(item, name, 0);
+        }
+        const inOrder = items.map((item) => partOf.get(item)!);
+        parts.splice(0, parts.length, ...inOrder);
       }
 
       // An item that placed nothing (an error, or a repeat of 0) still gets its instance.
@@ -1168,18 +1233,25 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         instances.splice(0, instances.length, ...all);
       }
 
-      // A single slice or shape without a name says nothing about the part that it is all of.
+      // A single slice or shape without a name says nothing about the part that it is all of, if it is there once, as
+      // it is written. What is inserted can be called "slice" too, but that is a name.
       const [sole, ...others] = parts;
+      const soleItem = [...partOf.keys()][0];
       if (
         sole &&
         !others.length &&
-        [INLINE_SLICE, INLINE_SHAPE].includes(sole.label) &&
+        soleItem.kind !== "insert" &&
+        !soleItem.label &&
+        !soleItem.when &&
+        !["repeat", "rotate", "flip"].some((key) => getOpt(soleItem.options, key)) &&
         (sole.children.length || !trackInstances)
       ) {
         parts.splice(0, 1, ...sole.children);
         // Its key is all of the path, or is followed by a separator.
-        for (const vc of new Set([...cells.values(), ...[...covered.values()].flat()]))
+        for (const vc of new Set([...cells.values(), ...[...covered.values()].flat()])) {
           vc.part = vc.part?.slice(sole.key.length + 1) || undefined;
+          vc.copies = vc.copies?.slice(1);
+        }
       }
 
       // Normalize container bounds to [0, 0, 0]
@@ -1435,8 +1507,8 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     const drawShape = (shape: ShapeNode, home: ScopeState, given: Given): OwnDrawing | null => {
       activeShapes.add(shape);
       // This stands before the names of the shape itself.
-      const interactive = withChildScope(home, null, { ...given, params: {} }, () =>
-        readFlag(shape.options, "interactive", currentEnv(undefined, shape.span.start), errors),
+      const locked = withChildScope(home, null, { ...given, params: {} }, () =>
+        readFlag(shape.options, "locked", currentEnv(undefined, shape.span.start), errors),
       );
       const drawing = withChildScope(home, shape, given, () => {
         const envAt = (step: ShapeStepNode, copy: number) =>
@@ -1485,7 +1557,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
             else reportEach(e, step);
           },
         });
-        return drawn && { ...drawn, interactive };
+        return drawn && { ...drawn, locked };
       });
       activeShapes.delete(shape);
       return drawing;
@@ -1564,7 +1636,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
       look: Look,
       instanceId: string,
     ): Volume | null => {
-      let interactive: boolean | undefined;
+      let locked: boolean | undefined;
       const step: ShapeStepNode = {
         kind: "draw",
         target: { kind: "string", value: target, span },
@@ -1575,7 +1647,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         envAt: () => currentEnv(undefined, span.start),
         drawingOf: () => {
           const drawn = resolveDrawing(target, params, span);
-          interactive = drawn?.interactive;
+          locked = drawn?.locked;
           return drawn;
         },
         cellOf: (written, at) => readBlockName(written, at.span),
@@ -1597,12 +1669,12 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
           `Line ${span.line}: a shape needs a plane, such as insert "${target}" { plane: xz } to lie flat (or xy or zy to stand up).`,
           span,
         );
-      return flatVolume({ ...drawing, interactive }, plane, instanceId, span);
+      return flatVolume({ ...drawing, locked }, plane, instanceId, span);
     };
 
     /** Lays a drawing on its plane. `shape` is where it is written, if it has a place of its own. */
     const flatVolume = (
-      { hasBlocks, interactive, outline, blocks: drawn }: OwnDrawing,
+      { hasBlocks, locked, outline, blocks: drawn }: OwnDrawing,
       planeNode: ExprNode | undefined,
       instanceId: string,
       span: Span,
@@ -1628,7 +1700,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         const pos = place(x, y);
         cells.set(keyOf(...pos), {
           pos,
-          cell: interactive === undefined ? cell : { ...cell, interactive },
+          cell: locked === undefined ? cell : { ...cell, locked },
           primarySlice: true,
           instanceId,
           provenance:
@@ -1756,7 +1828,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         }
         activeLocalSubs.add(targetName);
         const vol = withChildScope(rootScope, localSub, given, () =>
-          composeContainer(localSub.items, localSub.options, "error", "bounding-box", false),
+          composeContainer(localSub, localSub.options, "error", "bounding-box", false),
         );
         activeLocalSubs.delete(targetName);
         return isRoot ? withProvenance(vol, { subcomponentName: localSub.name }) : vol;
@@ -1887,7 +1959,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
         return { kind: "insert", target, options: { entries: [entry], span }, span };
       };
       const compose = (items: ComposeItemNode[]) =>
-        composeContainer(items, undefined, "error", "bounding-box", false);
+        composeContainer({ items }, undefined, "error", "bounding-box", false);
       // Their sizes are only known once they are made. What is wrong with them is reported the second time.
       const known = [errors.length, warnings.length];
       const sizes = parts.map((part) => compose([itemAt(part, [0, 0, 0])]).size);
@@ -1903,7 +1975,7 @@ export function composeDocument(doc: DocumentNode, opts: ComposeOptions = {}): C
     let finalVol: Volume;
     if (curDoc.build) {
       finalVol = composeContainer(
-        curDoc.build.items,
+        curDoc.build,
         curDoc.build.options,
         "error",
         "bounding-box",

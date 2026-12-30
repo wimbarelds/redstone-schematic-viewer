@@ -18,8 +18,8 @@ export interface Cell {
   cart?: { id: string; dir: Dir | "" };
   /** An item frame sharing the cell, hanging on a neighbouring block. */
   frame?: Frame;
-  /** False if the pointer goes straight through it, to what is behind. */
-  interactive?: boolean;
+  /** True if the pointer goes straight through it, to what is behind. */
+  locked?: boolean;
   /** True if it only shows the outline of a shape, so that it is not a block to collect. */
   sample?: boolean;
   /** A mob standing in the cell, for example a sheep around a torch. */
@@ -52,7 +52,8 @@ const FRAMED = { setting: /^=[a-z0-9_]+$/, help: 'an item after "=", as in "n=cl
 const RAIL = { setting: /^\^?\*?$/, help: '"^" to climb and "*" for powered' };
 
 export const KINDS: Record<string, Kind> = {
-  hopper: { dirs: "neswd" },
+  // A hopper is on by default; add "-" when redstone holds it still.
+  hopper: { dirs: "neswd", setting: /^-?$/, help: '"-" for disabled' },
   // "-" subtracts and "=" compares; add "*" when powered.
   comparator: {
     dirs: HORIZONTAL,
@@ -152,8 +153,11 @@ export const isBareState = (id: string, state: string) =>
     ? /^\d/.test(state)
     : FRAMES.has(id)
       ? state.startsWith("=")
-      : state.startsWith("*") &&
-        (id === "redstone_wire" || id === "crafter" || isOnOrOff(id) || id.endsWith("_trapdoor"));
+      : id === "hopper"
+        ? // With its direction between brackets, as that can be a formula.
+          state.startsWith("-")
+        : state.startsWith("*") &&
+          (id === "redstone_wire" || id === "crafter" || isOnOrOff(id) || id.endsWith("_trapdoor"));
 
 export function kindOf(id: string): Kind | undefined {
   if (KINDS[id]) return KINDS[id];

@@ -1,0 +1,66 @@
+/* What is different from the version that was saved, where the editor is otherwise. */
+#source-changes {
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  font: 13px/19px var(--font-code);
+
+  section {
+    width: max-content;
+    min-width: 100%;
+    margin-bottom: 14px;
+  }
+  button {
+    position: sticky;
+    left: 8px;
+    margin: 0 0 4px 8px;
+    padding: 1px 6px;
+    background: none;
+    border: 0;
+    color: var(--muted);
+    font-size: 12px;
+
+    &:is(:hover, :focus-visible) {
+      background: var(--tint-strong);
+      color: var(--text);
+    }
+  }
+  p {
+    margin: 0;
+    padding: 0 14px;
+    font-size: 12px;
+  }
+}
+.change {
+  padding-right: 8px;
+  white-space: pre;
+
+  i {
+    display: inline-block;
+    width: 24px;
+    color: var(--muted);
+    font-style: normal;
+    text-align: center;
+  }
+  mark {
+    border-radius: 2px;
+    color: inherit;
+  }
+  &.removed {
+    background: var(--removed);
+
+    mark {
+      background: var(--removed-strong);
+    }
+  }
+  &.added {
+    background: var(--added);
+
+    mark {
+      background: var(--added-strong);
+    }
+  }
+}

@@ -1,4 +1,5 @@
 // The account button and its dialog: signing in and out, and moving a browser's schematics online.
+import { setTip } from "../ui/tips";
 import { isShipped, removeFromLocalLibrary } from "../library/catalog";
 import { confirmButton, element } from "../ui/elements";
 import { loadLocalLibrary } from "../library/local-library";
@@ -139,7 +140,7 @@ export function createAccountDialog(openText: () => OpenText) {
   function render() {
     const user = account()?.user;
     open.textContent = user ? user.name : "Sign in";
-    open.title = user ? `Your account, @${user.handle}` : "Save online and share";
+    setTip(open, user ? `Your account, @${user.handle}` : "Save online and share");
     if (dialog.open) body.replaceChildren(...(user ? signedIn() : signedOut()));
   }
 

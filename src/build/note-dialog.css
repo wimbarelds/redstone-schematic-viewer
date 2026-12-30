@@ -1,0 +1,111 @@
+/* The notes of the selected cells, and the dialog to add one. */
+.note-number {
+  flex: none;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 3px;
+  color: #000;
+  font: bold 12px/18px var(--font-code);
+  text-align: center;
+}
+.cell-notes {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+
+  ul {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    gap: 8px;
+    align-items: start;
+
+    > span {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    small {
+      display: block;
+      font-size: 12px;
+    }
+  }
+  li button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 20px;
+    padding: 0;
+    background: none;
+    border: 0;
+
+    &:hover {
+      background: var(--tint-strong);
+    }
+  }
+  svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+  }
+  > button {
+    justify-self: start;
+    padding: 2px 10px;
+  }
+}
+#note-dialog {
+  h3 {
+    margin: 0 0 8px;
+    font-size: 14px;
+  }
+  form {
+    display: flex;
+    gap: 8px;
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+.note-options {
+  display: grid;
+  gap: 2px;
+  max-height: 300px;
+  margin: 0 -8px;
+  overflow: auto;
+
+  button {
+    display: flex;
+    gap: 10px;
+    align-items: start;
+    padding: 6px 8px;
+    background: none;
+    border-color: transparent;
+    text-align: left;
+    white-space: normal;
+
+    &:hover {
+      background: var(--tint);
+    }
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+}
+.note-contents {
+  display: block;
+
+  &:empty {
+    display: none;
+  }
+}

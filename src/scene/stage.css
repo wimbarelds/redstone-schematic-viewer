@@ -1,15 +1,9 @@
 /* The scene, with its controls on top like those of a map. */
 #stage {
   position: relative;
-  container-type: inline-size;
-  height: 62vh;
-  min-height: 320px;
+  container: stage / inline-size;
   overflow: hidden;
   background: var(--scene);
-
-  button:not([aria-pressed="true"], #parts-button[aria-expanded="true"], :disabled):hover {
-    background: var(--button-hover);
-  }
 }
 #canvas {
   display: block;
@@ -24,6 +18,17 @@
   &:focus:not(:focus-visible) {
     outline: none;
   }
+}
+/* Where you are, and below that what the pointer is on. */
+#stage-corner {
+  position: absolute;
+  top: 10px;
+  left: 28px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  max-width: calc(100% - 84px);
+  pointer-events: none;
 }
 /* What there is to say about all of the scene. */
 #parts-note {
@@ -53,7 +58,16 @@
     padding: 0;
     border: 0;
     border-radius: 0;
+    background: none;
     font-weight: 600;
+
+    &:hover {
+      background: var(--button-hover);
+    }
+    &[aria-pressed="true"] {
+      background: var(--accent-tint-strong);
+      color: var(--accent);
+    }
   }
   button + button {
     border-top: 1px solid var(--line);
@@ -67,7 +81,7 @@
     stroke-linejoin: round;
   }
 }
-/* Hides the source panel, or brings it back. */
+/* Hides the side panel, or brings it back. */
 #collapse {
   position: absolute;
   top: calc(50% - 24px);
@@ -81,6 +95,9 @@
   border-radius: 0 var(--radius) var(--radius) 0;
   box-shadow: var(--shadow);
 
+  &:hover {
+    background: var(--button-hover);
+  }
   &::before {
     content: "";
     width: 7px;
@@ -95,61 +112,11 @@
     rotate: 225deg;
   }
 }
-#layers-bar {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  gap: 8px;
-  max-width: calc(100% - 20px);
-  padding: 6px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow);
-
-  /* With every layer on show, the menu is all there is. */
-  &:has(#layer-stepper[hidden]) {
-    padding: 0;
-    border: 0;
-  }
-}
-#layer-mode {
-  padding: 5px 8px;
-}
-#layer-text {
-  padding-right: 6px;
-  font-variant-numeric: tabular-nums;
-
-  &:empty {
-    display: none;
-  }
-}
-
-/* What is drawn over the blocks: the numbers of notes, and lines for what is infinitely thin. */
+/* What is drawn over the blocks: the numbers of notes. */
 #overlay {
   position: absolute;
   inset: 0;
   pointer-events: none;
-
-  .thin {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    stroke-width: 4;
-  }
-  .rail {
-    stroke: #b08d57;
-  }
-  .powered_rail {
-    stroke: #e6c53a;
-  }
-  .detector_rail {
-    stroke: #a0a0a0;
-  }
-  .activator_rail {
-    stroke: #b0524a;
-  }
 }
 .badge {
   position: absolute;
@@ -181,8 +148,14 @@
   }
 }
 
-/* Phones. */
-@container (max-width: 480px) {
+/* Phones, and the scene beside a slice. */
+@container stage (max-width: 480px) {
+  /* Below the buttons, which take up the top. */
+  #stage-corner:has(#crumbs:not([hidden])) {
+    top: 56px;
+    left: 10px;
+    max-width: calc(100% - 20px);
+  }
   #view-buttons,
   .button-stack {
     grid-auto-flow: column;
@@ -190,8 +163,5 @@
   .button-stack button + button {
     border-top: 0;
     border-left: 1px solid var(--line);
-  }
-  #layer-text {
-    display: none;
   }
 }

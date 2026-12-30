@@ -43,31 +43,48 @@ Game assets come from [misode/mcmeta](https://github.com/misode/mcmeta), at the 
 ## Using the app
 
 - **Browse:** search the library by name, category, tag, author or block, with filters for each of them.
-  Picking a schematic opens it in the Viewer. This is where a first visit starts, and where the name of the app leads.
-- **Viewer:** Hover a block for its state, in the corner of the scene, and its notes,
-  or edit the source beside the view, with completion and highlighting. Click a block to find it in the source, or
+  Picking a schematic opens it in a tab. This is where a first visit starts, and where the name of the app leads.
+- **Tabs:** every schematic is open in a tab of its own, along the top, with its own undo history. They are still there
+  after a reload. A dot means changes that are not saved. The plus starts a new schematic.
+- **Source and Build:** two ways to work on the same schematic. The switch is above the panel on the left, and the app
+  remembers it. A link can choose too, with `?mode=source` or `?mode=build`.
+- **Source:** edit the text beside the scene, with completion and highlighting. Hover a block for its state, in the
+  corner of the scene, and its notes. Click a block to find it in the source, or
   put the caret on any part of the source to outline its blocks: they stay selected until you select something else
-  or click beside the build. Drag the divider to resize the source
-  panel, or hide it. The buttons on the scene fill the window with it,
-  reset the view or show it in 2D.
-  **Fly**, or a double click on the scene, moves you through the build like a spectator in Minecraft: look with the mouse, move with WASD, Space and
-  Shift, scroll to change speed and press Escape to stop. The layers menu shows
-  a single layer, or the build from a layer up or down. Layers count from 0, as positions do. The parts button opens a tree of what the build is made of:
+  or click beside the build. Ctrl+click on an import opens it in its own tab. The parts button opens a tree of what the build is made of:
   click an eye to hide or show a part and all that is inside it, or Alt+click it to see only that part. Blocks that a hidden part had replaced come
-  into view. Point at a part to outline its blocks, or click the icon behind it to go to where it is written.
-  Notes and materials
-  are tabs below the scene. **Materials** counts the blocks on show, except air and bedrock: click one to outline it in the scene.
-  Blocks with a note have a frame in the colour of that note, unless it is only an inventory, which shows when you hover the block: point at a note in the list to make its blocks stand out.
-  The gear opens the settings: notes, hitboxes, legend symbols in the materials, Vanilla Tweaks textures, how dark the sides of blocks and the corners between them are, and how the block under the pointer is outlined.
-- **Composer:** place components and single blocks with **Add component**, then move, rotate, flip,
-  repeat or group them. With items selected, the arrow keys move them in the horizontal plane, Page Up and
-  Page Down move them up and down (hold Shift for 5 blocks), Delete removes them and Escape clears the selection.
-  Ctrl+Z takes back any of it.
+  into view. Point at a part to outline its blocks, or click the icon behind it to go to where it is written. The lock beside the eye lets the pointer go through a part, to what is behind it. It
+  starts as the schematic has it with `locked: true`, and clicking it does not change the text.
+- **Build:** work on the parts. They are in the tree on the left, and as pictures in the ribbon below the scene.
+  - Click a part to see and change its name, position, turn, mirror, repeat and whether it is locked, all of which is saved in the schematic. The arrow keys move it in the horizontal
+    plane, Page Up and Page Down move it up and down (hold Shift for 5 blocks), and Delete removes it. Shift or Ctrl+click
+    selects several, which can become one part with **Group**.
+  - Double click a part, or **Focus** while it is selected, to see only that part and what it is made of. Escape goes out again, and so does a double click
+    beside the build. Alt+scroll goes to smaller and larger parts at the pointer. The ribbon has what is inside the selected part. Of a part that is repeated you see one copy, and choose which. An import opens in its own tab.
+  - **Edit slice**, or a double click on a slice, shows it as a grid, as it is in the text, with the 3D view beside it, below it or not at
+    all. Select one or more cells, then pick a block from the legend or from all blocks of the game. What can be set about the selected
+    blocks is below that list, in the panel on the left. The grid goes on around the slice: put something there and it grows, and take the last block of a
+    side away and it gets smaller again. Drag what is selected to move it, or use Ctrl and the
+    arrow keys. If there are other blocks there, you choose whether to replace them, swap places or keep them. Drag with the right or middle button to move it, scroll to zoom, and **Reset**, in the bar at the bottom, fits it to the window. That bar also goes to
+    the other layers, as Page Up and Page Down do. A block that is
+    not in the legend yet gets a symbol, for which there are some suggestions.
+  - **Show in source text** goes to where a part is written.
+- **The scene:** the bar at the bottom has **Focus** for what is selected, **Reset**, and **2D**, which goes through the front, right, back,
+  left and top. The layers button shows a single layer, or the build from a layer up or down; layers count from 0, as positions do.
+  **Explode** pulls the parts away from each other.
+  **Fly** moves you through the build like a spectator in Minecraft: look with the mouse, move with WASD, Space and
+  Shift, scroll to change speed and press Escape to stop.
+  Drag the dividers to resize the panels, or hide the one on the left.
+- **Notes and materials** are tabs below the scene. **Materials** counts the blocks on show, except air and bedrock: click one to outline it in the scene.
+  Blocks with a note have a frame in the colour of that note, unless it is only an inventory, which shows when you hover the block: point at a note in the list to make its blocks stand out. **Pins** hides them.
+- **Settings**, behind the gear: hitboxes, legend symbols in the materials, Vanilla Tweaks textures, how dark the sides of blocks and the corners between them are, and how the block under the pointer is outlined.
 - **Saving:** Ctrl+S or **Save to library** saves to where the schematic came from: online, or in this browser. It asks
-  for a place if there is none yet, as **Save a copy** always does. A dot on the button means that there are changes. If you run the app with `vp dev`, it writes the schematics of this repository to their files in
+  for a place if there is none yet, as **Save a copy** always does. A dot on the button and on the tab means that there are changes, which **Changes** in Source shows. If you run the app with `vp dev`, it writes the schematics of this repository to their files in
   `schematics/`.
 - **Your library:** saving keeps a schematic online if you are signed in, and otherwise in this
-  browser. **Export zip** downloads all that you saved or added. The app asks before
+  browser. **Export zip**, under **Yours** on the Browse page, downloads all that you saved or added. **Export Litematica** downloads the schematic that is
+  open, with its settings as they are now, as a `.litematic` file for that mod. That has the blocks, what is in them, item frames, minecarts and mobs,
+  but not the text of the notes. The app asks before
   unsaved edits are lost, and saving under an existing name replaces it.
 - **Browse:** **Curated** is what comes with the app and **Yours** what you saved or added. Open a schematic in a new
   tab with the middle mouse button or Ctrl+click.
@@ -86,11 +103,12 @@ Each folder in `src/` is about one thing, with its tests beside it. `main.ts` ti
 
 - `language/`: the schematic format, from text to blocks in place. It knows nothing of the page.
 - `minecraft/`: the game's blocks, items, textures and models. `models/` has those that are not in its assets.
-- `scene/`: drawing blocks, the camera and fly mode.
+- `scene/`: drawing blocks, the camera, the bar below it and fly mode.
 - `deepslate/`: models, item icons and shaders, taken over from [deepslate](https://github.com/misode/deepslate).
 - `editor/`: the text field with highlighting, completion, several carets, links to definitions and renaming.
 - `library/` and `online/`: where schematics come from and are saved, here and on the server.
-- `panels/`, `browse/`, `composer/` and `ui/`: the parts of the page.
+- `build/`: working on a schematic by its parts, with the tree, the ribbon and the slice editor.
+- `panels/`, `browse/` and `ui/`: the other parts of the page. `workspace.ts` has the tabs that are open.
 - `styles/`: the colours and sizes, and what is shared. The styles of a part of the page are in a file next to its
   code. `styles/index.css` lists them all and explains the layers.
 
@@ -161,12 +179,13 @@ To download everything that is stored: `pnpm wrangler d1 export DB --remote --ou
   - `imports:` (top-level only) binds library schematics (`clock = "components/etho-hopper-clock/horizontal"`). A dot picks one part of it, a subcomponent, named slice or shape, in quotes: `insert "fan.inner-loop"`. The part keeps the legend and parameter defaults of its own file, and `params:` sets what the subcomponent itself declares.
   - `subcomponent "name" { stack: z }:` defines a reusable assembly; `build:` is the root scene. `stack:` puts what has no `at:` one after another in the order of the text: `x` to the east, `z` to the south, and `y` from the top down, like the layers of a slice. With a minus (`-x`) it goes the other way. A subcomponent may declare its own `params:`, `derived:`, `legend:` and local named `slice`s (in that order) before its body of `insert` lines and inline `slice:` and `shape:` blocks.
   - `insert <target> { ... }` places a local slice, shape or subcomponent, an imported schematic, or one block: a Minecraft block ID or a symbol of the legend (`insert "smooth_stone" { repeat: { x: 6, z: 4 } }`, `insert Sa:u`). `insert "air"` with `overlap: replace` clears blocks, in every `overlap-mode`.
-  - **Names and labels:** `slice "wall"` defines a slice for an `insert` to place, and `slice as "wall"` places it right there. `as "..."` is a label on what is placed, for the list of parts and the Composer: `insert "circle" as "floor" { ... }`, `slice as "wall" { ... }:`, `shape as "roof" { ... }:`, and `as "..."` above a layer of a slice. In a subcomponent, a slice with a name that nothing inserts gets a warning.
+  - **Names and labels:** `slice "wall"` defines a slice for an `insert` to place, and `slice as "wall"` places it right there. `as "..."` is a label on what is placed, for the list of parts and for Build: `insert "circle" as "floor" { ... }`, `slice as "wall" { ... }:`, `shape as "roof" { ... }:`, and `as "..."` above a layer of a slice. In a subcomponent, a slice with a name that nothing inserts gets a warning.
+  - `if (condition):` places what is indented below it only when the condition is true. `else-if (condition):` and `else:` can come after it, and an `if` can be in another one. They work in a `build:` and in a `subcomponent`.
   - `params:` on an `insert` must name parameters that the target declares. They are read for each repeated copy, with `repeat-index-x`, `repeat-index-y`, and `repeat-index-z` always available (`0` on non-repeating axes), plus `repeat-index` on single-axis repeats.
-  - Options: `at: [x, y, z]`, `rotate: 90cw | 90ccw | 180 | 270`, `flip: x | z`, `repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]`, `repeat-step`, `repeat-gap`, `overlap: error | replace | keep` (default `error`), `overlap-mode: bounding-box | non-air` (default `bounding-box`), `repeat-overlap`, `interactive: false` (the pointer goes through to what is behind; also on a `slice`), and `params: { ... }`. A slice or shape that is placed where it is written takes them too, except `params:`.
+  - Options: `at: [x, y, z]`, `rotate: 90cw | 90ccw | 180 | 270`, `flip: x | z`, `repeat: N | { x: 3, -z: 5 } | [{ count: 8, step: [1, 0, 1] }]`, `repeat-step`, `repeat-gap`, `overlap: error | replace | keep` (default `error`), `overlap-mode: bounding-box | non-air` (default `bounding-box`), `repeat-overlap`, `locked: true` (the pointer goes through to what is behind; also on a `slice`), and `params: { ... }`. A slice or shape that is placed where it is written takes them too, except `params:`.
 - **Lists:** `[wide, deep] = size` in `params:` or `derived:` gives each item its own name. `colors = ["white", "orange", "red"]`, and `colors[index]` picks one. The first is `colors[0]`, like `repeat-index`. Join text and numbers with `+`: `Sg = colors[index] + "_stained_glass"`, `"water:" + level`.
 - **Values and scopes:** block IDs are built-in values, so `legend:` entries and parameters can use them unquoted (`Sk = sticky-block`). So are the symbols of the legend, and both can have the notation of a cell (`Sa:u`, `Cb[lit=true]`), but not in quotes. A subcomponent sees its own names, then the document's; `inner.`, `outer.` and `global.` pick one explicitly. Choose between values with `a ? b : c`, for example `repeat-index >> even ? slime_block : honey_block`.
-- **Block cell notation:** `symbol[:direction[setting]]` (e.g. `Rp:e2`, `Rp:e2=*` for a repeater that is locked and powered, `Cm:w-`, `Sp:e*`, `Dr:u*`, `Cb:*`, `N:*`, `Rt:e-`, `Ph:es`, `R:*7`, `Td:wu*`, `St:eu` for upside-down stairs (corners join by themselves), `Ch:se Ch:sw`, `Rl:e+M`, `Wa:3` for water that flowed 3 blocks, `Cr:ue` for a crafter facing up with its top to the east, `Cm:w+If:e=diamond`, `To+Sh:e`, `Pd:d` for dripstone that hangs down, `Bc:u` for bubbles that lift, `L:*` for a lit lamp). A `~` at the end puts a block in water (`Cs:~`, `Pr:n*~`). A trailing number attaches a note (`H:e 1`).
+- **Block cell notation:** `symbol[:direction[setting]]` (e.g. `Rp:e2`, `Rp:e2=*` for a repeater that is locked and powered, `Cm:w-`, `Sp:e*`, `Dr:u*`, `Cb:*`, `N:*`, `Rt:e-`, `H:d-` for a disabled hopper, `Ph:es`, `R:*7`, `Td:wu*`, `St:eu` for upside-down stairs (corners join by themselves), `Ch:se Ch:sw`, `Rl:e+M`, `Wa:3` for water that flowed 3 blocks, `Cr:ue` for a crafter facing up with its top to the east, `Cm:w+If:e=diamond`, `To+Sh:e`, `Pd:d` for dripstone that hangs down, `Bc:u` for bubbles that lift, `L:*` for a lit lamp). A `~` at the end puts a block in water (`Cs:~`, `Pr:n*~`). A trailing number attaches a note (`H:e 1`).
 - **Notes & inventories:** `1 = { inventory: [stack("cobblestone", items) >> pad(5)] } Some text` (or literal slots `['cobblestone:41', '', null]`). `[] >> add("stick", 4)` puts an item in that many slots, and `>> pad(9)` fills up with empty ones. An item can also be written by its title in the game (`'Hay Bale:41'`). ``id`hay_block` `` and ``item`Hay Bale` `` do the same as quotes, but come with suggestions, and are checked where they are written. What is in a potion or on a tipped arrow is written as in the game: `'splash_potion[potion_contents=infested]'`. A note on a block in a subcomponent can use the parameters of that subcomponent, so `inventory: [item + ":41"]` shows the item of each copy. On a boat, `{ passengers: ["zombie"] }` puts one or two mobs in it, the first in front. From the notes of an import only the inventories and passengers come along, not the text.
 
 The renderer draws the layout only; it does not simulate redstone.

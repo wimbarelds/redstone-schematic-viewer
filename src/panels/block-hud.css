@@ -1,9 +1,6 @@
 /* Coloured like the text in Minecraft. */
 #block-hud {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  max-width: calc(100% - 12px);
+  max-width: 100%;
   color: #fff;
   font: 13px/18px var(--font-code);
   pointer-events: none;
@@ -26,10 +23,5 @@
   }
   .direction {
     color: #fa0;
-  }
-  /* Phones, where the buttons are in a row above it. */
-  @container (max-width: 480px) {
-    top: 54px;
-    left: 28px;
   }
 }
