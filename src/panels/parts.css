@@ -104,7 +104,7 @@
 }
 @media (hover: hover) {
   /* An open lock only matters for the row that the pointer is on. */
-  :is(.part, .tree-row):not(:hover, :focus-within) .part-lock[aria-pressed="false"] {
+  .part:not(:hover, :focus-within) .part-lock[aria-pressed="false"] {
     opacity: 0;
   }
 }
