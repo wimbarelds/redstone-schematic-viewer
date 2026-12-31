@@ -7,8 +7,8 @@ import { parseDocument } from "./parser";
 
 describe("migrated v2 schematic library", () => {
   it("loads all schematics organized into tiers and variant families", () => {
-    expect(entries.length).toBe(42);
-    expect(families.length).toBe(33);
+    expect(entries.length).toBe(43);
+    expect(families.length).toBe(34);
     const loaders = families.find((f) => f.id === "components/shulker-loader");
     expect(loaders?.variants.map((v) => v.path.split("/").at(-1))).toEqual([
       "standard",
