@@ -1,7 +1,7 @@
 import { vec3 } from "gl-matrix";
 import { describe, expect, it } from "vite-plus/test";
 import type { Vec } from "../minecraft/blocks";
-import { turnAround, viewOf, zoomTo, type Orbit } from "./orbit";
+import { seesAll, turnAround, viewOf, zoomTo, type Orbit } from "./orbit";
 
 const orbit: Orbit = { yaw: 0.45, pitch: 0.4, pivot: [22, 40, 22], distance: 88, pan: [3, -2] };
 const CORNERS: Vec[] = [
@@ -41,5 +41,18 @@ describe("the camera", () => {
     // And back out the same way.
     const back = zoomTo(near, next.distance, onScreen(orbit, sorter));
     for (const corner of CORNERS) expectSame(before(back, corner), before(orbit, corner));
+  });
+
+  it("knows whether all of a tower is in view", () => {
+    const middle: Vec = [22.5, 40, 22.5];
+    const sees = (of: Partial<Orbit>) =>
+      seesAll({ ...orbit, pivot: middle, pan: [0, 0], ...of }, middle, [45, 80, 45], [1.4, 0.7]);
+    expect(sees({ distance: 105 })).toBe(true);
+    expect(sees({ distance: 60 })).toBe(false);
+    expect(sees({ distance: 105, pan: [0, 35] })).toBe(false);
+    // From right below, its middle is behind what is at the bottom.
+    expect(sees({ distance: 60, pitch: -Math.PI / 2 })).toBe(false);
+    // And from inside of it, most of it is behind the camera.
+    expect(sees({ distance: 5 })).toBe(false);
   });
 });

@@ -1,0 +1,126 @@
+# Hidden nether portal
+tier: build
+category: doors
+layout: 3d
+author: Wim
+tags: nether-portal, hidden, piston-door, double-piston-extender
+
+description:
+  A nether portal behind a wall. Click the note block to open the wall and light the portal, and again to break the
+  portal and close the wall. It only works in the Overworld, because water evaporates in the Nether.
+
+legend:
+  N  = note_block
+  Ob = observer
+  R  = redstone_wire
+  Rp = repeater
+  Cm = comparator
+  Cb = waxed_copper_bulb
+  Pr = powered_rail
+  Sp = sticky_piston
+  Ds = dispenser
+  T  = target
+  X  = obsidian
+  S  = smooth_stone
+  G  = glass
+  B  = stone_bricks
+  Bc = cracked_stone_bricks
+  Bx = chiseled_stone_bricks
+  St = stone
+  Lo = stripped_oak_log
+  Lb = stripped_birch_log
+
+slice "trigger" { plane: zy }:
+  | S | Ob:n | N 1 |
+
+# Pulls the upper four blocks back through the portal, or puts them back
+subcomponent "double-piston-extender" { overlap-mode: non-air }:
+  slice as "pistons" { plane: xy, at: [5, 0, 4], repeat: { z: 2 } }:
+    | Ob:d | Sp:w | Rp:w | R |
+    | Sp:w | Sp:w | S    | G |
+    | Sp:w | Sp:w | Rp:w | R |
+    | .    | .    | S    | S |
+
+  # The second pulse comes later than the first, and is longer
+  slice as "two-pulses" { plane: xz, at: [7, 1, 1] }:
+    | R     | R    |
+    | Rp:s3 | Rp:s |
+    | S     | R    |
+
+    | S     | S    |
+    | S     | S    |
+    | S     | S    |
+
+  slice as "input-line" { plane: xy, at: [0, 1, 0] }:
+    | R | R | R | R | R | R | Rp:e | Rp:e | R |
+    | . | G | G | G | G | S | S    | S    | S |
+
+# Lowers the bottom two blocks into the floor, or raises them again
+subcomponent "floor-pistons" { overlap-mode: non-air }:
+  slice as "pistons" { plane: zy, at: [2, 1, 4] }:
+    | Sp:u | Sp:u |
+    | T    | T    |
+
+  slice as "delay" { plane: zy, at: [3, 0, 1] }:
+    | Rp:s | Rp:s | Rp:s | R | R |
+    | S    | S    | S    | S | S |
+
+  slice as "input-line" { plane: xy, at: [0, 0, 0] }:
+    | R | . | . | . |
+    | S | R | . | . |
+    | . | S | R | . |
+    | . | . | S | R |
+    | . | . | . | S |
+
+# Pours water into the portal to break it, and takes the water back
+subcomponent "portal-break" { overlap-mode: non-air }:
+  # The piston moves the observer back and forth, so that it only triggers the dispenser every other click
+  slice as "every-other-click" { plane: zy, at: [1, 1, 0] }:
+    | N | Sp:s | . | Ob:w |
+
+  slice as "water" { plane: zy, at: [0, 0, 1] }:
+    | Pr:n | Pr:n | Pr:n | .      |
+    | Ob:d | G    | S    | Ds:w 2 |
+    | S    | N    | Ob:s | S      |
+
+# The bulbs count the pulses, so that the dispenser only lights the portal every other click
+subcomponent "portal-light":
+  slice { plane: xy }:
+    | .      | .     | .    | .                | .     | R    |
+    | Ds:w 3 | .     | .    | .                | .     | S    |
+    | S      | Rp:w4 | Cm:w | Cb[powered=true] | Cm:w* | Cb:* |
+    | .      | S     | S    | S                | S     | .    |
+
+subcomponent "nether-portal":
+  insert "rectangle" as "frame" { plane: zy, params: { size: [4, 5] }, border: X }
+
+# The cracked bricks are the ones that move
+subcomponent "decoration" { overlap-mode: non-air }:
+  slice as "portal-wall" { plane: zy, at: [4, 1, 1] }:
+    | B  | St | B  | Bx |
+    | St | Bc | Bc | B  |
+    | B  | Bc | Bc | B  |
+    | Bx | Bc | Bc | B  |
+
+  slice as "side-wall" { plane: xy, at: [0, 1, 0] }:
+    | St | B  | B  | B  |
+    | St | St | St | B  |
+    | B  | St | .  | B  |
+    | B  | B  | B  | St |
+
+  slice as "floor" { plane: xz, at: [0, 0, 1], repeat: { z: 4 } }:
+    | Lb[axis=z] | Lo[axis=z] | Lb[axis=z] | Lo[axis=z] |
+
+build { overlap-mode: non-air }:
+  insert "decoration" { at: [0, 3, 2] }
+  insert "nether-portal" { at: [5, 3, 3] }
+  insert "trigger" { at: [2, 5, 0] }
+  insert "double-piston-extender" { at: [2, 4, 0] }
+  insert "floor-pistons" { at: [2, 0, 0] }
+  insert "portal-break" { at: [6, 3, 0] }
+  insert "portal-light" { at: [6, 2, 5] }
+
+notes:
+  1 = Click to open and close. Wait a second between clicks, or it gets stuck
+  2 = { inventory: ['water_bucket'] >> pad(9) }
+  3 = { inventory: ['flint_and_steel'] >> pad(9) }

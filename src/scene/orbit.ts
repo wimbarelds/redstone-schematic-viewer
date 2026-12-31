@@ -27,6 +27,20 @@ export function turnAround(orbit: Orbit, pivot: Vec): Orbit {
 }
 
 /**
+ * Whether a box with this middle and size is all in view, for a camera that sees this far to the right and up for each
+ * block away from it.
+ */
+export function seesAll(orbit: Orbit, middle: Vec, size: Vec, [right, up]: [number, number]) {
+  const view = viewOf(orbit);
+  return Array.from({ length: 8 }, (_, nr) =>
+    middle.map((v, axis) => v + (nr & (1 << axis) ? 0.5 : -0.5) * size[axis]!),
+  ).every((corner) => {
+    const [x, y, z] = vec3.transformMat4(vec3.create(), corner as Vec, view);
+    return Math.abs(x) <= -z * right && Math.abs(y) <= -z * up;
+  });
+}
+
+/**
  * Brings the point that it turns around to another distance. What is that far away stays in the same place on screen
  * at `aim`: how far to the right and up that is, for each block away from the camera.
  */
