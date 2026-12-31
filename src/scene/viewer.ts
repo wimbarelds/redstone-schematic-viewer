@@ -14,7 +14,7 @@ import {
   type NoteMark,
 } from "./note-marks";
 import type { View } from "../language/cell";
-import { turnAround, viewOf, zoomTo, type Orbit } from "./orbit";
+import { seesAll, turnAround, viewOf, zoomTo, type Orbit } from "./orbit";
 import { SceneModel, type ModelBlock } from "./scene-model";
 import { takeApart } from "./take-apart";
 import { createThinParts, type Facing } from "./thin-parts";
@@ -709,11 +709,23 @@ export class Viewer {
     return [...vec3.transformMat4(vec3.create(), [right, up, -distance], inverse)] as Vec;
   }
 
-  /** How far the centre of the structure is in front of the camera, and whether that is about what they look at. */
-  private lookAtCentre() {
+  /** How far the centre of the structure is in front of the camera. */
+  private get centreDistance() {
+    return turnAround(this.orbit, this.centre).distance;
+  }
+
+  /**
+   * Whether they look at the structure as a whole, rather than at something in it. That its centre is in the middle of
+   * the screen does not say so: what they look at can be right in front of it.
+   */
+  private get looksAtAll() {
     const { distance, pan } = turnAround(this.orbit, this.centre);
-    const isNearMiddle = Math.hypot(...pan) < (distance * Math.tan(FOV / 2)) / 2;
-    return { distance, isLookedAt: isNearMiddle && distance > this.framedDistance() / 2 };
+    if (Math.hypot(...pan) > (distance * Math.tan(FOV / 2)) / 4) return false;
+    // From another angle some of it can be out of view, also for those who did not zoom in.
+    if (!this.zoomedIn) return true;
+    const { clientWidth, clientHeight } = this.canvas;
+    const [right, down] = this.aimAt(clientWidth, clientHeight);
+    return seesAll(this.orbit, this.centre, this.extent, [right, -down]);
   }
 
   /** Takes hold of what is at a point on the canvas, to turn around it or to move it. */
@@ -723,7 +735,7 @@ export class Viewer {
     const { clientWidth: width, clientHeight: height } = this.canvas;
     const found = this.hit(x, y, this.blocks)?.distance;
     // Seen as a whole, a structure turns around its own centre.
-    if (this.lookAtCentre().isLookedAt) this.turnAround();
+    if (this.looksAtAll) this.turnAround();
     else if (found !== undefined) this.turnAround(this.pointAt(x, y, found));
     else {
       const ahead =
@@ -738,7 +750,7 @@ export class Viewer {
     if (this.orthographic) return;
     this.placeCamera();
     const found = this.hit(x, y, this.blocks)?.distance;
-    const distance = found ?? Math.max(CLOSE, this.distance, this.lookAtCentre().distance);
+    const distance = found ?? Math.max(CLOSE, this.distance, this.centreDistance);
     this.turnAround(this.pointAt(x, y, distance));
     this.grabbed = Math.max(CLOSE, distance);
   }
@@ -746,7 +758,7 @@ export class Viewer {
   /** Zooms in or out, with what is at a point on the canvas staying there. */
   private zoomBy(factor: number, x: number, y: number) {
     const before = this.distance;
-    const away = this.orthographic ? before : this.lookAtCentre().distance;
+    const away = this.orthographic ? before : this.centreDistance;
     const furthest = Math.max(120, this.framedDistance() * 1.5);
     const step = Math.max(this.orthographic ? 0 : CLOSE, before) * (factor - 1);
     // It stops in front of a block, but goes on through one that it has ended up in.
